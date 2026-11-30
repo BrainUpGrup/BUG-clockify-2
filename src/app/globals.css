@@ -609,6 +609,261 @@ button:focus-visible {
   animation: navItemSlideIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* ========================================================================= */
+/* PAPELERA ANIMADA CORPORATIVA: mano retira tapa -> logo cae -> mano cierra */
+/* ========================================================================= */
+@keyframes brainupTrashLid {
+  0%, 10% {
+    opacity: 1;
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+  34% {
+    opacity: 1;
+    transform: translate(15px, -14px) rotate(16deg);
+  }
+  40%, 66% {
+    opacity: 0;
+    transform: translate(20px, -18px) rotate(20deg);
+  }
+  72% {
+    opacity: 1;
+    transform: translate(15px, -14px) rotate(16deg);
+  }
+  90%, 100% {
+    opacity: 1;
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+}
+
+@keyframes brainupTrashHand {
+  0% {
+    opacity: 0;
+    transform: translate(10px, -12px) rotate(10deg);
+  }
+  8%, 12% {
+    opacity: 1;
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+  34% {
+    opacity: 1;
+    transform: translate(15px, -14px) rotate(16deg);
+  }
+  40%, 66% {
+    opacity: 0;
+    transform: translate(20px, -18px) rotate(20deg);
+  }
+  72% {
+    opacity: 1;
+    transform: translate(15px, -14px) rotate(16deg);
+  }
+  89% {
+    opacity: 1;
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(10px, -12px) rotate(10deg);
+  }
+}
+
+@keyframes brainupTrashLogoDrop {
+  0%, 38% {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.75) rotate(-12deg);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(-10px) scale(1.05) rotate(0deg);
+  }
+  62% {
+    opacity: 1;
+    transform: translateY(3px) scale(0.75) rotate(16deg);
+  }
+  68%, 100% {
+    opacity: 0;
+    transform: translateY(7px) scale(0.45) rotate(24deg);
+  }
+}
+
+@keyframes brainupTrashBinBounce {
+  0%, 58%, 72%, 100% {
+    transform: scaleY(1) translateY(0px);
+  }
+  64% {
+    transform: scaleY(0.91) translateY(1px);
+  }
+}
+
+.group\/trash:hover .trash-lid-anim {
+  animation: brainupTrashLid 1.85s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+.group\/trash:hover .trash-hand-anim {
+  animation: brainupTrashHand 1.85s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+.group\/trash:hover .trash-logo-anim {
+  animation: brainupTrashLogoDrop 1.85s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+.group\/trash:hover .trash-bin-anim {
+  transform-origin: 12px 21px;
+  animation: brainupTrashBinBounce 1.85s ease-out forwards;
+}
+
+/* ========================================================================= */
+/* RELOJ VIVO (AVANCE CALMADO DE CUARTO DE HORA) + REPETIR CON IMPULSO       */
+/* ========================================================================= */
+.clock-minute-anim {
+  transform: rotate(0deg);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.clock-hour-anim {
+  transform: rotate(0deg);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.group\/dur:hover .clock-minute-anim,
+.group\/time:hover .clock-minute-anim {
+  transform: rotate(90deg);
+}
+
+.group\/dur:hover .clock-hour-anim,
+.group\/time:hover .clock-hour-anim {
+  transform: rotate(18deg);
+}
+
+@keyframes brainupPlayBoost {
+  0% {
+    transform: translateX(0px) scale(1);
+  }
+  22% {
+    transform: translateX(-2px) scale(0.92);
+  }
+  58% {
+    transform: translateX(3.5px) scale(1.14);
+  }
+  100% {
+    transform: translateX(1.5px) scale(1.06);
+  }
+}
+
+.group\/rep:hover .play-boost-anim {
+  animation: brainupPlayBoost 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* ========================================================================= */
+/* LÁPIZ ESCRIBIENDO (MICRO-VAIVÉN RÁPIDO AL PASAR EL RATÓN)                 */
+/* ========================================================================= */
+@keyframes brainupPencilWrite {
+  0% {
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+  20% {
+    transform: translate(-1.5px, 0.5px) rotate(-12deg);
+  }
+  42% {
+    transform: translate(1.8px, -0.5px) rotate(10deg);
+  }
+  65% {
+    transform: translate(-1px, 0.5px) rotate(-8deg);
+  }
+  84% {
+    transform: translate(1.4px, -0.3px) rotate(8deg);
+  }
+  100% {
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+}
+
+.pencil-write-anim {
+  transform-origin: 20% 85%;
+}
+
+.group\/time:hover .pencil-write-anim,
+.group\/desc:hover .pencil-write-anim,
+.group\/dur:hover .pencil-write-anim {
+  animation: brainupPencilWrite 0.55s ease-in-out forwards;
+}
+
+/* ========================================================================= */
+/* CAMPANA CON TINTINEO SUAVE DE BADAJO CUANDO HAY NOVEDADES                 */
+/* ========================================================================= */
+@keyframes brainupBellSwing {
+  0% {
+    transform: rotate(0deg);
+  }
+  18% {
+    transform: rotate(13deg);
+  }
+  38% {
+    transform: rotate(-11deg);
+  }
+  58% {
+    transform: rotate(7deg);
+  }
+  78% {
+    transform: rotate(-4deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes brainupBellClapper {
+  0% {
+    transform: translateX(0px);
+  }
+  18% {
+    transform: translateX(-1.3px);
+  }
+  38% {
+    transform: translateX(1.3px);
+  }
+  58% {
+    transform: translateX(-0.8px);
+  }
+  78% {
+    transform: translateX(0.5px);
+  }
+  100% {
+    transform: translateX(0px);
+  }
+}
+
+.group\/bell:hover .bell-has-alerts .bell-body-anim,
+.bell-ring-once .bell-body-anim {
+  animation: brainupBellSwing 0.55s ease-in-out;
+}
+
+.group\/bell:hover .bell-has-alerts .bell-clapper-anim,
+.bell-ring-once .bell-clapper-anim {
+  animation: brainupBellClapper 0.55s ease-in-out;
+}
+
+/* ========================================================================= */
+/* FLECHA DE DESCARGA CAYENDO A LA BANDEJA INFERIOR                          */
+/* ========================================================================= */
+@keyframes brainupDownloadDrop {
+  0% {
+    transform: translateY(0px);
+  }
+  42% {
+    transform: translateY(3.2px);
+  }
+  72% {
+    transform: translateY(-0.6px);
+  }
+  100% {
+    transform: translateY(0px);
+  }
+}
+
+.group\/download:hover .download-arrow-anim {
+  animation: brainupDownloadDrop 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 
 
 

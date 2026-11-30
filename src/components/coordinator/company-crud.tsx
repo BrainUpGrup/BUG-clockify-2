@@ -25,6 +25,8 @@ import { DeleteCompanyModal } from '@/components/coordinator/delete-company-moda
 import { CompanyImportModal } from '@/components/coordinator/company-import-modal';
 import { QuotaActivitiesTooltipCell } from '@/components/coordinator/quota-activities-tooltip';
 import { CompanyLogo } from '@/components/ui/company-logo';
+import { AnimatedTrashIcon } from '@/components/ui/animated-trash-icon';
+import { AnimatedDownloadIcon } from '@/components/ui/animated-download-icon';
 import { 
   downloadCompanyCSVTemplate, 
   exportCompaniesToCSV, 
@@ -171,10 +173,10 @@ export function CompanyCrud({
             <button
               type="button"
               onClick={downloadCompanyCSVTemplate}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F8F6FC] border border-[#D8CFF0] hover:border-[#8E0E75] text-[#8E0E75] text-xs font-bold transition-all shadow-2xs cursor-pointer"
+              className="group/download inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F8F6FC] border border-[#D8CFF0] hover:border-[#8E0E75] text-[#8E0E75] text-xs font-bold transition-all shadow-2xs cursor-pointer"
               title="Descargar plantilla .CSV para rellenar en Excel"
             >
-              <Download className="h-3.5 w-3.5" />
+              <AnimatedDownloadIcon className="h-3.5 w-3.5" />
               <span>Plantilla CSV</span>
             </button>
             <button
@@ -406,10 +408,10 @@ export function CompanyCrud({
             <button
               type="button"
               onClick={downloadCompanyCSVTemplate}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#D8CFF0] hover:border-[#8E0E75] hover:bg-[#F8F6FC] text-[#8E0E75] text-xs font-bold transition-all shadow-2xs cursor-pointer"
+              className="group/download inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#D8CFF0] hover:border-[#8E0E75] hover:bg-[#F8F6FC] text-[#8E0E75] text-xs font-bold transition-all shadow-2xs cursor-pointer"
               title="Descargar plantilla oficial CSV para rellenar en Excel"
             >
-              <Download className="h-3.5 w-3.5" />
+              <AnimatedDownloadIcon className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Plantilla CSV</span>
             </button>
 
@@ -546,12 +548,12 @@ export function CompanyCrud({
                         {(totalCompanyMinutes / 60).toFixed(1)} hrs ({companyEntries.length} reg.)
                       </td>
                       <td className="px-6 py-3.5 text-right">
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex items-center justify-end gap-1.5">
                           {/* Botón Editar Empresa */}
                           <button
                             type="button"
                             onClick={() => setEditingCompany(company)}
-                            className="p-1.5 rounded-lg border border-[#D8CFF0] bg-white text-[#8E0E75] hover:bg-[#F8F6FC] hover:border-[#8E0E75] transition-colors cursor-pointer"
+                            className="h-9 w-9 inline-flex items-center justify-center rounded-xl border-2 border-[#D8CFF0] bg-white text-[#8E0E75] hover:bg-[#F8F6FC] hover:border-[#8E0E75] transition-colors cursor-pointer"
                             title="Editar Empresa / Cuota / Contacto"
                             aria-label={`Editar ${company.name}`}
                           >
@@ -562,9 +564,9 @@ export function CompanyCrud({
                           <button
                             type="button"
                             onClick={() => onToggleCompanyStatus(company.id, company.is_active)}
-                            className={`p-1.5 rounded-lg border border-[#D8CFF0] bg-white transition-colors cursor-pointer ${
+                            className={`h-9 w-9 inline-flex items-center justify-center rounded-xl border-2 border-[#D8CFF0] bg-white transition-colors cursor-pointer ${
                               company.is_active
-                                ? 'text-[#4A4A4A] hover:bg-[#F8F6FC] hover:text-[#8E0E75]'
+                                ? 'text-[#4A4A4A] hover:bg-[#F8F6FC] hover:text-[#8E0E75] hover:border-[#8E0E75]'
                                 : 'text-emerald-700 hover:bg-emerald-50 hover:border-emerald-300'
                             }`}
                             title={company.is_active ? 'Archivar Empresa' : 'Reactivar Empresa'}
@@ -578,10 +580,10 @@ export function CompanyCrud({
                             type="button"
                             onClick={() => setDeletingCompany(company)}
                             aria-label={`Eliminar empresa ${company.name}`}
-                            className="p-1.5 rounded-lg border border-rose-200 bg-white text-rose-500 hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
+                            className="group/trash h-9 w-9 inline-flex items-center justify-center rounded-xl border-2 border-rose-200 bg-white text-rose-500 hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 transition-colors cursor-pointer"
                             title="Eliminar Empresa y todas sus horas"
                           >
-                            <Trash2 className="h-4 w-4" />
+                            <AnimatedTrashIcon className="h-4 w-4" />
                           </button>
                         </div>
                       </td>

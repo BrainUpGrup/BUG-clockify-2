@@ -48,6 +48,8 @@ import {
 } from '@/lib/hub-apps';
 import { UserAvatar } from '@/components/ui/user-avatar';
 import { notify } from '@/lib/feedback';
+import { useLogoTheme } from '@/lib/logo-color';
+import { AnimatedBellIcon } from '@/components/ui/animated-bell-icon';
 
 function NavbarTimerDisplay({ isTimerRunning }: { isTimerRunning: boolean }) {
   const seconds = useTimerSeconds();
@@ -73,6 +75,7 @@ export function Navbar() {
   const router = useRouter();
   const { user, logout } = useAuth();
   const { activeCompany, activeCompanyId, isTimerRunning, startTimer, stopTimer, stopAndSaveTimer } = useTimer();
+  const activeCompanyTheme = useLogoTheme(activeCompany?.logo_url);
 
   // Escuchar cambios de permisos en tiempo real
   const [permVersion, setPermVersion] = React.useState(0);
@@ -309,8 +312,20 @@ export function Navbar() {
   // Campana de notificaciones de archivos (validaciones, correcciones y briefings)
   const [fileNotifications, setFileNotifications] = React.useState<FileNotification[]>([]);
   const [unreadFileAlerts, setUnreadFileAlerts] = React.useState(0);
+  const [bellRinging, setBellRinging] = React.useState(false);
+  const prevUnreadAlertsRef = React.useRef(0);
   const [showFileBell, setShowFileBell] = React.useState(false);
   const fileBellRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (unreadFileAlerts > prevUnreadAlertsRef.current) {
+      setBellRinging(true);
+      const t = setTimeout(() => setBellRinging(false), 620);
+      prevUnreadAlertsRef.current = unreadFileAlerts;
+      return () => clearTimeout(t);
+    }
+    prevUnreadAlertsRef.current = unreadFileAlerts;
+  }, [unreadFileAlerts]);
 
   const loadFileNotifications = React.useCallback(async () => {
     if (!user) return;
@@ -439,7 +454,7 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-[#EAE4F5] bg-white shadow-xs transition-colors duration-200">
-      <div className="w-full flex h-16 xl:h-20 items-center justify-between px-2.5 sm:px-4 xl:px-6 gap-2 xl:gap-3">
+      <div className="w-full flex h-16 xl:h-20 items-center justify-between px-2.5 sm:px-4 xl:px-6 gap-2 xl:gap-3 min-w-0">
         
         {/* Logo Corporativo de Brain Up Grup ("La Abuela") - Solo Logo para Maximizar Espacio */}
         <Link
@@ -448,7 +463,7 @@ export function Navbar() {
           title={isTimerRunning ? 'Temporizador en curso • Ir al HUB' : 'Ir al HUB de Aplicaciones Brain Up'}
           aria-label="Ir al HUB de Aplicaciones Brain Up"
         >
-          <div className={`relative h-12 w-12 sm:h-13 sm:w-13 shrink-0 rounded-full transition-all bg-[#F8F6FC] shadow-2xs flex items-center justify-center p-2 sm:p-2.5 ${
+          <div className={`relative h-10 w-10 xl:h-12 xl:w-12 shrink-0 rounded-full transition-all bg-[#F8F6FC] shadow-2xs flex items-center justify-center p-1.5 xl:p-2 ${
             isTimerRunning
               ? 'ring-2 ring-emerald-500 shadow-md shadow-emerald-500/25 bg-emerald-50/40'
               : 'ring-2 ring-[#8E0E75]/25 group-hover:ring-[#8E0E75]'
@@ -473,15 +488,32 @@ export function Navbar() {
           </div>
         </Link>
 
-        {/* Widget Central: Empresa Fijada y Temporizador (Persistente y visible en todas las páginas) */}
-        <div className="hidden lg:flex items-center gap-2 xl:gap-2.5 px-2.5 xl:px-3 py-1.5 rounded-lg bg-[#FAF8FD] border-2 border-[#D8CFF0] shadow-xs transition-all shrink-0 ml-1 mr-auto">
+        {/* Widget Izquierdo: Empresa Fijada y Temporizador (Compacto en portátiles, extendido en 2xl) */}
+        <div
+          style={
+            activeCompanyTheme
+              ? {
+                  background: activeCompanyTheme.bannerGradient,
+                  borderColor: activeCompanyTheme.borderColor,
+                }
+              : undefined
+          }
+          className={`hidden lg:flex items-center gap-2 px-2.5 py-1 xl:py-1.5 rounded-lg border-2 shadow-xs transition-all shrink-0 ${
+            activeCompanyTheme ? '' : 'bg-[#FAF8FD] border-[#D8CFF0]'
+          }`}
+        >
           {/* Logo / Hueco de la empresa con salto a Clockify */}
           <Link
             href="/dashboard/employee"
             className="flex items-center gap-2 shrink-0 group cursor-pointer"
-            title="Ir al registro horario de esta empresa"
+            title={`Empresa en curso: ${activeCompany?.name || 'Sin empresa'} · Ir al registro horario`}
           >
-            <div className="h-7 w-7 rounded-md bg-white border border-[#D8CFF0] flex items-center justify-center shrink-0 text-[#8E0E75] overflow-hidden group-hover:border-[#8E0E75] transition-colors shadow-2xs">
+            <div
+              style={activeCompanyTheme ? { borderColor: activeCompanyTheme.borderColor } : undefined}
+              className={`h-7 w-7 rounded-md bg-white border flex items-center justify-center shrink-0 text-[#8E0E75] overflow-hidden group-hover:border-[#8E0E75] transition-colors shadow-2xs ${
+                activeCompanyTheme ? '' : 'border-[#D8CFF0]'
+              }`}
+            >
               {activeCompany?.logo_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={activeCompany.logo_url} alt="" className="h-full w-full object-contain p-0.5" />
@@ -490,11 +522,19 @@ export function Navbar() {
               )}
             </div>
             <div className="flex flex-col shrink-0">
-              <span className="text-[10px] xl:text-[11px] font-semibold text-[#8E0E75] leading-none whitespace-nowrap">
+              <span
+                style={activeCompanyTheme ? { color: activeCompanyTheme.labelColor } : undefined}
+                className={`hidden 2xl:block text-[11px] font-semibold leading-none whitespace-nowrap ${
+                  activeCompanyTheme ? '' : 'text-[#8E0E75]'
+                }`}
+              >
                 Cliente en curso
               </span>
               <span
-                className="text-xs xl:text-sm font-bold text-[#191654] truncate max-w-[96px] xl:max-w-[140px] 2xl:max-w-[190px] leading-tight group-hover:text-[#8E0E75] transition-colors"
+                style={activeCompanyTheme ? { color: activeCompanyTheme.titleColor } : undefined}
+                className={`text-xs xl:text-sm font-bold truncate max-w-[88px] xl:max-w-[120px] 2xl:max-w-[180px] leading-tight group-hover:text-[#8E0E75] transition-colors ${
+                  activeCompanyTheme ? '' : 'text-[#191654]'
+                }`}
                 title={activeCompany?.name || 'Sin empresa'}
               >
                 {activeCompany?.name || 'Sin empresa'}
@@ -503,16 +543,16 @@ export function Navbar() {
           </Link>
 
           {/* Divisor vertical */}
-          <div className="h-6 w-px bg-[#D8CFF0] shrink-0" />
+          <div className="h-5 xl:h-6 w-px bg-[#D8CFF0] shrink-0" />
 
           {/* Temporizador Aislado: solo este bloque se actualiza cada segundo */}
           <NavbarTimerDisplay isTimerRunning={isTimerRunning} />
 
           {/* Divisor vertical */}
-          <div className="h-6 w-px bg-[#D8CFF0] shrink-0" />
+          <div className="h-5 xl:h-6 w-px bg-[#D8CFF0] shrink-0" />
 
-          {/* Botones de Control Grandes, Uniformes (h-10) y Táctiles */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Botones de Control Compactos en portátil y uniformes en desktop */}
+          <div className="flex items-center gap-1.5 xl:gap-2 shrink-0">
             {isTimerRunning ? (
               <button
                 type="button"
@@ -522,30 +562,31 @@ export function Navbar() {
                     notify(`Registro guardado (${res.durationMinutes}m)`, { type: 'success' });
                   }
                 }}
-                className="h-10 inline-flex items-center justify-center gap-2 px-3.5 rounded-lg border-2 border-transparent bg-[#DC2626] hover:bg-[#B91C1C] text-white shadow-xs transition-colors duration-200 cursor-pointer font-bold text-sm whitespace-nowrap"
+                className="h-8 xl:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 xl:px-3 rounded-lg border-2 border-transparent bg-[#DC2626] hover:bg-[#B91C1C] text-white shadow-xs transition-colors duration-200 cursor-pointer font-bold text-xs xl:text-sm whitespace-nowrap"
                 title="Detener temporizador y guardar registro en base de datos"
               >
-                <Square className="h-4 w-4 fill-white shrink-0" />
+                <Square className="h-3.5 w-3.5 fill-white shrink-0" />
                 <span>Parar</span>
               </button>
             ) : activeCompanyId && activeCompany ? (
               <button
                 type="button"
                 onClick={() => startTimer(activeCompanyId)}
-                className="h-10 inline-flex items-center justify-center gap-2 px-3.5 rounded-lg border-2 border-transparent bg-[#10B981] hover:bg-[#059669] text-white shadow-xs transition-colors duration-200 cursor-pointer font-bold text-sm whitespace-nowrap"
+                className="h-8 xl:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 xl:px-3 rounded-lg border-2 border-transparent bg-[#10B981] hover:bg-[#059669] text-white shadow-xs transition-colors duration-200 cursor-pointer font-bold text-xs xl:text-sm whitespace-nowrap"
                 title="Iniciar temporizador en esta empresa"
               >
-                <Play className="h-4 w-4 fill-white shrink-0" />
+                <Play className="h-3.5 w-3.5 fill-white shrink-0" />
                 <span>Iniciar</span>
               </button>
             ) : (
               <Link
                 href="/dashboard/employee"
-                className="h-10 inline-flex items-center justify-center gap-2 px-3.5 rounded-lg bg-white hover:bg-[#8E0E75] text-[#8E0E75] hover:text-white border-2 border-[#D8CFF0] hover:border-[#8E0E75] shadow-xs transition-colors duration-200 cursor-pointer font-bold text-sm whitespace-nowrap"
+                className="h-8 xl:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 xl:px-3 rounded-lg bg-white hover:bg-[#8E0E75] text-[#8E0E75] hover:text-white border-2 border-[#D8CFF0] hover:border-[#8E0E75] shadow-xs transition-colors duration-200 cursor-pointer font-bold text-xs xl:text-sm whitespace-nowrap"
                 title="Elige un cliente para poder iniciar el temporizador"
               >
-                <Building2 className="h-4 w-4 shrink-0" />
-                <span>Elegir cliente</span>
+                <Building2 className="h-3.5 w-3.5 shrink-0" />
+                <span className="2xl:hidden">Elegir</span>
+                <span className="hidden 2xl:inline">Elegir cliente</span>
               </Link>
             )}
 
@@ -557,7 +598,7 @@ export function Navbar() {
                   window.dispatchEvent(new CustomEvent('bug_open_pip_window'));
                 }
               }}
-              className="h-10 w-10 2xl:w-auto 2xl:px-3.5 inline-flex items-center justify-center gap-2 rounded-lg bg-white hover:bg-[#8E0E75] text-[#8E0E75] hover:text-white border-2 border-[#D8CFF0] hover:border-[#8E0E75] shadow-xs transition-colors duration-200 cursor-pointer font-bold text-sm whitespace-nowrap"
+              className="h-8 w-8 xl:h-9 xl:w-9 2xl:w-auto 2xl:px-3 inline-flex items-center justify-center gap-1.5 rounded-lg bg-white hover:bg-[#8E0E75] text-[#8E0E75] hover:text-white border-2 border-[#D8CFF0] hover:border-[#8E0E75] shadow-xs transition-colors duration-200 cursor-pointer font-bold text-sm whitespace-nowrap"
               title="Abrir ventana flotante siempre visible"
               aria-label="Abrir ventana flotante"
             >
@@ -573,7 +614,7 @@ export function Navbar() {
                   window.dispatchEvent(new CustomEvent('bug_open_floating_widget'));
                 }
               }}
-              className="h-10 w-10 inline-flex items-center justify-center rounded-lg bg-white hover:bg-[#8E0E75] text-[#8E0E75] hover:text-white border-2 border-[#D8CFF0] hover:border-[#8E0E75] shadow-xs transition-colors duration-200 cursor-pointer"
+              className="hidden 2xl:inline-flex h-9 w-9 items-center justify-center rounded-lg bg-white hover:bg-[#8E0E75] text-[#8E0E75] hover:text-white border-2 border-[#D8CFF0] hover:border-[#8E0E75] shadow-xs transition-colors duration-200 cursor-pointer"
               title="Fijar widget arrastrable en pantalla"
               aria-label="Fijar widget del temporizador"
             >
@@ -582,12 +623,12 @@ export function Navbar() {
           </div>
         </div>
 
-        {/* Navigation Links con Botones Aún Más Grandes y Pastilla Morada Deslizante Fluida */}
+        {/* Navigation Links con Pastilla Morada Deslizante y Contención Responsive (no desborda a la derecha) */}
         <nav 
           ref={desktopNavRef}
           onMouseLeave={() => setHoveredHref(null)}
           aria-label="Aplicaciones"
-          className="hidden md:flex items-center gap-1 bg-[#F8F6FC] p-1.5 rounded-xl border-2 border-[#D8CFF0] shrink-0 ml-auto shadow-xs relative select-none transition-all duration-300 ease-[cubic-bezier(0.25,1,0.5,1)]"
+          className="hidden md:flex items-center gap-1 bg-[#F8F6FC] p-1 xl:p-1.5 rounded-xl border-2 border-[#D8CFF0] min-w-0 overflow-x-auto no-scrollbar mx-auto shadow-xs relative select-none transition-all duration-300 ease-[cubic-bezier(0.25,1,0.5,1)]"
         >
           {/* Pastilla morada que se desliza suavemente */}
           <div
@@ -603,29 +644,27 @@ export function Navbar() {
             }}
           />
 
-          {navLinks.map((link, index) => {
+          {navLinks.map((link) => {
             const isTargeted = targetHref === link.href;
             const Icon = link.icon;
             const isHub = link.href === '/hub';
-            const totalFavs = favoriteAppIds.length;
+            const showFullLabel = isHub || link.isActive;
 
-            // Modo adaptativo compacto para evitar desbordar el layout con muchas favoritas:
-            // 1. HUB Apps: siempre muestra texto.
-            // 2. Enlace Activo: siempre muestra texto para orientar al usuario en qué aplicación se encuentra.
-            // 3. Si hay más de 3 favoritas (zona extendida):
-            //    - Las primeras 2 favoritas (index 1 y 2) muestran texto en pantallas anchas (xl/2xl).
-            //    - De la 3ª favorita en adelante ("pasada la zona x"), SOLO SE MUESTRA EL LOGO (icono).
-            const isIconOnly = !isHub && !link.isActive && (
-              totalFavs > 3 ? index > 2 : false
-            );
+            // En portátiles (>=1280px xl): mostrar texto completo si caben (<= 6 pestañas) para aprovechar
+            // el espacio horizontal; si hay muchas favoritas (>=7), mantener iconos en inactivas hasta 2xl.
+            // En pantallas medianas (<1280px), HUB Apps y la pantalla activa conservan texto completo.
+            const showInactiveAtXl = navLinks.length <= 6;
+            const buttonSpacingClass = showFullLabel
+              ? 'gap-1.5 px-2.5 xl:px-3'
+              : showInactiveAtXl
+                ? 'w-9 xl:w-auto xl:gap-1.5 xl:px-2.5 2xl:px-3'
+                : 'w-9 2xl:w-auto 2xl:gap-1.5 2xl:px-3';
 
-            // Visibilidad responsive para el texto (evita choques en portátiles 1280px-1366px)
-            let textVisibilityClass = 'hidden xl:inline';
-            if (isHub || link.isActive) {
-              textVisibilityClass = 'hidden sm:inline';
-            } else if (totalFavs > 4) {
-              textVisibilityClass = 'hidden 2xl:inline';
-            }
+            const labelVisibilityClass = showFullLabel
+              ? 'inline'
+              : showInactiveAtXl
+                ? 'hidden xl:inline'
+                : 'hidden 2xl:inline';
 
             return (
               <Link
@@ -637,37 +676,33 @@ export function Navbar() {
                 aria-current={link.isActive ? 'page' : undefined}
                 title={link.label}
                 aria-label={link.label}
-                className={`animate-nav-item relative z-10 h-9 whitespace-nowrap flex items-center justify-center transition-colors duration-200 cursor-pointer rounded-lg text-sm ${
-                  isIconOnly
-                    ? 'w-9'
-                    : 'gap-2 px-3 lg:px-3.5'
-                } ${
+                className={`animate-nav-item relative z-10 h-8 xl:h-9 whitespace-nowrap shrink-0 flex items-center justify-center transition-colors duration-200 cursor-pointer rounded-lg text-xs xl:text-[13px] ${buttonSpacingClass} ${
                   isTargeted
                     ? 'text-white font-bold'
                     : 'text-[#4A4A4A] font-semibold hover:text-[#8E0E75]'
                 }`}
               >
                 <Icon
-                  className={`h-4.5 w-4.5 shrink-0 transition-transform duration-200 ${
+                  className={`h-4 w-4 xl:h-4.5 xl:w-4.5 shrink-0 transition-transform duration-200 ${
                     isTargeted ? 'text-white' : 'text-[#8E0E75]'
                   }`}
                 />
-                {!isIconOnly && (
-                  <span className={textVisibilityClass}>
-                    {link.label}
-                  </span>
-                )}
+                <span className={labelVisibilityClass}>
+                  {link.label}
+                </span>
               </Link>
             );
           })}
         </nav>
 
+        {/* Bloque Derecho Fijo (Campana + Atajos + Perfil) siempre visible dentro del viewport */}
+        <div className="flex items-center gap-1.5 xl:gap-2 shrink-0">
         {/* Campana de Notificaciones de Brain Drive (Correcciones, Validaciones y Briefings) */}
-        <div ref={fileBellRef} className="relative shrink-0 ml-1">
+        <div ref={fileBellRef} className="relative shrink-0">
           <button
             type="button"
             onClick={() => setShowFileBell((prev) => !prev)}
-            className={`relative flex items-center justify-center h-10 w-10 sm:h-11 sm:w-11 rounded-full border-2 shadow-2xs hover:shadow-sm transition-all cursor-pointer ${
+            className={`group/bell relative flex items-center justify-center h-9 w-9 xl:h-10 xl:w-10 rounded-full border-2 shadow-2xs hover:shadow-sm transition-all cursor-pointer ${
               unreadFileAlerts > 0
                 ? 'bg-red-50 border-red-300 text-red-600 hover:border-red-500'
                 : 'bg-[#FAF8FD] hover:bg-white text-[#8E0E75] border-[#D8CFF0] hover:border-[#8E0E75]'
@@ -675,7 +710,11 @@ export function Navbar() {
             title="Notificaciones de archivos y validaciones (Brain Storage)"
             aria-label="Notificaciones de Brain Storage"
           >
-            <Bell className="h-5 w-5" />
+            <AnimatedBellIcon
+              className="h-5 w-5"
+              hasAlerts={unreadFileAlerts > 0}
+              triggerRing={bellRinging}
+            />
             {unreadFileAlerts > 0 && (
               <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center border-2 border-white tabular-nums">
                 {unreadFileAlerts > 9 ? '9+' : unreadFileAlerts}
@@ -759,7 +798,7 @@ export function Navbar() {
           )}
         </div>
 
-        {/* Botón Circular Minimalista de Atajos de Teclado (A juego con el Avatar) */}
+        {/* Botón Circular Minimalista de Atajos de Teclado */}
         <button
           type="button"
           onClick={() => {
@@ -767,7 +806,7 @@ export function Navbar() {
               window.dispatchEvent(new CustomEvent('bug_open_shortcuts'));
             }
           }}
-          className="hidden sm:flex items-center justify-center h-10 w-10 sm:h-11 sm:w-11 rounded-full bg-[#FAF8FD] hover:bg-white text-[#8E0E75] hover:text-[#191654] border-2 border-[#D8CFF0] hover:border-[#8E0E75] shadow-2xs hover:shadow-sm transition-all cursor-pointer group hover:scale-105 active:scale-95 shrink-0 ml-1"
+          className="hidden xl:flex items-center justify-center h-9 w-9 xl:h-10 xl:w-10 rounded-full bg-[#FAF8FD] hover:bg-white text-[#8E0E75] hover:text-[#191654] border-2 border-[#D8CFF0] hover:border-[#8E0E75] shadow-2xs hover:shadow-sm transition-all cursor-pointer group hover:scale-105 active:scale-95 shrink-0"
           title="Atajos de teclado y trucos de velocidad (Pulsa ?)"
           aria-label="Atajos de teclado y ayuda"
         >
@@ -775,7 +814,7 @@ export function Navbar() {
         </button>
 
         {/* Perfil del Usuario: Clic directo en la foto o inicial navega a la subpágina /profile */}
-        <div ref={profileMenuRef} className="relative flex items-center gap-1.5 shrink-0 ml-1">
+        <div ref={profileMenuRef} className="relative flex items-center gap-1 shrink-0">
           <Link
             href="/profile"
             className="flex items-center rounded-full ring-2 ring-transparent hover:ring-[#8E0E75] hover:scale-105 active:scale-95 transition-all cursor-pointer"
@@ -918,6 +957,7 @@ export function Navbar() {
               </div>
             </div>
           )}
+        </div>
         </div>
 
       </div>

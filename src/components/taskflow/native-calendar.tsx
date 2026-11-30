@@ -32,6 +32,7 @@ import {
   StickyNote,
   List
 } from 'lucide-react';
+import { AnimatedDownloadIcon } from '@/components/ui/animated-download-icon';
 import { 
   TaskFlowItem, 
   ColorStrip,
@@ -423,11 +424,11 @@ export function NativeCalendar({
             <button
               type="button"
               onClick={() => downloadAllEventsIcs(items, `BrainUp_Calendario_${viewType}_${year}.ics`)}
-              className="inline-flex items-center gap-1.5 p-2 rounded-md border-2 border-[#D8CFF0] bg-white hover:border-[#8E0E75] text-[#292929] shadow-2xs transition-all cursor-pointer"
+              className="group/download inline-flex items-center gap-1.5 p-2 rounded-md border-2 border-[#D8CFF0] bg-white hover:border-[#8E0E75] text-[#292929] shadow-2xs transition-all cursor-pointer"
               title="Exportar a .ics (Google Calendar / Outlook)"
               aria-label="Exportar calendario a archivo .ics"
             >
-              <Download className="h-4 w-4 text-[#8E0E75]" />
+              <AnimatedDownloadIcon className="h-4 w-4 text-[#8E0E75]" />
             </button>
 
             {/* Botón de Microayudas y Atajos */}

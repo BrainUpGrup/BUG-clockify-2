@@ -23,6 +23,7 @@ import { formatSecondsToTimer, safeGetLocalStorage, safeSetLocalStorage } from '
 import { MOCK_COMPANIES } from '@/lib/mock-data';
 import { Company } from '@/types/database';
 import { CompanyLogo } from '@/components/ui/company-logo';
+import { useLogoTheme } from '@/lib/logo-color';
 
 export default function FloatingTimerPage() {
   const { user } = useAuth();
@@ -184,13 +185,27 @@ export default function FloatingTimerPage() {
     return companies.filter((c) => c.name.toLowerCase().includes(term));
   }, [companies, companySearch]);
 
+  const activeCompanyTheme = useLogoTheme(activeCompany?.logo_url);
+
   // ==========================================
   // 1. MODO SÚPER REDUCIDO (Ultra compacto)
   // Barra minimalista de mínima altura que no estorba en la navegación
   // ==========================================
   if (viewMode === 'compact') {
     return (
-      <div className="h-screen w-screen bg-white text-[#292929] flex items-center justify-between px-3 py-1.5 select-none overflow-hidden border border-[#D8CFF0]">
+      <div
+        style={
+          activeCompanyTheme
+            ? {
+                background: activeCompanyTheme.bannerGradient,
+                borderColor: activeCompanyTheme.borderColor,
+              }
+            : undefined
+        }
+        className={`h-screen w-screen text-[#292929] flex items-center justify-between px-3 py-1.5 select-none overflow-hidden border-2 transition-colors ${
+          activeCompanyTheme ? '' : 'bg-white border-[#D8CFF0]'
+        }`}
+      >
 
         {/* Izquierda: Indicador de Estado y Empresa Activa o Badge de Guardado */}
         <div className="flex items-center gap-1.5 min-w-0 pr-1">
@@ -292,7 +307,12 @@ export default function FloatingTimerPage() {
   // Con selector de empresas, notas de tarea, estadísticas y guardado en Supabase
   // ==========================================
   return (
-    <div className="min-h-screen w-full bg-white text-[#292929] flex flex-col justify-between p-3 select-none">
+    <div
+      style={activeCompanyTheme ? { background: activeCompanyTheme.bannerGradient } : undefined}
+      className={`min-h-screen w-full text-[#292929] flex flex-col justify-between p-3 select-none transition-colors ${
+        activeCompanyTheme ? '' : 'bg-white'
+      }`}
+    >
 
       {/* Cabecera Corporativa con Botón de Modo Súper Reducido */}
       <div className="flex items-center justify-between border-b border-[#EAE4F5] pb-2">

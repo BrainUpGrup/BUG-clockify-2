@@ -50,6 +50,9 @@ import {
   CornerDownRight
 } from 'lucide-react';
 import { AppSelect } from '@/components/ui/app-select';
+import { AnimatedTrashIcon } from '@/components/ui/animated-trash-icon';
+import { AnimatedBellIcon } from '@/components/ui/animated-bell-icon';
+import { AnimatedDownloadIcon } from '@/components/ui/animated-download-icon';
 
 export default function HostingPage() {
   const router = useRouter();
@@ -350,17 +353,17 @@ export default function HostingPage() {
           </div>
 
           {/* Acciones Principales */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {/* Botón Centro de Notificaciones */}
             <button
               type="button"
               onClick={() => setIsDrawerOpen(true)}
-              className="relative inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border-2 border-[#8E0E75] text-[#8E0E75] hover:bg-[#F8F6FC] text-xs font-black uppercase tracking-wider transition-all cursor-pointer shadow-xs hover:scale-105 active:scale-95"
+              className="group/bell relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border-2 border-[#8E0E75] text-[#8E0E75] hover:bg-[#F8F6FC] text-[11px] xl:text-xs font-black uppercase tracking-wider transition-all cursor-pointer shadow-xs hover:scale-105 active:scale-95 whitespace-nowrap"
             >
-              <Bell className="h-4 w-4 text-[#8E0E75]" />
+              <AnimatedBellIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4 text-[#8E0E75]" hasAlerts={alerts.length > 0} />
               <span>Centro de Notificaciones</span>
               {alerts.length > 0 && (
-                <span className="ml-1 px-2 py-0.5 rounded-full text-[11px] font-black bg-red-600 text-white">
+                <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-black bg-red-600 text-white">
                   {alerts.length}
                 </span>
               )}
@@ -370,10 +373,10 @@ export default function HostingPage() {
             <button
               type="button"
               onClick={() => setIsImportModalOpen(true)}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-[#D8CFF0] bg-white hover:bg-[#F8F6FC] text-[#4A4A4A] hover:text-[#8E0E75] text-xs font-extrabold uppercase tracking-tight transition-all cursor-pointer shadow-xs"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#D8CFF0] bg-white hover:bg-[#F8F6FC] text-[#4A4A4A] hover:text-[#8E0E75] text-[11px] xl:text-xs font-extrabold uppercase tracking-tight transition-all cursor-pointer shadow-xs whitespace-nowrap"
               title="Importar archivo CSV de Cdmon u otros proveedores"
             >
-              <Upload className="h-4 w-4" />
+              <Upload className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
               <span>Importar CSV</span>
             </button>
 
@@ -381,10 +384,10 @@ export default function HostingPage() {
             <button
               type="button"
               onClick={handleExportCSV}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-[#D8CFF0] bg-white hover:bg-[#F8F6FC] text-[#4A4A4A] hover:text-[#8E0E75] text-xs font-extrabold uppercase tracking-tight transition-all cursor-pointer shadow-xs"
+              className="group/download inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#D8CFF0] bg-white hover:bg-[#F8F6FC] text-[#4A4A4A] hover:text-[#8E0E75] text-[11px] xl:text-xs font-extrabold uppercase tracking-tight transition-all cursor-pointer shadow-xs whitespace-nowrap"
               title="Descargar listado completo en archivo CSV"
             >
-              <Download className="h-4 w-4" />
+              <AnimatedDownloadIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
               <span>Exportar CSV</span>
             </button>
 
@@ -395,9 +398,9 @@ export default function HostingPage() {
                 setEditingService(null);
                 setIsCreateModalOpen(true);
               }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#8E0E75] hover:bg-[#700B5C] text-white text-xs font-black uppercase tracking-wider transition-all cursor-pointer shadow-md shadow-[#8E0E75]/25 hover:scale-105 active:scale-95"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#8E0E75] hover:bg-[#700B5C] text-white text-[11px] xl:text-xs font-black uppercase tracking-wider transition-all cursor-pointer shadow-md shadow-[#8E0E75]/25 hover:scale-105 active:scale-95 whitespace-nowrap"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
               <span>Nuevo Servicio</span>
             </button>
           </div>
@@ -412,7 +415,7 @@ export default function HostingPage() {
         />
 
         {/* Barra de Búsqueda y Filtros */}
-        <div className="p-4 rounded-2xl bg-white border border-[#D8CFF0] shadow-xs space-y-3">
+        <div className="p-4 rounded-2xl bg-white border-2 border-[#D8CFF0] shadow-xs space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
             {/* Buscador de texto */}
             <div className="lg:col-span-4 relative">
@@ -707,7 +710,7 @@ export default function HostingPage() {
                           {/* Acciones */}
                           <td className="py-3.5 px-4 text-right">
                             <div className="inline-flex items-center gap-1.5">
-                              {/* Botón rápido "+ Subhosting" solo para Hostings */}
+                              {/* Botón rápido "+ Subhosting" solo para Hostings (compacto h-9) */}
                               {service.service_type === 'Hosting' && (
                                 <button
                                   type="button"
@@ -716,10 +719,10 @@ export default function HostingPage() {
                                     setDefaultParentForCreate(service.id);
                                     setIsCreateModalOpen(true);
                                   }}
-                                  className="px-2 py-1 rounded-lg border border-purple-300 bg-purple-50 hover:bg-purple-100 text-[#8E0E75] text-[10px] font-black uppercase tracking-tight transition-colors cursor-pointer"
+                                  className="h-9 px-2.5 inline-flex items-center justify-center rounded-xl border-2 border-[#D8CFF0] bg-[#F8F6FC] hover:bg-white hover:border-[#8E0E75] text-[#8E0E75] text-[10px] font-black uppercase tracking-tight transition-colors cursor-pointer whitespace-nowrap"
                                   title="Añadir un subhosting dentro de este servidor"
                                 >
-                                  + Subhosting
+                                  + Sub
                                 </button>
                               )}
 
@@ -727,7 +730,7 @@ export default function HostingPage() {
                               <button
                                 type="button"
                                 onClick={() => handleOpenEmail(service, days)}
-                                className="p-1.5 rounded-lg border border-[#D8CFF0] hover:border-[#8E0E75] hover:bg-[#F8F6FC] text-[#8E0E75] transition-colors cursor-pointer"
+                                className="h-9 w-9 inline-flex items-center justify-center rounded-xl border-2 border-[#D8CFF0] bg-white hover:border-[#8E0E75] hover:bg-[#F8F6FC] text-[#8E0E75] transition-colors cursor-pointer"
                                 title="Generar correo de aviso para el cliente"
                               >
                                 <Mail className="h-4 w-4" />
@@ -737,7 +740,7 @@ export default function HostingPage() {
                               <button
                                 type="button"
                                 onClick={() => setRenewalConfirmService(service)}
-                                className="px-2.5 py-1 rounded-lg bg-[#8E0E75] hover:bg-[#700B5C] text-white text-[11px] font-black uppercase tracking-tight transition-all cursor-pointer shadow-2xs hover:scale-105 active:scale-95"
+                                className="h-9 px-2.5 inline-flex items-center justify-center rounded-xl border-2 border-[#8E0E75] bg-[#8E0E75] hover:bg-[#700B5C] text-white text-[11px] font-black uppercase tracking-tight transition-all cursor-pointer shadow-2xs active:scale-95 whitespace-nowrap"
                                 title="Extender fecha de vencimiento +1 año"
                               >
                                 Renovar
@@ -751,7 +754,7 @@ export default function HostingPage() {
                                   setDefaultParentForCreate(null);
                                   setIsCreateModalOpen(true);
                                 }}
-                                className="p-1.5 rounded-lg border border-[#D8CFF0] hover:border-[#8E0E75] hover:bg-[#F8F6FC] text-[#4A4A4A] hover:text-[#8E0E75] transition-colors cursor-pointer"
+                                className="h-9 w-9 inline-flex items-center justify-center rounded-xl border-2 border-[#D8CFF0] bg-white hover:border-[#8E0E75] hover:bg-[#F8F6FC] text-[#4A4A4A] hover:text-[#8E0E75] transition-colors cursor-pointer"
                                 title="Editar datos del servicio"
                               >
                                 <Edit3 className="h-4 w-4" />
@@ -761,10 +764,10 @@ export default function HostingPage() {
                               <button
                                 type="button"
                                 onClick={() => handleDeleteService(service.id, service.name)}
-                                className="p-1.5 rounded-lg border border-[#D8CFF0] hover:border-red-400 hover:bg-red-50 text-[#4A4A4A] hover:text-red-600 transition-colors cursor-pointer"
+                                className="group/trash h-9 w-9 inline-flex items-center justify-center rounded-xl border-2 border-[#D8CFF0] bg-white hover:border-red-400 hover:bg-red-50 text-[#4A4A4A] hover:text-red-600 transition-colors cursor-pointer"
                                 title="Eliminar servicio"
                               >
-                                <Trash2 className="h-4 w-4" />
+                                <AnimatedTrashIcon className="h-4 w-4" />
                               </button>
                             </div>
                           </td>

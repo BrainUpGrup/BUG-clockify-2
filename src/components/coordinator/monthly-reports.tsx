@@ -24,6 +24,8 @@ import {
 import { Company, Profile, TimeEntry } from '@/types/database';
 import { formatMinutes } from '@/lib/utils';
 import { CompanyLogo } from '@/components/ui/company-logo';
+import { useLogoTheme } from '@/lib/logo-color';
+import { AnimatedDownloadIcon } from '@/components/ui/animated-download-icon';
 import { AppSelect } from '@/components/ui/app-select';
 import { TaskFlowItem } from '@/lib/calendar-export';
 import { getStoredTaskFlowItems, getUpcomingDeliverablesForCompany } from '@/lib/taskflow-data';
@@ -205,6 +207,7 @@ export function MonthlyReports({
   const currentCompany = useMemo(() => {
     return companies.find((c) => c.id === selectedCompanyId) || companies[0];
   }, [companies, selectedCompanyId]);
+  const selectedCompanyTheme = useLogoTheme(currentCompany?.logo_url);
 
   // Entradas de la empresa seleccionada
   const companyEntries = useMemo(() => {
@@ -432,13 +435,13 @@ export function MonthlyReports({
               type="button"
               onClick={handleExportPDF}
               disabled={isExportingPdf}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl border-2 border-[#8E0E75] bg-white text-[#8E0E75] text-xs sm:text-sm font-extrabold uppercase tracking-tight hover:bg-[#8E0E75] hover:text-white active:scale-95 shadow-sm hover:shadow-md hover:scale-105 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              className="group/download flex items-center gap-2 px-5 py-2.5 rounded-xl border-2 border-[#8E0E75] bg-white text-[#8E0E75] text-xs sm:text-sm font-extrabold uppercase tracking-tight hover:bg-[#8E0E75] hover:text-white active:scale-95 shadow-sm hover:shadow-md hover:scale-105 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               title="Descargar informe en plantilla PDF nativa con gráficos"
             >
               {isExportingPdf ? (
                 <div className="h-4 w-4 animate-spin rounded-full border-2 border-[#8E0E75] border-t-transparent" />
               ) : (
-                <FileText className="h-4 w-4" />
+                <AnimatedDownloadIcon className="h-4 w-4" />
               )}
               <span>
                 {isExportingPdf
@@ -454,13 +457,13 @@ export function MonthlyReports({
               type="button"
               onClick={handleExportExcel}
               disabled={isExportingExcel}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#3BB54A] text-white text-xs sm:text-sm font-extrabold uppercase tracking-tight hover:bg-[#32993E] active:scale-95 shadow-md shadow-[#3BB54A]/30 hover:shadow-lg hover:scale-105 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              className="group/download flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#3BB54A] text-white text-xs sm:text-sm font-extrabold uppercase tracking-tight hover:bg-[#32993E] active:scale-95 shadow-md shadow-[#3BB54A]/30 hover:shadow-lg hover:scale-105 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               title="Descargar plantilla Excel estructurada con sentido humano"
             >
               {isExportingExcel ? (
                 <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
               ) : (
-                <FileSpreadsheet className="h-4 w-4" />
+                <AnimatedDownloadIcon className="h-4 w-4" />
               )}
               <span>
                 {isExportingExcel
@@ -935,22 +938,49 @@ export function MonthlyReports({
       {statsView === 'company' && currentCompany && currentCompanyStats && (
         <div className="space-y-6">
           {/* Ficha Principal de la Empresa */}
-          <div className="w-full rounded-2xl border-2 border-[#D0C4EB] bg-white p-6 shadow-md shadow-[#191654]/6 space-y-5">
-            <div className="flex flex-col md:flex-row md:items-center justify-between pb-4 border-b border-[#EAE4F5] gap-3">
+          <div
+            style={
+              selectedCompanyTheme
+                ? {
+                    background: selectedCompanyTheme.bannerGradient,
+                    borderColor: selectedCompanyTheme.borderColor,
+                  }
+                : undefined
+            }
+            className={`w-full rounded-2xl border-2 p-6 shadow-md shadow-[#191654]/6 space-y-5 transition-colors ${
+              selectedCompanyTheme ? '' : 'border-[#D0C4EB] bg-white'
+            }`}
+          >
+            <div
+              style={selectedCompanyTheme ? { borderColor: selectedCompanyTheme.dividerColor } : undefined}
+              className={`flex flex-col md:flex-row md:items-center justify-between pb-4 border-b gap-3 ${
+                selectedCompanyTheme ? '' : 'border-[#EAE4F5]'
+              }`}
+            >
               <div className="flex items-center gap-3">
-                <div className="h-12 w-12 rounded-xl bg-[#F8F6FC] text-[#8E0E75] border border-[#D8CFF0] flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+                <div
+                  style={selectedCompanyTheme ? { borderColor: selectedCompanyTheme.borderColor } : undefined}
+                  className={`h-12 w-12 rounded-xl bg-white text-[#8E0E75] border-2 flex items-center justify-center shrink-0 overflow-hidden p-1.5 ${
+                    selectedCompanyTheme ? '' : 'border-[#D8CFF0]'
+                  }`}
+                >
                   <CompanyLogo company={currentCompany} size="md" className="h-full w-full" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-extrabold uppercase tracking-tight text-[#292929]">
+                  <h3
+                    style={selectedCompanyTheme ? { color: selectedCompanyTheme.titleColor } : undefined}
+                    className={`text-lg font-extrabold uppercase tracking-tight ${
+                      selectedCompanyTheme ? '' : 'text-[#292929]'
+                    }`}
+                  >
                     {currentCompany.name}
                   </h3>
                   <div className="flex items-center gap-2 mt-0.5">
                     <span
-                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-extrabold uppercase tracking-wider border ${
+                      className={`px-2.5 py-0.5 rounded-md text-[11px] font-extrabold uppercase tracking-wider border bg-white/90 ${
                         currentCompany.client_type === 'cuota'
-                          ? 'bg-[#8E0E75]/10 text-[#8E0E75] border-[#8E0E75]/30'
-                          : 'bg-[#191654]/10 text-[#191654] border-[#191654]/30'
+                          ? 'text-[#8E0E75] border-[#8E0E75]/30'
+                          : 'text-[#191654] border-[#191654]/30'
                       }`}
                     >
                       {currentCompany.client_type === 'cuota' ? 'Cliente Cuota' : 'Cliente Puntual'}
@@ -969,8 +999,9 @@ export function MonthlyReports({
                     const targetMin = (currentCompany.monthly_hours_quota || 0) * 60;
                     const done = targetMin + currentCompanyStats.deltaMin;
                     const onPace = isMonthInProgress && targetMin > 0 && (done / targetMin) * 100 >= expectedPercent - 10;
+                    const pct = targetMin > 0 ? Math.min(100, Math.round((done / targetMin) * 100)) : 0;
                     return (
-                      <div className={`p-3.5 rounded-xl border animate-in fade-in duration-200 ${onPace ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-red-50 border-red-300 text-red-800'}`}>
+                      <div className={`p-3.5 rounded-xl border-2 space-y-2 animate-in fade-in duration-200 ${onPace ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-red-50 border-red-300 text-red-800'}`}>
                         <div className={`flex items-center gap-2 font-bold text-sm ${onPace ? 'text-amber-800' : 'text-red-700'}`}>
                           {onPace ? <Clock className="h-4 w-4 text-amber-600" /> : <AlertTriangle className="h-4 w-4 text-red-600" />}
                           <span>

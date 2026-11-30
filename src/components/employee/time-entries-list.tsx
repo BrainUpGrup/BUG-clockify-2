@@ -23,7 +23,58 @@ import { AppSelect } from '@/components/ui/app-select';
 import { AppCalendar } from '@/components/ui/app-calendar';
 import { CompanyLogo } from '@/components/ui/company-logo';
 import { DurationPreview } from '@/components/ui/duration-preview';
+import { AnimatedTrashIcon } from '@/components/ui/animated-trash-icon';
+import { AnimatedClockIcon } from '@/components/ui/animated-clock-icon';
 import { useTimer } from '@/context/timer-context';
+import { useLogoTheme } from '@/lib/logo-color';
+
+interface CompanyEntryBadgeProps {
+  company?: Company;
+  fallbackName: string;
+  onClick: () => void;
+}
+
+function CompanyEntryBadge({ company, fallbackName, onClick }: CompanyEntryBadgeProps) {
+  const theme = useLogoTheme(company?.logo_url);
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={
+        theme
+          ? {
+              background: theme.bannerGradient,
+              borderColor: theme.borderColor,
+            }
+          : undefined
+      }
+      className={`h-12 sm:h-[54px] inline-flex items-center gap-2.5 px-3 rounded-xl border-2 transition-all cursor-pointer shadow-2xs group/comp max-w-full ${
+        theme
+          ? 'hover:brightness-95'
+          : 'bg-[#F8F6FC] hover:bg-[#EAE4F5] border-[#D8CFF0] hover:border-[#8E0E75]'
+      }`}
+      title="Haz clic para cambiar el cliente"
+    >
+      <span
+        style={theme ? { borderColor: theme.borderColor } : undefined}
+        className={`h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-white border flex items-center justify-center shrink-0 overflow-hidden p-1 shadow-2xs ${
+          theme ? '' : 'border-[#D8CFF0]'
+        }`}
+      >
+        <CompanyLogo company={company} size="md" className="h-full w-full" />
+      </span>
+      <span
+        style={theme ? { color: theme.titleColor } : undefined}
+        className={`text-base sm:text-lg lg:text-xl font-black uppercase tracking-tight truncate transition-colors ${
+          theme ? '' : 'text-[#191654] group-hover/comp:text-[#8E0E75]'
+        }`}
+      >
+        {fallbackName}
+      </span>
+    </button>
+  );
+}
 
 interface TimeEntriesListProps {
   entries: TimeEntry[];
@@ -428,6 +479,20 @@ export function TimeEntriesList({
               </div>
 
               <div className="flex items-center gap-3">
+                {/* Barra fina de progreso diario (referencia 8h = 480m) */}
+                <div className="hidden md:flex flex-col items-end gap-1 min-w-[96px]" title={`Progreso diario: ${Math.min(100, Math.round((dayTotalMinutes / 480) * 100))}% de 8h`}>
+                  <span className="text-[10px] font-bold text-[#4A4A4A] tabular-nums leading-none">
+                    {Math.min(100, Math.round((dayTotalMinutes / 480) * 100))}% jornada
+                  </span>
+                  <div className="w-24 h-1.5 rounded-full bg-[#EAE4F5] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        dayTotalMinutes >= 480 ? 'bg-[#3BB54A]' : 'bg-[#8E0E75]'
+                      }`}
+                      style={{ width: `${Math.min(100, Math.round((dayTotalMinutes / 480) * 100))}%` }}
+                    />
+                  </div>
+                </div>
                 <div className="flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-xl bg-white border-2 border-[#8E0E75] text-xs sm:text-sm font-black text-[#8E0E75] uppercase tracking-tight tabular-nums shadow-xs">
                   <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                   <span>Total: {formatMinutes(dayTotalMinutes)}</span>
@@ -453,8 +518,9 @@ export function TimeEntriesList({
                       key={entry.id}
                       className="flex flex-col lg:flex-row lg:items-center justify-between p-4 sm:px-7 sm:py-4 hover:bg-[#F8F6FC]/70 transition-colors gap-3 sm:gap-4 group"
                     >
-                      {/* Detalles principales: Arriba Empresa (Logo + Nombre grande) + Franja horaria (con solo lápiz); Abajo Tarea realizada */}
-                      <div className="flex-1 min-w-0 pr-2 space-y-2">
+                      {/* Detalles principales: bloque ajustado al ancho exacto de Empresa + Franja horaria */}
+                      <div className="flex-1 min-w-0 pr-2">
+                        <div className="inline-flex flex-col items-stretch w-fit max-w-full gap-2">
                         {/* Fila Superior: Logo + Nombre Empresa + Horario (Inicio - Fin) + Lápiz */}
                         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
                           {isEditingComp ? (
@@ -473,26 +539,18 @@ export function TimeEntriesList({
                               />
                             </div>
                           ) : (
-                            <button
-                              type="button"
+                            <CompanyEntryBadge
+                              company={companyObj}
+                              fallbackName={companyName}
                               onClick={() => setEditingCompanyId(entry.id)}
-                              className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-[#F8F6FC] hover:bg-[#EAE4F5] border-2 border-[#D8CFF0] hover:border-[#8E0E75] transition-colors cursor-pointer shadow-2xs group/comp max-w-full"
-                              title="Haz clic para cambiar el cliente"
-                            >
-                              <span className="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-white border border-[#D8CFF0] flex items-center justify-center shrink-0 overflow-hidden p-1 shadow-2xs">
-                                <CompanyLogo company={companyObj} size="md" className="h-full w-full" />
-                              </span>
-                              <span className="text-base sm:text-lg lg:text-xl font-black uppercase tracking-tight text-[#191654] group-hover/comp:text-[#8E0E75] truncate transition-colors">
-                                {companyName}
-                              </span>
-                            </button>
+                            />
                           )}
 
-                          {/* Cajón con Día + Hora inicio - Hora final + Solo Lápiz de Edición */}
+                          {/* Cajón con Día + Hora inicio - Hora final + Solo Lápiz de Edición (misma altura que la empresa) */}
                           <button
                             type="button"
                             onClick={() => handleOpenScheduleModal(entry)}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[#F8F6FC] hover:bg-white text-[#191654] hover:text-[#8E0E75] border-2 border-[#D8CFF0] hover:border-[#8E0E75] transition-all shadow-2xs cursor-pointer group/time shrink-0"
+                            className="h-12 sm:h-[54px] inline-flex items-center gap-1.5 px-3.5 rounded-xl text-xs sm:text-sm font-semibold bg-[#F8F6FC] hover:bg-white text-[#191654] hover:text-[#8E0E75] border-2 border-[#D8CFF0] hover:border-[#8E0E75] transition-all shadow-xs cursor-pointer group/time shrink-0"
                             title="Editar el día y la franja horaria de esta actividad"
                             aria-label="Editar día y franja horaria"
                           >
@@ -501,12 +559,12 @@ export function TimeEntriesList({
                               {formatEntryDayBadge(entry.work_date)}
                             </span>
                             <span className="text-slate-300">•</span>
-                            <Clock className="h-3.5 w-3.5 text-slate-400 group-hover/time:text-[#8E0E75]" />
+                            <AnimatedClockIcon className="h-3.5 w-3.5 text-slate-400 group-hover/time:text-[#8E0E75]" />
                             <span className="font-mono tabular-nums font-bold">
                               {formatEntryTimeRange(entry.start_time, entry.end_time)}
                             </span>
                             <span className="inline-flex items-center justify-center p-1 ml-0.5 rounded-md bg-white group-hover/time:bg-[#F8F6FC] text-slate-400 group-hover/time:text-[#8E0E75] border border-slate-200 group-hover/time:border-[#D8CFF0] transition-colors">
-                              <Edit2 className="h-3.5 w-3.5" />
+                              <Edit2 className="pencil-write-anim h-3 w-3" />
                             </span>
                           </button>
 
@@ -529,10 +587,10 @@ export function TimeEntriesList({
                           )}
                         </div>
 
-                        {/* Fila Inferior: Tarea / Acción Realizada */}
-                        <div className="flex items-center gap-2 pl-0.5">
+                        {/* Fila Inferior: Recuadro de la tarea realizada con el ancho exacto de Empresa + Horario */}
+                        <div className="w-full">
                           {isEditingDesc ? (
-                            <div className="flex items-center gap-2 w-full max-w-2xl">
+                            <div className="flex items-center gap-2 w-full">
                               <input
                                 ref={descInputRef}
                                 type="text"
@@ -543,12 +601,12 @@ export function TimeEntriesList({
                                   if (e.key === 'Enter') handleSaveDescription(entry.id, entry.description);
                                   if (e.key === 'Escape') setEditingDescId(null);
                                 }}
-                                className="w-full px-4 py-2 rounded-xl border-2 border-[#8E0E75] bg-white text-sm sm:text-base font-bold text-[#292929] outline-none shadow-md"
+                                className="w-full px-3.5 py-2 rounded-xl border-2 border-[#8E0E75] bg-white text-sm sm:text-base font-bold text-[#292929] outline-none shadow-md"
                               />
                               <button
                                 type="button"
                                 onClick={() => handleSaveDescription(entry.id, entry.description)}
-                                className="p-2 rounded-xl bg-[#8E0E75] text-white hover:bg-[#700B5C] shadow-xs cursor-pointer"
+                                className="p-2 rounded-xl bg-[#8E0E75] text-white hover:bg-[#700B5C] shadow-xs cursor-pointer shrink-0"
                                 title="Guardar"
                               >
                                 <Check className="h-4 w-4" />
@@ -560,34 +618,35 @@ export function TimeEntriesList({
                                 setEditingDescId(entry.id);
                                 setDescInputValue(entry.description || '');
                               }}
-                              className="cursor-pointer group/desc flex items-center gap-2 text-sm sm:text-base font-bold text-[#4A4A4A] truncate hover:text-[#8E0E75] transition-colors"
+                              className="w-full cursor-pointer group/desc flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl border-2 border-[#D8CFF0] bg-[#F8F6FC]/70 hover:bg-white hover:border-[#8E0E75] text-sm sm:text-base font-bold text-[#4A4A4A] hover:text-[#8E0E75] transition-all shadow-2xs"
                               title="Haz clic para editar la tarea realizada"
                             >
                               <span className="truncate">{entry.description || 'Sin descripción'}</span>
-                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-400 group-hover/desc:text-[#8E0E75] bg-slate-50 group-hover/desc:bg-[#F8F6FC] px-2 py-0.5 rounded-md border border-slate-200 group-hover/desc:border-[#D8CFF0] transition-colors shrink-0">
-                                <Edit2 className="h-3 w-3" />
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-400 group-hover/desc:text-[#8E0E75] bg-white group-hover/desc:bg-[#F8F6FC] px-2 py-0.5 rounded-md border border-slate-200 group-hover/desc:border-[#D8CFF0] transition-colors shrink-0">
+                                <Edit2 className="pencil-write-anim h-3 w-3" />
                                 <span className="hidden sm:inline">Editar</span>
                               </span>
                             </div>
                           )}
                         </div>
+                        </div>
                       </div>
 
-                      {/* ZONA DERECHA: BOTÓN REPETIR + EDICIÓN DIRECTA DEL TIEMPO */}
-                      <div className="flex items-center justify-between lg:justify-end gap-3 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#EAE4F5]">
+                      {/* ZONA DERECHA: BOTONES UNIFICADOS AL MISMO TAMAÑO (h-10 exactos y simétricos) */}
+                      <div className="flex items-center justify-between lg:justify-end gap-2.5 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#EAE4F5]">
                         
-                        {/* BOTÓN REPETIR TAREA (inicia temporizador nuevo de inmediato) */}
+                        {/* BOTÓN REPETIR TAREA (verde h-10 con impulso del triángulo Play al hacer hover) */}
                         <button
                           type="button"
                           onClick={() => handleRepeatClick(entry)}
-                          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white border-2 border-emerald-300 hover:border-emerald-600 font-black text-xs sm:text-sm uppercase tracking-tight transition-all shadow-xs hover:shadow-md hover:scale-105 active:scale-95 cursor-pointer group/rep"
+                          className="h-10 min-w-[108px] inline-flex items-center justify-center gap-2 px-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white border-2 border-emerald-300 hover:border-emerald-600 font-extrabold text-xs uppercase tracking-tight transition-all shadow-xs hover:shadow-sm active:scale-95 cursor-pointer group/rep shrink-0"
                           title={`Repetir: Iniciar temporizador en ${companyName} para "${entry.description || 'esta tarea'}"`}
                         >
-                          <Play className="h-3.5 w-3.5 fill-current text-emerald-600 group-hover/rep:text-white" />
+                          <Play className="play-boost-anim h-3.5 w-3.5 fill-current text-emerald-600 group-hover/rep:text-white shrink-0 transition-colors" />
                           <span>Repetir</span>
                         </button>
 
-                        {/* Tiempo de la tarea editable inline */}
+                        {/* Tiempo de la tarea editable inline (protagonista h-10 con ancho mínimo fijo) */}
                         {isEditingTime ? (
                           <div className="flex items-center gap-1.5">
                             <div className="relative">
@@ -603,14 +662,14 @@ export function TimeEntriesList({
                                 }}
                                 placeholder="ej. 330 o 3"
                                 aria-describedby={`dur-preview-${entry.id}`}
-                                className="w-28 px-3 py-2 text-center font-mono tabular-nums text-sm sm:text-base font-black text-[#8E0E75] bg-white border-2 border-[#8E0E75] rounded-xl shadow-md outline-none"
+                                className="h-10 w-[108px] px-3 text-center font-mono tabular-nums text-sm sm:text-base font-black text-[#8E0E75] bg-white border-2 border-[#8E0E75] rounded-xl shadow-md outline-none"
                               />
                               <DurationPreview id={`dur-preview-${entry.id}`} value={durationInputValue} align="right" />
                             </div>
                             <button
                               type="button"
                               onClick={() => handleSaveDuration(entry.id, entry.duration_minutes)}
-                              className="p-2 rounded-xl bg-[#8E0E75] text-white hover:bg-[#700B5C] shadow-xs cursor-pointer"
+                              className="h-10 w-10 inline-flex items-center justify-center rounded-xl bg-[#8E0E75] text-white hover:bg-[#700B5C] shadow-xs cursor-pointer shrink-0"
                               title="Confirmar"
                             >
                               <Check className="h-4 w-4" />
@@ -623,27 +682,25 @@ export function TimeEntriesList({
                               setEditingDurationId(entry.id);
                               setDurationInputValue(formatMinutes(entry.duration_minutes));
                             }}
-                            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F8F6FC] hover:bg-white text-[#8E0E75] border-2 border-[#D8CFF0] hover:border-[#8E0E75] font-black font-mono tabular-nums text-sm sm:text-base transition-all shadow-xs cursor-pointer group/dur"
+                            className="h-10 min-w-[108px] inline-flex items-center justify-between gap-2 px-3.5 rounded-xl bg-[#F8F6FC] hover:bg-white text-[#8E0E75] border-2 border-[#D8CFF0] hover:border-[#8E0E75] font-black font-mono tabular-nums text-sm sm:text-base transition-all shadow-xs cursor-pointer group/dur shrink-0"
                             title="Haz clic encima para editar el tiempo (Shorthands: 3 = 3h, 330 = 3h 30m)"
                           >
-                            <Clock className="h-4 w-4 text-[#8E0E75]" />
+                            <AnimatedClockIcon className="h-4 w-4 text-[#8E0E75] shrink-0" />
                             <span>{formatMinutes(entry.duration_minutes)}</span>
-                            <span className="text-[10px] font-sans font-bold text-slate-400 group-hover/dur:text-[#8E0E75] hidden xl:inline">
-                              ✎
-                            </span>
+                            <Edit2 className="pencil-write-anim h-3.5 w-3.5 text-slate-400 group-hover/dur:text-[#8E0E75] shrink-0 transition-colors" />
                           </button>
                         )}
 
-                        {/* BOTÓN ELIMINAR REGISTRO HORARIO (PAPELERA A LA DERECHA) */}
+                        {/* BOTÓN ELIMINAR REGISTRO HORARIO (cuadrado h-10 w-10 border-2 uniforme con tapa animada) */}
                         {onDeleteEntry && (
                           <button
                             type="button"
                             onClick={() => onDeleteEntry(entry.id)}
-                            className="p-2.5 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                            className="group/trash overflow-visible h-10 w-10 inline-flex items-center justify-center rounded-xl bg-white border-2 border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 hover:border-red-300 transition-colors shadow-xs cursor-pointer shrink-0"
                             title="Eliminar este registro horario"
                             aria-label={`Eliminar registro de ${companyName} (${formatMinutes(entry.duration_minutes)})`}
                           >
-                            <Trash2 className="h-5 w-5" />
+                            <AnimatedTrashIcon className="h-4 w-4" />
                           </button>
                         )}
                       </div>

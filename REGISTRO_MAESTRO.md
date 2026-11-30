@@ -2843,3 +2843,33 @@
   5. **Documentación:** Actualizado [`NOTAS_DEL_PROYECTO.md`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/NOTAS_DEL_PROYECTO.md).
 - **Validación y Pruebas:**
   - `npx tsc --noEmit`: **0 errores de compilación**.
+
+### [v4.5.2] - 2026-11-30 - Ajuste Responsive Completo en Portátil y Banner Dinámico por Color del Logo
+- **Solicitud del Usuario:**
+  1. Corregir apelotonamiento/recortes en portátil del layout superior (`Navbar`, lengüeta `OCULTAR BARRA` y cabecera de `Hosting Control`).
+  2. Aplicar dinámicamente los colores del logotipo de cada empresa en el fondo del recuadro `CompanyHeroBanner`.
+- **Solución Implementada:**
+  1. **Layout Responsive en Portátil ([`src/components/navbar.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/navbar.tsx), [`src/context/layout-collapse-context.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/context/layout-collapse-context.tsx), [`src/app/apps/hosting/page.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/app/apps/hosting/page.tsx)):**
+     - Bloque derecho de notificaciones/perfil protegido con `shrink-0` y barra de navegación con `min-w-0 overflow-x-auto` mostrando etiquetas completas en `xl:` (`<= 6` pestañas) e iconos en anchos menores.
+     - Temporizador compacto en portátil sin colisión sobre `00:00:00` y reserva vertical propia (`h-6`) para `OCULTAR BARRA`.
+     - Compactados los botones de acción de `Hosting Control` para encajar en una sola línea en portátil.
+  2. **Extractor Automático de Paleta de Logotipo ([`src/lib/logo-color.ts`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/lib/logo-color.ts), [`src/components/employee/company-hero-banner.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/company-hero-banner.tsx)):**
+     - Lee los píxeles del logotipo sobre canvas descartando blancos, negros y grises neutros para extraer el color principal (y secundario si es bicolor), aplicando un degradado pastel suave de fondo, borde y etiqueta `CLIENTE ACTIVO (FIJADO)` armonizados con contraste legible y manteniendo el cuadrado del logotipo en blanco puro (con fallback automático al lila "La Abuela" en logos monocromos o sin logo).
+- **Validación y Pruebas:**
+  - `npx tsc --noEmit`: **0 errores de compilación**.
+
+### [v4.5.3] - 2026-11-30 - Armonía Visual por Logo, Unificación Fase 2 y Micro-Animaciones Corporativas
+- **Solución Implementada:**
+  1. **Color Dinámico de Marca Extendido ([`src/lib/logo-color.ts`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/lib/logo-color.ts), [`src/components/employee/time-entries-list.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/time-entries-list.tsx), [`src/components/navbar.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/navbar.tsx), [`src/app/floating-timer/page.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/app/floating-timer/page.tsx), [`src/components/coordinator/monthly-reports.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/coordinator/monthly-reports.tsx)):**
+     - Extraído hook compartido `useLogoTheme()` con caché deduplicada para teñir etiquetas de registros diarios, el widget de cliente en curso del Navbar, la ventana flotante (modos reducido y grande) y la ficha de empresa en Estadísticas.
+  2. **Simetría de Registros Diarios y Fase 2 de Diseño ([`src/components/employee/time-entries-list.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/time-entries-list.tsx), [`src/components/coordinator/company-crud.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/coordinator/company-crud.tsx), [`src/app/apps/hosting/page.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/app/apps/hosting/page.tsx), [`src/components/employee/company-hero-banner.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/company-hero-banner.tsx)):**
+     - Recuadro de tarea alineado exactamente al ancho combinado de Empresa + Franja Horaria, igualdad de altura (`h-12 sm:h-[54px]`) en fila superior, botones derechos simétricos (`h-10`, `min-w-[108px]`), barra visual de progreso diario junto al total, unificación de botones `h-9` en tablas y bordes `rounded-2xl border-2`.
+  3. **Micro-Animaciones Interactivas ([`src/app/globals.css`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/app/globals.css)):**
+     - [`AnimatedTrashIcon`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/ui/animated-trash-icon.tsx): mano retirando tapa hacia arriba-derecha, caída del isotipo de Brain Up dentro del cubo y reposición de tapa.
+     - [`AnimatedClockIcon`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/ui/animated-clock-icon.tsx) + impulso en botón `Repetir` + vaivén de lápiz al pasar por encima.
+     - [`AnimatedBellIcon`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/ui/animated-bell-icon.tsx): tintineo suave de badajo cuando existen avisos nuevos/pendientes.
+     - [`AnimatedDownloadIcon`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/ui/animated-download-icon.tsx): flecha bajando suavemente a la bandeja en botones de exportación PDF, Excel, CSV e `.ics`.
+  4. **Limpieza del Linter CSS del Editor ([`.vscode/settings.json`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/.vscode/settings.json)):**
+     - Configurado `"css.lint.unknownAtRules": "ignore"` para evitar avisos falsos positivos en `@tailwind`.
+- **Validación y Pruebas:**
+  - `npx tsc --noEmit`: **0 errores de compilación**.
