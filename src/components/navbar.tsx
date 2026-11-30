@@ -439,7 +439,7 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-[#EAE4F5] bg-white shadow-xs transition-colors duration-200">
-      <div className="w-full flex h-20 items-center justify-between px-3 sm:px-6 lg:px-8 gap-2.5 sm:gap-4">
+      <div className="w-full flex h-16 xl:h-20 items-center justify-between px-2.5 sm:px-4 xl:px-6 gap-2 xl:gap-3">
         
         {/* Logo Corporativo de Brain Up Grup ("La Abuela") - Solo Logo para Maximizar Espacio */}
         <Link
@@ -474,11 +474,11 @@ export function Navbar() {
         </Link>
 
         {/* Widget Central: Empresa Fijada y Temporizador (Persistente y visible en todas las páginas) */}
-        <div className="hidden lg:flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#FAF8FD] border-2 border-[#D8CFF0] shadow-xs transition-all min-w-0 ml-1 sm:ml-2 mr-auto">
+        <div className="hidden lg:flex items-center gap-2 xl:gap-2.5 px-2.5 xl:px-3 py-1.5 rounded-lg bg-[#FAF8FD] border-2 border-[#D8CFF0] shadow-xs transition-all shrink-0 ml-1 mr-auto">
           {/* Logo / Hueco de la empresa con salto a Clockify */}
           <Link
             href="/dashboard/employee"
-            className="flex items-center gap-2.5 min-w-0 group cursor-pointer"
+            className="flex items-center gap-2 shrink-0 group cursor-pointer"
             title="Ir al registro horario de esta empresa"
           >
             <div className="h-7 w-7 rounded-md bg-white border border-[#D8CFF0] flex items-center justify-center shrink-0 text-[#8E0E75] overflow-hidden group-hover:border-[#8E0E75] transition-colors shadow-2xs">
@@ -489,12 +489,12 @@ export function Navbar() {
                 <Building2 className="h-4 w-4 text-[#8E0E75]" />
               )}
             </div>
-            <div className="flex flex-col min-w-0">
-              <span className="text-[11px] font-semibold text-[#8E0E75] leading-none">
+            <div className="flex flex-col shrink-0">
+              <span className="text-[10px] xl:text-[11px] font-semibold text-[#8E0E75] leading-none whitespace-nowrap">
                 Cliente en curso
               </span>
               <span
-                className="text-sm font-bold text-[#191654] truncate max-w-[130px] 2xl:max-w-[190px] leading-tight group-hover:text-[#8E0E75] transition-colors"
+                className="text-xs xl:text-sm font-bold text-[#191654] truncate max-w-[96px] xl:max-w-[140px] 2xl:max-w-[190px] leading-tight group-hover:text-[#8E0E75] transition-colors"
                 title={activeCompany?.name || 'Sin empresa'}
               >
                 {activeCompany?.name || 'Sin empresa'}
@@ -619,14 +619,12 @@ export function Navbar() {
               totalFavs > 3 ? index > 2 : false
             );
 
-            // Visibilidad responsive para el texto
-            let textVisibilityClass = 'hidden lg:inline';
+            // Visibilidad responsive para el texto (evita choques en portátiles 1280px-1366px)
+            let textVisibilityClass = 'hidden xl:inline';
             if (isHub || link.isActive) {
               textVisibilityClass = 'hidden sm:inline';
-            } else if (totalFavs > 5) {
+            } else if (totalFavs > 4) {
               textVisibilityClass = 'hidden 2xl:inline';
-            } else {
-              textVisibilityClass = 'hidden xl:inline';
             }
 
             return (

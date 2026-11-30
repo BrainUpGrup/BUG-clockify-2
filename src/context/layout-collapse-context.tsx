@@ -90,7 +90,7 @@ export function GlobalLayoutCollapseHandle() {
   return (
     <div
       className={`w-full flex items-start justify-center pointer-events-none ${
-        isLayoutCollapsed ? 'h-8' : 'h-0 overflow-visible -mt-px'
+        isLayoutCollapsed ? 'h-8' : 'h-6 -mt-px'
       }`}
     >
       <button
@@ -106,7 +106,7 @@ export function GlobalLayoutCollapseHandle() {
             ? 'Mostrar barra superior'
             : 'Ocultar barra superior'
         }
-        className="pointer-events-auto inline-flex items-center justify-center gap-1.5 h-7 px-5 rounded-b-xl bg-white hover:bg-[#8E0E75] border-2 border-t-0 border-[#D8CFF0] hover:border-[#8E0E75] text-[#8E0E75] hover:text-white shadow-md transition-all cursor-pointer group select-none"
+        className="pointer-events-auto inline-flex items-center justify-center gap-1.5 h-6 px-4 rounded-b-xl bg-white hover:bg-[#8E0E75] border-2 border-t-0 border-[#D8CFF0] hover:border-[#8E0E75] text-[#8E0E75] hover:text-white shadow-sm transition-all cursor-pointer group select-none"
       >
         {isLayoutCollapsed ? (
           <>
