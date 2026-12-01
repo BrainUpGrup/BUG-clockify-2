@@ -2873,3 +2873,15 @@
      - Configurado `"css.lint.unknownAtRules": "ignore"` para evitar avisos falsos positivos en `@tailwind`.
 - **Validación y Pruebas:**
   - `npx tsc --noEmit`: **0 errores de compilación**.
+
+### [v4.5.4] - 2026-12-01 - Persistencia Real del Cliente Seleccionado al Navegar y Recargar (`Mi Tiempo`)
+- **Solicitud del Usuario:**
+  *"cuando sales de la página y vuelves a entrar a Mi Tiempo, se reinicia el cliente; tiene que ser persistente porque si no se pierde el control de tiempo."*
+- **Causa Detectada:**
+  - En [`src/app/dashboard/employee/page.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/app/dashboard/employee/page.tsx), `selectedCompanyId` inicializaba vacío (`''`) al remontar la página y un `useEffect` disparaba `setActiveCompany(null)` antes de rehidratarse, borrando el cliente en `TimerContext` y `localStorage`.
+  - En [`src/context/timer-context.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/context/timer-context.tsx), al recargar sin cronómetro activo (`wasRunning === false`), se eliminaban `bug_clockify_active_company_id` y `bug_clockify_active_company_obj` de `localStorage`.
+- **Solución Implementada:**
+  1. **Persistencia Continua en [`TimerContext`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/context/timer-context.tsx):** restaurado siempre el cliente activo desde `localStorage` aunque el reloj esté detenido, limpiándolo únicamente si el usuario elige explícitamente `"Sin empresa"`.
+  2. **Sincronización sin Borrado en [`employee/page.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/app/dashboard/employee/page.tsx):** inicialización directa de `selectedCompanyId` desde `activeCompanyId` / `localStorage` y eliminación del `useEffect` que reiniciaba a `null` al montar.
+- **Validación y Pruebas:**
+  - `npx tsc --noEmit`: **0 errores de compilación**.

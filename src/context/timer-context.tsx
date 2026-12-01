@@ -95,34 +95,41 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
   const defaultTitleRef = useRef<string>('');
   const defaultFaviconRef = useRef<string>('');
 
-  // Restaurar estado inicial desde localStorage solo si había un cronómetro corriendo;
-  // en estado normal al entrar, iniciar siempre en "Sin empresa".
+  // Restaurar de forma persistente el cliente seleccionado (y el cronómetro si estaba corriendo)
+  // al recargar o cambiar entre apartados de la suite.
   useEffect(() => {
     try {
+      const savedCompanyId =
+        localStorage.getItem(TIMER_STORAGE_KEY_COMPANY) ||
+        localStorage.getItem('bug_clockify_last_company_id');
+      if (savedCompanyId) {
+        setActiveCompanyIdState(savedCompanyId);
+      }
+
+      const savedCompObj = localStorage.getItem(TIMER_STORAGE_KEY_COMPANY_OBJ);
+      if (savedCompObj) {
+        try {
+          const comp = JSON.parse(savedCompObj) as Company;
+          if (!savedCompanyId || comp.id === savedCompanyId) {
+            setActiveCompanyState(comp);
+          }
+        } catch {}
+      }
+
+      if (savedCompanyId) {
+        const cachedComps = safeGetLocalStorage<Company[]>('bug_clockify_cache_companies', []);
+        const found = cachedComps.find((c) => c.id === savedCompanyId);
+        if (found) {
+          setActiveCompanyState(found);
+          localStorage.setItem(TIMER_STORAGE_KEY_COMPANY_OBJ, JSON.stringify(found));
+        }
+      }
+
       const wasRunning = localStorage.getItem(TIMER_STORAGE_KEY_RUNNING) === 'true';
       const savedStartTs = localStorage.getItem(TIMER_STORAGE_KEY_START_TS);
       const savedStartIso = localStorage.getItem(TIMER_STORAGE_KEY_START_ISO);
 
       if (wasRunning && savedStartTs) {
-        const savedCompanyId = localStorage.getItem(TIMER_STORAGE_KEY_COMPANY);
-        if (savedCompanyId) {
-          setActiveCompanyIdState(savedCompanyId);
-        }
-
-        const savedCompObj = localStorage.getItem(TIMER_STORAGE_KEY_COMPANY_OBJ);
-        if (savedCompObj) {
-          try {
-            const comp = JSON.parse(savedCompObj) as Company;
-            setActiveCompanyState(comp);
-          } catch {}
-        } else if (savedCompanyId) {
-          const cachedComps = safeGetLocalStorage<Company[]>('bug_clockify_cache_companies', []);
-          const found = cachedComps.find((c) => c.id === savedCompanyId);
-          if (found) {
-            setActiveCompanyState(found);
-          }
-        }
-
         const savedDesc = localStorage.getItem(TIMER_STORAGE_KEY_DESC);
         if (savedDesc) {
           setActiveDescriptionState(savedDesc);
@@ -136,9 +143,6 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
           setStartTimeIso(savedStartIso || new Date(startTs).toISOString());
           setIsTimerRunning(true);
         }
-      } else {
-        localStorage.removeItem(TIMER_STORAGE_KEY_COMPANY);
-        localStorage.removeItem(TIMER_STORAGE_KEY_COMPANY_OBJ);
       }
     } catch (e) {
       console.warn('Error restoring timer state:', e);

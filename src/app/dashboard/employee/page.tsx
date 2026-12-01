@@ -30,7 +30,9 @@ export default function EmployeeDashboardPage() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [entries, setEntries] = useState<TimeEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [selectedCompanyId, setSelectedCompanyId] = useState<string>('');
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>(() =>
+    activeCompanyId || safeGetLocalStorage<string>('bug_clockify_active_company_id', '')
+  );
   const [isTimerRunning, setIsTimerRunning] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
 
@@ -178,37 +180,35 @@ export default function EmployeeDashboardPage() {
     };
   }, [user]);
 
-  // Sincronizar empresa únicamente si ya hay una activa en sesión (ej. temporizador corriendo o elegida en esta visita).
-  // Por defecto al entrar, mantener "Sin empresa" ('') para obligar a elegir cliente explícitamente.
+  // Mantener sincronizada la empresa seleccionada con TimerContext (tanto al volver de otra página
+  // como cuando cambia desde el widget flotante o Navbar), sin reiniciar nunca el cliente en curso.
   useEffect(() => {
-    if (companies.length > 0 && activeCompanyId && !selectedCompanyId) {
-      const found = companies.find((c) => c.id === activeCompanyId && c.is_active);
-      if (found) {
+    if (activeCompanyId && activeCompanyId !== selectedCompanyId) {
+      setSelectedCompanyId(activeCompanyId);
+    }
+  }, [activeCompanyId, selectedCompanyId]);
+
+  useEffect(() => {
+    const targetId = selectedCompanyId || activeCompanyId;
+    if (!targetId || companies.length === 0) return;
+
+    const found = companies.find((c) => c.id === targetId);
+    if (found && found.is_active) {
+      if (selectedCompanyId !== found.id) {
         setSelectedCompanyId(found.id);
-        setActiveCompany(found);
       }
+      setActiveCompany(found);
     }
   }, [companies, selectedCompanyId, activeCompanyId, setActiveCompany]);
 
   const handleSelectCompany = (companyId: string) => {
     setSelectedCompanyId(companyId);
     setActiveCompanyId(companyId);
-    const comp = companies.find((c) => c.id === companyId) || null;
+    const comp = companyId ? companies.find((c) => c.id === companyId) || null : null;
     setActiveCompany(comp);
   };
 
   const selectedCompany = companies.find((c) => c.id === selectedCompanyId);
-
-  // Sincronizar activeCompany en TimerContext cuando cambia selectedCompany
-  useEffect(() => {
-    if (selectedCompanyId) {
-      if (selectedCompany) {
-        setActiveCompany(selectedCompany);
-      }
-    } else {
-      setActiveCompany(null);
-    }
-  }, [selectedCompanyId, selectedCompany, setActiveCompany]);
 
   // Handler para iniciar temporizador repitiendo una tarea previa
   const handleRepeatEntry = (entry: TimeEntry) => {
