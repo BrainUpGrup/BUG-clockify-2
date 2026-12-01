@@ -126,6 +126,15 @@ export function KeyboardShortcutsModal() {
           description: 'En el campo de tarea: arrancar cronómetro inmediatamente',
         },
         {
+          keys: ['Tab'],
+          description: 'En descripción: autocompletar la tarea habitual sugerida para el cliente',
+          badge: 'Nuevo',
+        },
+        {
+          keys: ['↓', '↵'],
+          description: 'Abrir sugerencias de historial, cuota y TaskFlow del cliente',
+        },
+        {
           keys: ['Clic', 'Texto'],
           description: 'Edición inline directa de la descripción de cualquier tarea',
           isAction: true,

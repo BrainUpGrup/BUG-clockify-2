@@ -2885,3 +2885,21 @@
   2. **Sincronización sin Borrado en [`employee/page.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/app/dashboard/employee/page.tsx):** inicialización directa de `selectedCompanyId` desde `activeCompanyId` / `localStorage` y eliminación del `useEffect` que reiniciaba a `null` al montar.
 - **Validación y Pruebas:**
   - `npx tsc --noEmit`: **0 errores de compilación**.
+
+### [v4.5.6] - 2026-12-01 - Autocompletado Inteligente de Tareas por Empresa (`Mi Tiempo` • Opción A Híbrida)
+- **Solicitud del Usuario:**
+  *"vale tenemos que trabajar en el apartado de mi tiempo, creo que sería interesante que pudiésemos tener un 'autorellenable' inteligente en las tareas que se van haciendo para las diferentes empresas (poniendo D que ya salga Diseño)"* — eligiendo la **Opción A (Híbrido Cero-letras + Autocompletado inteligente In-App)**.
+- **Solución Implementada:**
+  1. **Motor de Ranking Contextual ([`src/lib/task-suggestions.ts`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/lib/task-suggestions.ts)):**
+     - Combina y ordena por prioridad inteligente el **historial del empleado en el cliente activo** (frecuencia + recencia), las **actividades de cuota** de la empresa (`quota_activities`), las **tareas abiertas de TaskFlow** y, al escribir o cuando una empresa aún no tiene historial, el historial frecuente en otros clientes.
+     - Búsqueda insensible a tildes y mayúsculas diferenciando coincidencia de prefijo exacto, inicio de palabra y subcadena, junto con cálculo de sufijo fantasma inline (`getGhostCompletionSuffix`) y descarte persistente por usuario/empresa (`localStorage`).
+  2. **Hook Compartido ([`src/components/employee/use-smart-task-suggestions.ts`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/use-smart-task-suggestions.ts)):**
+     - Sincroniza sugerencias TaskFlow y ocultaciones en vivo entre barra de control e historial.
+  3. **Input Autocompletable In-App ([`src/components/employee/task-autocomplete-input.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/task-autocomplete-input.tsx)):**
+     - Texto fantasma gris dentro del campo con badge `Tab` (completa al instante con `Tab` o `→` al final del texto) y desplegable In-App compacto (`DM-02`, `DM-15`) navegable con `↓`/`↑` + `Enter` sin interferir con el envío directo por `Enter` o `Ctrl+Enter`.
+     - Resaltado visual de coincidencia, insignias de origen (`Habitual · Nx`, `Cuota`, `TaskFlow`, `General`) y botón `x` en ítems históricos para ocultar tareas antiguas o mal escritas.
+  4. **Integración en [`TimeTrackerBar`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/time-tracker-bar.tsx), [`TimeEntriesList`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/time-entries-list.tsx) y [`KeyboardShortcutsModal`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/ui/keyboard-shortcuts-modal.tsx):**
+     - Chips rápidos de 1 clic (`Habituales en <Empresa>`) con contador de uso y botón de ocultar cuando el campo está vacío, autocompletado también al editar inline descripciones del historial y documentación de atajos `Tab` y `↓ + Enter`.
+- **Validación y Pruebas:**
+  - `npx tsc --noEmit`: **0 errores de compilación**.
+  - Pruebas automatizadas de ranking, normalización sin tildes, ghost text y descarte en Node sobre `src/lib/task-suggestions.ts`.

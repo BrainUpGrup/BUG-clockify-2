@@ -27,6 +27,10 @@ import { AnimatedTrashIcon } from '@/components/ui/animated-trash-icon';
 import { AnimatedClockIcon } from '@/components/ui/animated-clock-icon';
 import { useTimer } from '@/context/timer-context';
 import { useLogoTheme } from '@/lib/logo-color';
+import { TaskAutocompleteInput } from '@/components/employee/task-autocomplete-input';
+import { useSmartTaskSuggestions } from '@/components/employee/use-smart-task-suggestions';
+
+const EMPTY_ENTRIES: TimeEntry[] = [];
 
 interface CompanyEntryBadgeProps {
   company?: Company;
@@ -109,6 +113,22 @@ export function TimeEntriesList({
   // Estado para plegar / desplegar días (solicitado: días desplegables)
   const todayStr = new Date().toISOString().split('T')[0];
   const [collapsedDays, setCollapsedDays] = useState<Record<string, boolean>>({});
+
+  // Sugerencias inteligentes para el registro en edición inline
+  const editingEntry = editingDescId
+    ? entries.find((e) => e.id === editingDescId)
+    : undefined;
+  const editingCompany = editingEntry
+    ? companies.find((c) => c.id === editingEntry.company_id) || editingEntry.company
+    : null;
+  const inlineSuggestions = useSmartTaskSuggestions({
+    selectedCompany: editingCompany,
+    entries: editingDescId ? entries : EMPTY_ENTRIES,
+    query: descInputValue,
+    todayStr,
+    maxQuickChips: 0,
+    maxAutocomplete: 6,
+  });
 
   const toggleDayCollapse = (dateStr: string) => {
     setCollapsedDays((prev) => {
@@ -590,21 +610,24 @@ export function TimeEntriesList({
                         {/* Fila Inferior: Recuadro de la tarea realizada con el ancho exacto de Empresa + Horario */}
                         <div className="w-full">
                           {isEditingDesc ? (
-                            <div className="flex items-center gap-2 w-full">
-                              <input
-                                ref={descInputRef}
-                                type="text"
+                            <div className="flex items-center gap-2 w-full min-w-[260px] sm:min-w-[340px]">
+                              <TaskAutocompleteInput
+                                inputRef={descInputRef}
+                                variant="inline"
                                 value={descInputValue}
-                                onChange={(e) => setDescInputValue(e.target.value)}
-                                onBlur={() => handleSaveDescription(entry.id, entry.description)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') handleSaveDescription(entry.id, entry.description);
-                                  if (e.key === 'Escape') setEditingDescId(null);
-                                }}
-                                className="w-full px-3.5 py-2 rounded-xl border-2 border-[#8E0E75] bg-white text-sm sm:text-base font-bold text-[#292929] outline-none shadow-md"
+                                onChange={setDescInputValue}
+                                suggestions={inlineSuggestions.dropdownItems}
+                                topMatch={inlineSuggestions.topMatch}
+                                companyName={companyName}
+                                ariaLabel="Editar descripción de la tarea"
+                                onDismissSuggestion={inlineSuggestions.dismissSuggestion}
+                                onBlurInput={() => handleSaveDescription(entry.id, entry.description)}
+                                onEscapeKeyDown={() => setEditingDescId(null)}
+                                onSubmitKeyDown={() => handleSaveDescription(entry.id, entry.description)}
                               />
                               <button
                                 type="button"
+                                onMouseDown={(e) => e.preventDefault()}
                                 onClick={() => handleSaveDescription(entry.id, entry.description)}
                                 className="p-2 rounded-xl bg-[#8E0E75] text-white hover:bg-[#700B5C] shadow-xs cursor-pointer shrink-0"
                                 title="Guardar"

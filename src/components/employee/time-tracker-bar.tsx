@@ -27,6 +27,8 @@ import { CompanyLogo } from '@/components/ui/company-logo';
 import { useTimer, useTimerSeconds } from '@/context/timer-context';
 import { notify } from '@/lib/feedback';
 import { DurationPreview } from '@/components/ui/duration-preview';
+import { TaskAutocompleteInput } from '@/components/employee/task-autocomplete-input';
+import { useSmartTaskSuggestions } from '@/components/employee/use-smart-task-suggestions';
 
 function TimeTrackerClockDisplay() {
   const seconds = useTimerSeconds();
@@ -231,29 +233,20 @@ export function TimeTrackerBar({
     })
     .filter((item) => item.minutes > 0);
 
-  // Sugerencias de descripción: tareas abiertas de TaskFlow para el cliente activo (M7)
-  const [taskSuggestions, setTaskSuggestions] = useState<string[]>([]);
-  useEffect(() => {
-    if (!selectedCompany) {
-      setTaskSuggestions([]);
-      return;
-    }
-    try {
-      const raw = localStorage.getItem('bug_taskflow_items_v2');
-      const items: Array<{ title?: string; companyId?: string; companyName?: string; status?: string; date?: string }> = raw ? JSON.parse(raw) : [];
-      const titles = items
-        .filter((it) =>
-          it.status !== 'done' &&
-          (it.companyId === selectedCompany.id || it.companyName?.toLowerCase() === selectedCompany.name.toLowerCase()) &&
-          (!it.date || it.date <= todayStr)
-        )
-        .map((it) => it.title || '')
-        .filter(Boolean);
-      setTaskSuggestions(Array.from(new Set(titles)).slice(0, 4));
-    } catch {
-      setTaskSuggestions([]);
-    }
-  }, [selectedCompany, todayStr]);
+  // Sugerencias inteligentes de descripción (historial del cliente + cuota + TaskFlow + global)
+  const {
+    quickChips,
+    dropdownItems,
+    topMatch,
+    dismissSuggestion: handleDismissSuggestion,
+  } = useSmartTaskSuggestions({
+    selectedCompany,
+    entries,
+    query: description,
+    todayStr,
+    maxQuickChips: 5,
+    maxAutocomplete: 8,
+  });
 
   const [descriptionMissing, setDescriptionMissing] = useState(false);
 
@@ -683,41 +676,40 @@ export function TimeTrackerBar({
       <form onSubmit={mode === 'manual' ? handleManualSubmit : (e) => e.preventDefault()}>
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-center">
           
-          {/* Input de descripción amplio */}
+          {/* Input de descripción amplio con autocompletado inteligente por empresa */}
           <div className="md:col-span-6 lg:col-span-7 xl:col-span-8">
-            <input
-              type="text"
+            <TaskAutocompleteInput
               value={description}
-              onChange={(e) => {
-                setDescription(e.target.value);
-                if (e.target.value.trim()) setDescriptionMissing(false);
+              onChange={(val) => {
+                setDescription(val);
+                if (val.trim()) setDescriptionMissing(false);
               }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  if (e.ctrlKey || e.metaKey) {
-                    e.preventDefault();
-                    if (mode === 'timer') {
-                      if (!isTimerRunning) handleStartTimer();
-                      else handleStopTimer();
-                    } else if (mode === 'manual') {
-                      handleManualSubmit(e);
-                    }
-                  } else if (mode === 'timer' && !isTimerRunning) {
-                    e.preventDefault();
-                    handleStartTimer();
-                  }
-                }
-              }}
-              aria-label="Descripción de la tarea"
-              aria-invalid={descriptionMissing}
+              suggestions={dropdownItems}
+              topMatch={topMatch}
+              companyName={selectedCompany?.name}
+              ariaLabel="Descripción de la tarea"
+              ariaInvalid={descriptionMissing}
+              isError={descriptionMissing}
+              onDismissSuggestion={handleDismissSuggestion}
               placeholder={
                 selectedCompany
-                  ? `¿En qué estás trabajando para ${selectedCompany.name}? (↵ para iniciar)`
+                  ? `¿En qué estás trabajando para ${selectedCompany.name}? (Tab autocompleta · ↵ para iniciar)`
                   : 'Selecciona un cliente arriba para poder comenzar a contabilizar las horas...'
               }
-              className={`w-full px-5 py-3.5 sm:py-4 rounded-xl border-2 bg-white text-base sm:text-lg text-[#292929] placeholder:text-slate-400 focus:ring-2 focus:ring-[#8E0E75]/15 outline-none transition-all font-semibold shadow-xs ${
-                descriptionMissing ? 'border-red-400 focus:border-red-500' : 'border-[#D8CFF0] focus:border-[#8E0E75]'
-              }`}
+              onSubmitKeyDown={(e) => {
+                if (e.ctrlKey || e.metaKey) {
+                  e.preventDefault();
+                  if (mode === 'timer') {
+                    if (!isTimerRunning) handleStartTimer();
+                    else handleStopTimer();
+                  } else if (mode === 'manual') {
+                    handleManualSubmit(e);
+                  }
+                } else if (mode === 'timer' && !isTimerRunning) {
+                  e.preventDefault();
+                  handleStartTimer();
+                }
+              }}
             />
             {descriptionMissing && (
               <p className="text-sm text-red-600 mt-1.5">Describe la tarea para que el informe del cliente sea útil.</p>
@@ -833,27 +825,75 @@ export function TimeTrackerBar({
 
         </div>
 
-        {/* Sugerencias desde TaskFlow para rellenar la descripción con un clic */}
-        {!description.trim() && taskSuggestions.length > 0 && (
-          <div className="mt-3 flex items-center gap-2 flex-wrap p-2.5 rounded-xl bg-[#F8F6FC] border border-[#D8CFF0]">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#8E0E75]">
+        {/* Sugerencias inteligentes (cero-letras) para rellenar la descripción con un clic */}
+        {!description.trim() && quickChips.length > 0 && (
+          <div className="mt-3 flex items-center gap-2 flex-wrap px-3 py-2 rounded-xl bg-[#F8F6FC] border border-[#D8CFF0]">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#8E0E75] shrink-0">
               <Sparkles className="h-3.5 w-3.5 text-[#8E0E75]" />
-              Sugerencias de TaskFlow (1 clic para rellenar):
+              {selectedCompany &&
+              quickChips.some((c) => c.primarySource !== 'global_history')
+                ? `Habituales en ${selectedCompany.name}:`
+                : 'Sugerencias rápidas:'}
             </span>
-            {taskSuggestions.map((title) => (
-              <button
-                key={title}
-                type="button"
-                onClick={() => {
-                  setDescription(title);
-                  setDescriptionMissing(false);
-                }}
-                className="px-3 py-1 rounded-lg bg-white border border-[#D8CFF0] text-xs font-semibold text-[#191654] hover:border-[#8E0E75] hover:text-[#8E0E75] cursor-pointer max-w-[320px] truncate shadow-2xs transition-all hover:scale-[1.02]"
-                title={`Rellenar: ${title}`}
-              >
-                {title}
-              </button>
-            ))}
+            {quickChips.map((chip) => {
+              let chipBadge: React.ReactNode = null;
+              if (chip.primarySource === 'company_history' && chip.companyUsageCount >= 2) {
+                chipBadge = (
+                  <span className="text-[10px] font-mono font-black text-[#8E0E75] bg-[#F8F6FC] px-1.5 py-0.5 rounded border border-[#D8CFF0] shrink-0">
+                    {chip.companyUsageCount}x
+                  </span>
+                );
+              } else if (chip.primarySource === 'taskflow') {
+                chipBadge = (
+                  <span className="text-[10px] font-extrabold text-[#191654] bg-[#191654]/10 px-1.5 py-0.5 rounded shrink-0">
+                    TaskFlow
+                  </span>
+                );
+              } else if (chip.primarySource === 'quota_activity') {
+                chipBadge = (
+                  <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded shrink-0">
+                    Cuota
+                  </span>
+                );
+              } else if (chip.primarySource === 'global_history') {
+                chipBadge = (
+                  <span className="text-[10px] font-bold text-[#4A4A4A] bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
+                    General
+                  </span>
+                );
+              }
+
+              return (
+                <div
+                  key={chip.dismissKey}
+                  className="group/chip inline-flex items-center rounded-lg bg-white border border-[#D8CFF0] hover:border-[#8E0E75] shadow-2xs transition-all hover:scale-[1.01] max-w-[300px]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDescription(chip.title);
+                      setDescriptionMissing(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-[#191654] hover:text-[#8E0E75] cursor-pointer min-w-0"
+                    title={`Rellenar con un clic: ${chip.title}`}
+                  >
+                    <span className="truncate">{chip.title}</span>
+                    {chipBadge}
+                  </button>
+                  {chip.canDismiss && (
+                    <button
+                      type="button"
+                      onClick={() => handleDismissSuggestion(chip.dismissKey)}
+                      className="pr-1.5 pl-0.5 py-1 text-slate-300 hover:text-red-600 cursor-pointer shrink-0 transition-colors"
+                      title="Ocultar esta sugerencia del historial"
+                      aria-label={`Ocultar sugerencia ${chip.title}`}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 

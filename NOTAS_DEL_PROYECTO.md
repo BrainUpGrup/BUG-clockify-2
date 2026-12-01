@@ -1,7 +1,7 @@
 # NOTAS DEL PROYECTO • Brain Up Hub / Clockify
 
 **Guía Viva para el Usuario Final (Brain Up Grup)**  
-*Última actualización estructural: 2026-11-19*
+*Última actualización estructural: 2026-12-01*
 
 > **Nota de mantenimiento para el equipo técnico / agentes:**  
 > Este documento debe actualizarse obligatoriamente cada vez que se realice un **cambio estructural** en el proyecto (nuevos módulos, cambios de flujo entre pantallas, nuevos roles o permisos, cambios en cómo se registran datos o reorganización de apartados). Debe mantenerse siempre redactado en lenguaje sencillo, claro y útil para cualquier persona del equipo sin conocimientos técnicos, y **sin emojis** (DM-01).
@@ -55,6 +55,7 @@ Existen **3 niveles de acceso**:
 Es el apartado diario para imputar el tiempo trabajado por cliente.
 
 - **Selección visual de cliente:** Arriba se elige la empresa con su logotipo.
+- **Autocompletado inteligente por cliente:** Al escribir la descripción (por ejemplo, poniendo `D`), sugiere automáticamente las tareas que sueles hacer para ese cliente (como `Diseño`), junto con las actividades de su cuota y sus tareas abiertas de TaskFlow. Pulsando `Tab` se completa en el acto sin usar el ratón, y con el campo vacío muestra en un clic las tareas más habituales de esa empresa (con opción `x` para ocultar sugerencias antiguas del historial).
 - **Dos maneras de apuntar el tiempo:**
   1. **Cronómetro en directo:** se pulsa iniciar, sigue contando mientras trabajas y al parar queda guardado. También se puede abrir en **ventana flotante** (una ventanita pequeña aparte para tenerla a la vista en una esquina de la pantalla).
   2. **Escritura rápida sin reloj (para trabajo ya hecho):** permite poner tramo horario (`inicio - fin`) o escribir números cortos para ir rápido:
