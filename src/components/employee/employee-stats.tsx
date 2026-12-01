@@ -12,7 +12,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { TimeEntry, Company } from '@/types/database';
-import { formatMinutes } from '@/lib/utils';
+import { formatMinutes, getDailyWorkdayProgress } from '@/lib/utils';
 import { CompanyLogo } from '@/components/ui/company-logo';
 
 interface EmployeeStatsProps {
@@ -55,9 +55,9 @@ export function EmployeeStats({ entries, selectedCompany }: EmployeeStatsProps) 
     .filter((e) => e.work_date.startsWith(currentYearMonth))
     .reduce((sum, e) => sum + e.duration_minutes, 0);
 
-  // Meta diaria orientativa de jornada (8h = 480m)
-  const dailyGoalMinutes = 8 * 60;
-  const dailyProgressPercent = Math.min(100, Math.round((todayGeneralMinutes / dailyGoalMinutes) * 100));
+  // Meta diaria de jornada (L-J: 8h 30m = 510m, V: 6h = 360m)
+  const todayWorkday = getDailyWorkdayProgress(todayGeneralMinutes, now);
+  const dailyProgressPercent = todayWorkday.percent;
 
   // ==========================================
   // PLANO 2: HORAS EN LA EMPRESA SELECCIONADA
@@ -136,13 +136,19 @@ export function EmployeeStats({ entries, selectedCompany }: EmployeeStatsProps) 
               <span className="text-2xl sm:text-3xl font-extrabold text-[#292929] tracking-tight font-mono tabular-nums">
                 {formatMinutes(todayGeneralMinutes)}
               </span>
-              <span className="text-xs text-[#4A4A4A] font-medium">/ 8h diaria</span>
+              <span className="text-xs text-[#4A4A4A] font-medium" title={todayWorkday.scheduleLabel}>
+                {todayWorkday.isWeekend
+                  ? 'fin de semana'
+                  : `/ ${formatMinutes(todayWorkday.goalMinutes)} diaria`}
+              </span>
             </div>
             
             {/* Barra de progreso de jornada */}
             <div className="mt-3">
               <div className="flex justify-between text-[11px] font-bold text-[#4A4A4A] mb-1 tabular-nums">
-                <span className="uppercase tracking-wider">Jornada</span>
+                <span className="uppercase tracking-wider" title={todayWorkday.scheduleLabel}>
+                  Jornada ({todayWorkday.scheduleLabel})
+                </span>
                 <span className={dailyProgressPercent >= 100 ? 'text-emerald-600 font-extrabold' : dailyProgressPercent >= 40 ? 'text-amber-600 font-bold' : 'text-red-600 font-bold'}>
                   {dailyProgressPercent}% completado
                 </span>
@@ -237,14 +243,14 @@ export function EmployeeStats({ entries, selectedCompany }: EmployeeStatsProps) 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           
           {/* Card 2.1: Horas Trabajadas Hoy en la Empresa */}
-          <div className="relative overflow-hidden rounded-xl border-2 border-[#8E0E75]/30 bg-[#FCFBFD] p-5 shadow-xs transition-all hover:border-[#8E0E75] hover:shadow-sm">
+          <div className="group/company-row relative overflow-hidden rounded-xl border-2 border-[#8E0E75]/30 bg-[#FCFBFD] p-5 shadow-xs transition-all hover:border-[#8E0E75] hover:shadow-sm">
             <div className="absolute top-0 left-0 bottom-0 w-1.5 bg-[#8E0E75] rounded-l-xl"></div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-extrabold uppercase tracking-wider text-[#8E0E75] truncate max-w-[200px]">
                 HORAS HOY EN {selectedCompany?.name || 'CLIENTE'}
               </span>
               <div className="h-8 w-8 rounded-lg bg-[#F8F6FC] text-[#8E0E75] border border-[#D8CFF0] flex items-center justify-center overflow-hidden p-1 shrink-0">
-                <CompanyLogo company={selectedCompany} size="sm" className="h-full w-full" />
+                <CompanyLogo company={selectedCompany} size="sm" interactive welcomeTrigger className="h-full w-full" />
               </div>
             </div>
             <div className="mt-2 flex items-baseline gap-2">

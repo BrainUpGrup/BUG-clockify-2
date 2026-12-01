@@ -1,27 +1,51 @@
 'use client';
 
 import React from 'react';
+import { Company } from '@/types/database';
+import { useResolvedCompanyLogoSrc } from '@/components/ui/company-logo';
 
 interface AnimatedTrashIconProps {
   className?: string;
+  /** Empresa asociada al registro/elemento que se va a eliminar */
+  company?: Pick<Company, 'id' | 'name' | 'logo_url'> | null;
+  companyId?: string;
+  companyName?: string | null;
+  logoUrl?: string | null;
 }
 
 /**
  * Icono vectorial SVG de papelera con secuencia animada al pasar el ratón (`group/trash`):
  * 1. Entra una mano por la esquina superior derecha, agarra la tapa y se la lleva hasta desaparecer.
- * 2. Cae el isotipo de Brain Up dentro del cubo abierto (con ligero rebote del cubo).
+ * 2. Cae el logotipo de la empresa del registro (o de la empresa activa en curso) dentro del cubo abierto.
  * 3. Vuelve a aparecer la mano con la tapa, la coloca encima y la suelta.
  */
-export function AnimatedTrashIcon({ className = 'h-4 w-4' }: AnimatedTrashIconProps) {
+export function AnimatedTrashIcon({
+  className = 'h-4 w-4',
+  company,
+  companyId,
+  companyName,
+  logoUrl,
+}: AnimatedTrashIconProps) {
+  const { src, hasError, handleError } = useResolvedCompanyLogoSrc({
+    company,
+    logoUrl,
+    companyId,
+    name: companyName,
+    fallbackToActiveCompany: !company && !companyId && !companyName && !logoUrl,
+  });
+
+  const fallingLogoSrc = src && !hasError ? src : '/isotipo.svg';
+
   return (
     <span className={`relative inline-flex items-center justify-center overflow-visible ${className}`}>
-      {/* Isotipo de Brain Up cayendo dentro de la papelera abierta */}
+      {/* Logotipo de la empresa del registro (o empresa en curso) cayendo dentro de la papelera */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/isotipo.svg"
+        src={fallingLogoSrc}
         alt=""
         aria-hidden="true"
-        className="trash-logo-anim pointer-events-none absolute left-1/2 top-1/2 -ml-[5.5px] -mt-[5.5px] h-[11px] w-[11px] opacity-0 object-contain z-10"
+        onError={src && !hasError ? handleError : undefined}
+        className="trash-logo-anim pointer-events-none absolute left-1/2 top-1/2 -ml-[6px] -mt-[6px] h-[12px] w-[12px] rounded-[2px] bg-white/95 p-[0.5px] opacity-0 object-contain z-10 shadow-2xs"
       />
 
       <svg

@@ -767,7 +767,7 @@ export default function HostingPage() {
                                 className="group/trash h-9 w-9 inline-flex items-center justify-center rounded-xl border-2 border-[#D8CFF0] bg-white hover:border-red-400 hover:bg-red-50 text-[#4A4A4A] hover:text-red-600 transition-colors cursor-pointer"
                                 title="Eliminar servicio"
                               >
-                                <AnimatedTrashIcon className="h-4 w-4" />
+                                <AnimatedTrashIcon className="h-4 w-4" companyName={service.client_name} />
                               </button>
                             </div>
                           </td>

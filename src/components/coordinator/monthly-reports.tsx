@@ -921,11 +921,11 @@ export function MonthlyReports({
                     const totalMin = cuotaMin + puntualMin;
 
                     return (
-                      <tr key={c.id} className="hover:bg-[#F8F6FC]/60 transition-colors">
+                      <tr key={c.id} className="group/company-row hover:bg-[#F8F6FC]/60 transition-colors">
                         <td className="px-6 py-3.5 font-bold text-[#292929]">
                           <div className="flex items-center gap-2.5">
                             <div className="h-7 w-7 rounded-lg bg-white border border-[#D8CFF0] flex items-center justify-center shrink-0 overflow-hidden p-0.5">
-                              <CompanyLogo company={c} size="sm" className="h-full w-full" />
+                              <CompanyLogo company={c} size="sm" interactive className="h-full w-full" />
                             </div>
                             <span>{c.name}</span>
                           </div>
@@ -1019,14 +1019,14 @@ export function MonthlyReports({
                 selectedCompanyTheme ? '' : 'border-[#EAE4F5]'
               }`}
             >
-              <div className="flex items-center gap-3">
+              <div className="group/company-row flex items-center gap-3">
                 <div
                   style={selectedCompanyTheme ? { borderColor: selectedCompanyTheme.borderColor } : undefined}
                   className={`h-12 w-12 rounded-xl bg-white text-[#8E0E75] border-2 flex items-center justify-center shrink-0 overflow-hidden p-1.5 ${
                     selectedCompanyTheme ? '' : 'border-[#D8CFF0]'
                   }`}
                 >
-                  <CompanyLogo company={currentCompany} size="md" className="h-full w-full" />
+                  <CompanyLogo company={currentCompany} size="md" interactive welcomeTrigger className="h-full w-full" />
                 </div>
                 <div>
                   <h3

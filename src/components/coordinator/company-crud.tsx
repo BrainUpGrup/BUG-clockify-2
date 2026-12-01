@@ -472,11 +472,11 @@ export function CompanyCrud({
                   const totalCompanyMinutes = companyEntries.reduce((sum, e) => sum + e.duration_minutes, 0);
 
                   return (
-                    <tr key={company.id} className="hover:bg-[#F8F6FC] transition-colors border-b border-[#F0EAF8] last:border-b-0">
+                    <tr key={company.id} className="group/company-row hover:bg-[#F8F6FC] transition-colors border-b border-[#F0EAF8] last:border-b-0">
                       <td className="px-6 py-3.5">
                         <div className="flex items-center gap-2.5">
                           <div className="h-8 w-8 rounded-lg bg-white border border-[#D8CFF0] flex items-center justify-center shrink-0 overflow-hidden p-1 shadow-2xs">
-                            <CompanyLogo company={company} size="md" className="h-full w-full" />
+                            <CompanyLogo company={company} size="md" interactive className="h-full w-full" />
                           </div>
                           <div>
                             <button
@@ -583,7 +583,7 @@ export function CompanyCrud({
                             className="group/trash h-9 w-9 inline-flex items-center justify-center rounded-xl border-2 border-rose-200 bg-white text-rose-500 hover:bg-rose-50 hover:border-rose-300 hover:text-rose-700 transition-colors cursor-pointer"
                             title="Eliminar Empresa y todas sus horas"
                           >
-                            <AnimatedTrashIcon className="h-4 w-4" />
+                            <AnimatedTrashIcon className="h-4 w-4" company={company} />
                           </button>
                         </div>
                       </td>

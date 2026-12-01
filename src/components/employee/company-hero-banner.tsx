@@ -86,7 +86,7 @@ export function CompanyHeroBanner({
           {/* HUECO PARA EL LOGO (Marco siempre en blanco puro para máxima nitidez con borde del color del cliente) */}
           <div
             style={activeTheme ? { borderColor: activeTheme.borderColor } : undefined}
-            className={`relative h-20 w-20 sm:h-24 sm:w-24 shrink-0 rounded-2xl border-2 bg-white flex flex-col items-center justify-center p-2 shadow-xs transition-all group ${
+            className={`group/hero-logo relative h-20 w-20 sm:h-24 sm:w-24 shrink-0 rounded-2xl border-2 bg-white flex flex-col items-center justify-center p-2 shadow-xs transition-all ${
               hasCompany
                 ? activeTheme
                   ? ''
@@ -95,11 +95,12 @@ export function CompanyHeroBanner({
             }`}
           >
             {selectedCompany?.logo_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={selectedCompany.logo_url}
-                alt={selectedCompany.name}
-                className="h-full w-full object-contain rounded-xl"
+              <CompanyLogo
+                company={selectedCompany}
+                size="lg"
+                interactive
+                welcomeTrigger
+                className="h-full w-full rounded-xl"
               />
             ) : (
               <div className="flex flex-col items-center justify-center text-center">

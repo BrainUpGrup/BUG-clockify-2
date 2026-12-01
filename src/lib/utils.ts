@@ -197,3 +197,60 @@ export function safeGetLocalStorage<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
+
+/**
+ * Meta de jornada diaria en minutos según horario de Brain Up:
+ * - Lunes a jueves: 8h 30m (510 min, de 8:00 a 17:00 con 30m para comer)
+ * - Viernes: 6h 00m (360 min, de 8:00 a 14:00)
+ * - Sábado / Domingo: 0 min
+ */
+export function getDailyWorkdayGoalMinutes(dateInput: Date | string = new Date()): number {
+  let date: Date;
+  if (typeof dateInput === "string") {
+    const [y, m, d] = dateInput.split("-").map(Number);
+    if (!y || !m || !d) return 510;
+    date = new Date(y, m - 1, d, 12, 0, 0);
+  } else {
+    date = dateInput;
+  }
+
+  const day = date.getDay();
+  if (day >= 1 && day <= 4) return 510; // 8h 30m
+  if (day === 5) return 360; // 6h 00m
+  return 0;
+}
+
+/**
+ * Calcula porcentaje y estado de cumplimiento respecto a la jornada diaria
+ * (lunes a jueves 8h 30m, viernes 6h).
+ */
+export function getDailyWorkdayProgress(
+  workedMinutes: number,
+  dateInput: Date | string = new Date()
+): {
+  goalMinutes: number;
+  percent: number;
+  isCompleted: boolean;
+  isWeekend: boolean;
+  scheduleLabel: string;
+} {
+  const goalMinutes = getDailyWorkdayGoalMinutes(dateInput);
+  if (goalMinutes <= 0) {
+    return {
+      goalMinutes: 0,
+      percent: workedMinutes > 0 ? 100 : 0,
+      isCompleted: workedMinutes > 0,
+      isWeekend: true,
+      scheduleLabel: "Fin de semana",
+    };
+  }
+
+  const percent = Math.min(100, Math.round((workedMinutes / goalMinutes) * 100));
+  return {
+    goalMinutes,
+    percent,
+    isCompleted: workedMinutes >= goalMinutes,
+    isWeekend: false,
+    scheduleLabel: goalMinutes === 360 ? "8:00-14:00 (6h)" : "8:00-17:00 (8h 30m)",
+  };
+}

@@ -18,7 +18,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { TimeEntry, Company } from '@/types/database';
-import { formatMinutes, formatDateSpanish, parseDurationToMinutes } from '@/lib/utils';
+import { formatMinutes, formatDateSpanish, parseDurationToMinutes, getDailyWorkdayProgress } from '@/lib/utils';
 import { AppSelect } from '@/components/ui/app-select';
 import { AppCalendar } from '@/components/ui/app-calendar';
 import { CompanyLogo } from '@/components/ui/company-logo';
@@ -66,7 +66,7 @@ function CompanyEntryBadge({ company, fallbackName, onClick }: CompanyEntryBadge
           theme ? '' : 'border-[#D8CFF0]'
         }`}
       >
-        <CompanyLogo company={company} size="md" className="h-full w-full" />
+        <CompanyLogo company={company} size="md" interactive className="h-full w-full" />
       </span>
       <span
         style={theme ? { color: theme.titleColor } : undefined}
@@ -464,6 +464,7 @@ export function TimeEntriesList({
       {sortedDates.map((dateStr) => {
         const dayEntries = groupedEntries[dateStr];
         const dayTotalMinutes = dayEntries.reduce((sum, e) => sum + e.duration_minutes, 0);
+        const dayProgress = getDailyWorkdayProgress(dayTotalMinutes, dateStr);
         const isToday = dateStr === todayStr;
         // Por defecto: Hoy desplegado, días anteriores plegados para ahorrar espacio
         const isCollapsed = collapsedDays[dateStr] ?? !isToday;
@@ -499,17 +500,24 @@ export function TimeEntriesList({
               </div>
 
               <div className="flex items-center gap-3">
-                {/* Barra fina de progreso diario (referencia 8h = 480m) */}
-                <div className="hidden md:flex flex-col items-end gap-1 min-w-[96px]" title={`Progreso diario: ${Math.min(100, Math.round((dayTotalMinutes / 480) * 100))}% de 8h`}>
+                {/* Barra fina de progreso diario (L-J: 8h 30m, V: 6h) */}
+                <div
+                  className="hidden md:flex flex-col items-end gap-1 min-w-[96px]"
+                  title={
+                    dayProgress.isWeekend
+                      ? 'Fin de semana (jornada L-J: 8h 30m, V: 6h)'
+                      : `Progreso diario: ${dayProgress.percent}% de ${formatMinutes(dayProgress.goalMinutes)} (${dayProgress.scheduleLabel})`
+                  }
+                >
                   <span className="text-[10px] font-bold text-[#4A4A4A] tabular-nums leading-none">
-                    {Math.min(100, Math.round((dayTotalMinutes / 480) * 100))}% jornada
+                    {dayProgress.isWeekend ? 'Extra fin de sem.' : `${dayProgress.percent}% jornada`}
                   </span>
                   <div className="w-24 h-1.5 rounded-full bg-[#EAE4F5] overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all ${
-                        dayTotalMinutes >= 480 ? 'bg-[#3BB54A]' : 'bg-[#8E0E75]'
+                        dayProgress.isCompleted ? 'bg-[#3BB54A]' : 'bg-[#8E0E75]'
                       }`}
-                      style={{ width: `${Math.min(100, Math.round((dayTotalMinutes / 480) * 100))}%` }}
+                      style={{ width: `${dayProgress.percent}%` }}
                     />
                   </div>
                 </div>
@@ -723,7 +731,7 @@ export function TimeEntriesList({
                             title="Eliminar este registro horario"
                             aria-label={`Eliminar registro de ${companyName} (${formatMinutes(entry.duration_minutes)})`}
                           >
-                            <AnimatedTrashIcon className="h-4 w-4" />
+                            <AnimatedTrashIcon className="h-4 w-4" company={companyObj} />
                           </button>
                         )}
                       </div>

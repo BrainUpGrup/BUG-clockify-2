@@ -2903,3 +2903,33 @@
 - **Validación y Pruebas:**
   - `npx tsc --noEmit`: **0 errores de compilación**.
   - Pruebas automatizadas de ranking, normalización sin tildes, ghost text y descarte en Node sobre `src/lib/task-suggestions.ts`.
+
+### [v4.5.7] - 2026-12-01 - Animaciones Propias Personalizadas por Tipo de Logotipo de Empresa
+- **Solicitud del Usuario:**
+  *"me encantaría que cada logo de las empresas con las que trabajamos tengan una animación propia según el tipo de logo que sea"* — eligiendo **Opción 1** (animación breve de bienvenida al seleccionar empresa + activación al pasar el ratón, elegante y sin movimiento excesivo).
+- **Solución Implementada:**
+  1. **Registro de Perfiles para los 35 Logotipos ([`src/lib/logo-animations.ts`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/lib/logo-animations.ts)):**
+     - Inspección visual y mapeo dedicado para los 35 logos reales de `public/logos/*.webp` (y Brain Up SVG) según su identidad gráfica: vapor cálido (`cafes-pont`), pulsos eléctricos en circuito (`volttium`, `valherum`, `aonchip`), latido doble (`aortahub`, `amore-di-cuore`), destellos dentales/joyería (`rocamora-dental`, `mg-things`), onda médica ECG (`sibelmed`), espadazo diagonal que parte en dos mitades el casco de `senkkai` y lo reúne orgánicamente, barrido metálico editorial (`genesca-advocats`, `verity-abogada`, `santos`, `bac`), estelas de transporte (`jdg`, `soyco`), pulso turquesa en el punto (`alehuub`), brisa natural (`indcresa`, `viver-cleantech`), etc.
+     - Clasificador automático por palabras clave para empresas nuevas dadas de alta en el futuro.
+  2. **Capas SVG Micro-Animadas y Keyframes Calmados ([`src/components/ui/logo-accent-overlay.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/ui/logo-accent-overlay.tsx), [`src/app/globals.css`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/app/globals.css)):**
+     - Superposiciones vectoriales SVG calibradas por coordenadas reales de cada imagen (pulsos viajando exactamente por dentro de las 3 pistas blancas de `volttium`, centro exacto del punto cyan de `alehuub`, vapor sobre `cafes-pont`, onda ECG bajo `sibelmed`, laberinto izquierdo de `valherum` y arco dental de `rocamora-dental`), ocultas en reposo (`opacity: 0`) y animadas en `0.75s–1.15s` respetando `prefers-reduced-motion`.
+  3. **Disparador de Bienvenida + Hover ([`src/components/ui/company-logo.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/ui/company-logo.tsx)):**
+     - Nuevas props `interactive` y `welcomeTrigger` activadas en [`CompanyHeroBanner`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/company-hero-banner.tsx), [`TimeEntriesList`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/time-entries-list.tsx) (`CompanyEntryBadge`), [`EmployeeStats`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/employee-stats.tsx), [`CompanyCRUD`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/coordinator/company-crud.tsx) y [`MonthlyReports`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/coordinator/monthly-reports.tsx), manteniendo estáticos los mini-iconos de desplegables.
+- **Validación y Pruebas:**
+  - `npx tsc --noEmit`: **0 errores de compilación**.
+  - Test automático verificando correspondencia 100% de los **35 logotipos `.webp`** con sus reglas CSS en `globals.css` y capas en `LogoAccentOverlay`.
+
+### [v4.5.8] - 2026-12-01 - Papelera Dinámica con Logo de Empresa y Cálculo Real de Jornada (L-J 8h 30m / V 6h)
+- **Solicitud del Usuario:**
+  1. Sustituir el logo de Brain Up que cae en la papelera animada por el logotipo de la empresa en curso o del registro eliminado.
+  2. Ajustar el porcentaje de jornada diaria al horario real de la agencia: **lunes a jueves 8h 30m** (`8:00-17:00` con `30m` para comer) y **viernes 6h** (`8:00-14:00`).
+- **Solución Implementada:**
+  1. **Resolución Compartida de Logotipos y Papelera Contextual ([`company-logo.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/ui/company-logo.tsx), [`animated-trash-icon.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/ui/animated-trash-icon.tsx)):**
+     - Extraído hook `useResolvedCompanyLogoSrc` reutilizado por `CompanyLogo` y `AnimatedTrashIcon`.
+     - [`AnimatedTrashIcon`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/ui/animated-trash-icon.tsx) acepta `company`, `companyId`, `companyName` y `logoUrl` (con fallback al cliente activo en curso si no se especifica y `/isotipo.svg` solo si la empresa carece de logo), aplicado en [`TimeEntriesList`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/time-entries-list.tsx), [`CompanyCRUD`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/coordinator/company-crud.tsx) y [`Hosting`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/app/apps/hosting/page.tsx).
+  2. **Horario Laboral Real Centralizado ([`src/lib/utils.ts`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/lib/utils.ts)):**
+     - Añadidos `getDailyWorkdayGoalMinutes` y `getDailyWorkdayProgress`: **510 min (`8h 30m`)** de lunes a jueves, **360 min (`6h`)** los viernes (`40h/semana`) y tratamiento limpio de fin de semana sin división por cero.
+     - Integrado en la barra de progreso de cada día en [`TimeEntriesList`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/time-entries-list.tsx), el popover de jornada en [`TimeTrackerBar`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/time-tracker-bar.tsx) y [`EmployeeStats`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/employee/employee-stats.tsx).
+- **Validación y Pruebas:**
+  - `npx tsc --noEmit`: **0 errores de compilación**.
+  - Pruebas unitarias en Node sobre `getDailyWorkdayGoalMinutes` y `getDailyWorkdayProgress` verificando L-J (`510m` / `8h 30m`), V (`360m` / `6h`) y fin de semana.

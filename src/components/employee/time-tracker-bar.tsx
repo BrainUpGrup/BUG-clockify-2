@@ -21,7 +21,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { Company, TimeEntry, EntryComputeType } from '@/types/database';
-import { formatSecondsToTimer, parseDurationToMinutes, formatMinutes } from '@/lib/utils';
+import { formatSecondsToTimer, parseDurationToMinutes, formatMinutes, getDailyWorkdayProgress } from '@/lib/utils';
 import { AppCalendar } from '@/components/ui/app-calendar';
 import { CompanyLogo } from '@/components/ui/company-logo';
 import { useTimer, useTimerSeconds } from '@/context/timer-context';
@@ -190,8 +190,8 @@ export function TimeTrackerBar({
     .filter((e) => e.work_date.startsWith(currentYearMonth))
     .reduce((sum, e) => sum + e.duration_minutes, 0);
 
-  const dailyGoalMinutes = 8 * 60;
-  const dailyProgressPercent = Math.min(100, Math.round((todayGeneralMinutes / dailyGoalMinutes) * 100));
+  const todayWorkday = getDailyWorkdayProgress(todayGeneralMinutes, now);
+  const dailyProgressPercent = todayWorkday.percent;
 
   // Empresa actual (Plano 2)
   const companyEntries = selectedCompany
@@ -484,13 +484,22 @@ export function TimeTrackerBar({
                   <div className="bg-[#FAF8FD] p-3 rounded-lg border border-[#D8CFF0]">
                     <div className="flex justify-between text-xs font-bold text-[#4A4A4A]">
                       <span className="flex items-center gap-1.5"><SunMedium className="h-4 w-4 text-amber-500" /> Horas Hoy</span>
-                      <strong className="text-base font-black text-[#292929] font-mono tabular-nums">{formatMinutes(todayGeneralMinutes)} / 8h</strong>
+                      <strong className="text-base font-black text-[#292929] font-mono tabular-nums" title={todayWorkday.scheduleLabel}>
+                        {formatMinutes(todayGeneralMinutes)}{' '}
+                        {todayWorkday.isWeekend ? '(Fin de semana)' : `/ ${formatMinutes(todayWorkday.goalMinutes)}`}
+                      </strong>
                     </div>
                     <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden mt-2">
                       <div 
                         className={`h-full ${dailyProgressPercent >= 100 ? 'bg-emerald-500' : dailyProgressPercent >= 40 ? 'bg-amber-400' : 'bg-red-500'}`} 
                         style={{ width: `${dailyProgressPercent}%` }} 
                       />
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between text-[10px] font-bold text-[#4A4A4A] tabular-nums">
+                      <span>{todayWorkday.scheduleLabel}</span>
+                      <span className={dailyProgressPercent >= 100 ? 'text-emerald-700 font-black' : 'text-[#8E0E75]'}>
+                        {dailyProgressPercent}% jornada
+                      </span>
                     </div>
                   </div>
 
