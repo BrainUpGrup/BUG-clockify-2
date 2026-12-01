@@ -374,7 +374,7 @@ export function TimeTrackerBar({
             Control <span className="text-[#8E0E75]">de horas</span>
           </span>
 
-          {/* Botón de Microayudas y Atajos in-situ */}
+          {/* Botón de Microayudas y Atajos in-situ (igualado a h-10) */}
           <button
             type="button"
             onClick={() => {
@@ -382,12 +382,12 @@ export function TimeTrackerBar({
                 window.dispatchEvent(new CustomEvent('bug_open_shortcuts'));
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F8F6FC] hover:bg-[#D8CFF0]/40 text-[#8E0E75] border-2 border-[#D8CFF0] hover:border-[#8E0E75] text-xs font-black tracking-tight transition-all cursor-pointer shadow-2xs"
+            className="h-10 inline-flex items-center gap-2 px-3.5 rounded-xl bg-[#F8F6FC] hover:bg-white text-[#8E0E75] border-2 border-[#D8CFF0] hover:border-[#8E0E75] text-xs font-extrabold uppercase tracking-tight transition-all cursor-pointer shadow-2xs shrink-0"
             title="Ver atajos de teclado y trucos de velocidad (Pulsa ?)"
           >
-            <Keyboard className="h-3.5 w-3.5 text-[#8E0E75]" />
+            <Keyboard className="h-4 w-4 text-[#8E0E75] shrink-0" />
             <span>Atajos</span>
-            <kbd className="text-[10px] font-mono font-black bg-white px-1.5 py-0.2 rounded border border-[#D8CFF0] text-[#191654]">?</kbd>
+            <kbd className="text-[10px] font-mono font-black bg-white px-1.5 py-0.5 rounded border border-[#D8CFF0] text-[#191654]">?</kbd>
           </button>
 
           {/* Selector de Tipo de Horas para Clientes Cuota con Pastilla Morada Deslizante */}
@@ -438,9 +438,9 @@ export function TimeTrackerBar({
           )}
 
           {selectedCompany?.client_type === 'puntual' && (
-            <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-black uppercase tracking-tight bg-slate-100 text-[#4A4A4A] border-2 border-slate-300 shadow-2xs">
-              <Tag className="h-4 w-4 text-[#4A4A4A]" />
-              Cliente Puntual
+            <span className="h-10 inline-flex items-center gap-2 px-3.5 rounded-xl text-xs font-extrabold uppercase tracking-tight bg-slate-100 text-[#4A4A4A] border-2 border-slate-300 shadow-2xs shrink-0">
+              <Tag className="h-4 w-4 text-[#4A4A4A] shrink-0" />
+              <span>Cliente Puntual</span>
             </span>
           )}
 
@@ -454,7 +454,7 @@ export function TimeTrackerBar({
                 setShowGeneralStatsPop(!showGeneralStatsPop);
                 setShowCompanyStatsPop(false);
               }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold uppercase tracking-tight transition-all border-2 cursor-pointer shadow-2xs ${
+              className={`h-10 inline-flex items-center gap-2 px-3.5 rounded-xl text-xs font-extrabold uppercase tracking-tight transition-all border-2 cursor-pointer shadow-2xs shrink-0 ${
                 showGeneralStatsPop 
                   ? 'bg-[#191654] text-white border-[#191654] shadow-sm' 
                   : 'bg-[#F8F6FC] hover:bg-white text-[#191654] border-[#D8CFF0] hover:border-[#191654]'
@@ -531,7 +531,7 @@ export function TimeTrackerBar({
                 setShowCompanyStatsPop(!showCompanyStatsPop);
                 setShowGeneralStatsPop(false);
               }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold uppercase tracking-tight transition-all border-2 cursor-pointer shadow-2xs ${
+              className={`h-10 inline-flex items-center gap-2 px-3.5 rounded-xl text-xs font-extrabold uppercase tracking-tight transition-all border-2 cursor-pointer shadow-2xs shrink-0 ${
                 showCompanyStatsPop 
                   ? 'bg-[#8E0E75] text-white border-[#8E0E75] shadow-sm' 
                   : 'bg-[#F8F6FC] hover:bg-white text-[#8E0E75] border-[#D8CFF0] hover:border-[#8E0E75]'

@@ -56,6 +56,90 @@ function formatDeliverableDate(dateStr: string): { label: string; relative: stri
   }
 }
 
+interface QuotaPhaseInfo {
+  label: string;
+  detail: string;
+  badgeClass: string;
+  textClass: string;
+  icon: 'perfect' | 'pace' | 'alert' | 'over';
+}
+
+function getQuotaPhaseInfo(
+  percent: number,
+  deltaMin: number,
+  isEndOrClosedMonth: boolean
+): QuotaPhaseInfo {
+  const absFormatted = formatMinutes(Math.abs(deltaMin));
+
+  if (deltaMin > 0) {
+    return {
+      label: 'PASADOS',
+      detail: `+${absFormatted}`,
+      badgeClass: 'bg-red-50 border-red-300 text-red-700',
+      textClass: 'text-red-700',
+      icon: 'over',
+    };
+  }
+
+  if (deltaMin === 0) {
+    return {
+      label: 'Cuota cumplida',
+      detail: '100% exacto',
+      badgeClass: 'bg-orange-50 border-orange-300 text-orange-800',
+      textClass: 'text-orange-700',
+      icon: 'alert',
+    };
+  }
+
+  if (isEndOrClosedMonth) {
+    return {
+      label: 'Perfecto',
+      detail: `ahorro ${absFormatted}`,
+      badgeClass: 'bg-emerald-50 border-emerald-300 text-emerald-800',
+      textClass: 'text-emerald-700',
+      icon: 'perfect',
+    };
+  }
+
+  if (percent < 20) {
+    return {
+      label: 'En proceso',
+      detail: `quedan ${absFormatted}`,
+      badgeClass: 'bg-emerald-50 border-emerald-300 text-emerald-800',
+      textClass: 'text-emerald-700',
+      icon: 'perfect',
+    };
+  }
+
+  if (percent < 40) {
+    return {
+      label: 'En ritmo',
+      detail: `quedan ${absFormatted}`,
+      badgeClass: 'bg-lime-50 border-lime-300 text-lime-800',
+      textClass: 'text-lime-700',
+      icon: 'pace',
+    };
+  }
+
+  if (percent < 70) {
+    return {
+      label: 'Alerta',
+      detail: `quedan ${absFormatted}`,
+      badgeClass: 'bg-amber-50 border-amber-300 text-amber-800',
+      textClass: 'text-amber-700',
+      icon: 'alert',
+    };
+  }
+
+  return {
+    label: 'Al límite',
+    detail: `quedan ${absFormatted}`,
+    badgeClass: 'bg-red-50 border-red-300 text-red-700',
+    textClass: 'text-red-700',
+    icon: 'over',
+  };
+}
+
 interface MonthlyReportsProps {
   entries: TimeEntry[];
   companies: Company[];
@@ -702,15 +786,17 @@ export function MonthlyReports({
                 generalStats.quotasBreakdown.map((item) => {
                 const targetHours = item.company.monthly_hours_quota || 0;
                 const isSobran = item.deltaMin > 0;
-                const isExacto = item.deltaMin === 0;
-                // Con el mes en curso, un déficit solo es preocupante si va por detrás del ritmo esperado
-                const isOnPace = isMonthInProgress && item.deltaMin < 0 && item.percent >= expectedPercent - 10;
-                const isFaltan = item.deltaMin < 0 && !isOnPace;
+                const todayRef = new Date();
+                const totalDaysSelectedMonth = new Date(selectedYear, selectedMonth, 0).getDate();
+                const isLastDayToday =
+                  isMonthInProgress && todayRef.getDate() === totalDaysSelectedMonth;
+                const isEndOrClosedMonth = !isMonthInProgress || isLastDayToday;
+                const phase = getQuotaPhaseInfo(item.percent, item.deltaMin, isEndOrClosedMonth);
 
                 return (
                   <div
                     key={item.company.id}
-                    className="p-4 rounded-xl border border-[#EAE4F5] bg-[#F8F6FC]/60 hover:bg-[#F8F6FC] transition-colors"
+                    className="p-4 rounded-xl border-2 border-[#EAE4F5] bg-[#F8F6FC]/60 hover:bg-[#F8F6FC] transition-colors"
                   >
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-2.5">
                       <div className="flex items-center gap-3">
@@ -727,38 +813,19 @@ export function MonthlyReports({
                         </div>
                       </div>
 
-                      {/* Badge Destacado: Rojo para faltantes, Verde para exacto, Lila para sobrantes */}
+                      {/* Badge según fase de consumo/rentabilidad (verde = rentable -> rojo = pasados) */}
                       <div className="shrink-0">
-                        {isFaltan && (
-                          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-red-50 border border-red-300 text-red-700 text-xs font-bold badge-pop">
-                            <AlertTriangle className="h-3.5 w-3.5 text-red-600" />
-                            <span>
-                              {isMonthInProgress ? 'Retrasada' : 'Cuota no cumplida'} · faltan {formatMinutes(Math.abs(item.deltaMin))}
-                            </span>
-                          </div>
-                        )}
-                        {isOnPace && (
-                          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-xs font-bold badge-pop">
-                            <Clock className="h-3.5 w-3.5 text-amber-600" />
-                            <span>En ritmo · faltan {formatMinutes(Math.abs(item.deltaMin))}</span>
-                          </div>
-                        )}
-                        {isSobran && (
-                          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#8E0E75]/10 border border-[#8E0E75]/40 text-[#8E0E75] text-xs font-bold uppercase tracking-tight badge-pop">
-                            <TrendingUp className="h-3.5 w-3.5 text-[#8E0E75]" />
-                            <span>Horas sobrantes: {formatMinutes(item.deltaMin)}</span>
-                          </div>
-                        )}
-                        {isExacto && (
-                          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-bold uppercase tracking-tight badge-pop">
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                            <span>Cuota cumplida al milímetro</span>
-                          </div>
-                        )}
+                        <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-extrabold uppercase tracking-tight badge-pop ${phase.badgeClass}`}>
+                          {phase.icon === 'perfect' && <CheckCircle2 className="h-3.5 w-3.5" />}
+                          {phase.icon === 'pace' && <Clock className="h-3.5 w-3.5" />}
+                          {phase.icon === 'alert' && <AlertTriangle className="h-3.5 w-3.5" />}
+                          {phase.icon === 'over' && <TrendingUp className="h-3.5 w-3.5" />}
+                          <span>{phase.label} · {phase.detail}</span>
+                        </div>
                       </div>
                     </div>
 
-                    {/* Barra de Progreso Visual con Semáforo Semántico */}
+                    {/* Barra de Progreso Visual de Verde (0%) a Rojo (100%+) */}
                     <div className="space-y-1">
                       <div className="w-full h-3 rounded-full bg-slate-200 overflow-hidden relative flex">
                         {/* Marca del ritmo esperado a fecha de hoy (solo mes en curso) */}
@@ -769,27 +836,22 @@ export function MonthlyReports({
                             title={`Ritmo esperado hoy: ${expectedPercent.toFixed(0)}%`}
                           />
                         )}
-                        {/* Segmento de cuota consumida */}
+                        {/* Segmento de cuota consumida con degradado continuo verde -> amarillo -> naranja -> rojo */}
                         <div
-                          className={`h-full transition-all duration-500 ${
-                            isExacto
-                              ? 'bg-gradient-to-r from-emerald-600 to-[#10B981]'
-                              : isSobran
-                              ? 'bg-gradient-to-r from-[#191654] to-[#8E0E75]'
-                              : isFaltan
-                              ? 'bg-red-500'
-                              : 'bg-amber-400'
-                          }`}
+                          className="h-full transition-all duration-500 rounded-l-full"
                           style={{
                             width: `${Math.min(item.percent, 100)}%`,
+                            background: isSobran
+                              ? '#DC2626'
+                              : 'linear-gradient(90deg, #10B981 0%, #84CC16 30%, #F59E0B 60%, #EA580C 82%, #DC2626 100%)',
                           }}
                         />
-                        {/* Segmento de horas sobrantes si se ha superado */}
+                        {/* Segmento extra en rojo oscuro si se ha superado el 100% */}
                         {isSobran && (
                           <div
-                            className="h-full bg-[#191654] transition-all"
+                            className="h-full bg-red-800 transition-all"
                             style={{
-                              width: `${Math.min(((item.deltaMin) / item.targetMin) * 100, 50)}%`,
+                              width: `${Math.min((item.deltaMin / Math.max(item.targetMin, 1)) * 100, 50)}%`,
                             }}
                           />
                         )}
@@ -798,7 +860,7 @@ export function MonthlyReports({
                       <div className="flex items-center justify-between text-[11px] text-[#4A4A4A] font-mono tabular-nums">
                         <span>
                           Consumidas a cuota:{' '}
-                          <strong className={isExacto ? 'text-emerald-700' : isFaltan ? 'text-red-700' : 'text-[#8E0E75]'}>
+                          <strong className={phase.textClass}>
                             {formatMinutes(item.cuotaMin)} ({item.percent.toFixed(1)}%)
                           </strong>
                         </span>
