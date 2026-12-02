@@ -2,8 +2,66 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { verifySessionToken, SESSION_COOKIE_NAME, SessionPayload } from '@/lib/auth/session';
 import { isSuperAdminEmail } from '@/lib/admin-identity';
+import {
+  CLIENT_AREA_COOKIE_NAME,
+  verifyClientAreaSessionToken,
+} from '@/lib/client-area/auth';
 
 export async function middleware(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+  const hostHeader = (request.headers.get('host') || '').toLowerCase().split(':')[0];
+  const configuredPortalHost = (process.env.CLIENT_PORTAL_HOSTNAME || 'clientes.brainupgrup.com').toLowerCase();
+  const isClientSubdomain =
+    hostHeader === configuredPortalHost || hostHeader.startsWith('clientes.');
+
+  // 0A. Mapeo y aislamiento perimetral del subdominio dedicado clientes.brainupgrup.com
+  if (isClientSubdomain) {
+    if (pathname.startsWith('/api/client-area')) {
+      return NextResponse.next();
+    }
+    // Bloquear rutas internas de IAIAHUB desde el dominio externo de clientes
+    if (
+      pathname.startsWith('/dashboard') ||
+      pathname.startsWith('/hub') ||
+      pathname.startsWith('/apps') ||
+      pathname.startsWith('/api/') ||
+      pathname.startsWith('/register')
+    ) {
+      return NextResponse.redirect(new URL('/login', request.url));
+    }
+
+    if (pathname === '/' || pathname === '/clientes') {
+      const token = request.cookies.get(CLIENT_AREA_COOKIE_NAME)?.value;
+      const clientSession = await verifyClientAreaSessionToken(token);
+      if (!clientSession) {
+        return NextResponse.redirect(new URL('/login', request.url));
+      }
+      const url = request.nextUrl.clone();
+      url.pathname = '/clientes';
+      return NextResponse.rewrite(url);
+    }
+
+    if (pathname === '/login' || pathname === '/clientes/login') {
+      const url = request.nextUrl.clone();
+      url.pathname = '/clientes/login';
+      return NextResponse.rewrite(url);
+    }
+  }
+
+  // 0B. Protección Edge de /clientes en el dominio principal (aislado de la sesión interna de IAIAHUB)
+  if (pathname === '/clientes' || (pathname.startsWith('/clientes/') && !pathname.startsWith('/clientes/login'))) {
+    const token = request.cookies.get(CLIENT_AREA_COOKIE_NAME)?.value;
+    const clientSession = await verifyClientAreaSessionToken(token);
+    if (!clientSession) {
+      return NextResponse.redirect(new URL('/clientes/login', request.url));
+    }
+    return NextResponse.next();
+  }
+
+  if (pathname.startsWith('/clientes/login')) {
+    return NextResponse.next();
+  }
+
   let response = NextResponse.next({
     request: {
       headers: request.headers,
@@ -104,7 +162,6 @@ export async function middleware(request: NextRequest) {
 
   const isAuthenticated = !!verifiedSession || !!sessionUser;
 
-  const pathname = request.nextUrl.pathname;
   const isProtectedRoute =
     pathname.startsWith('/dashboard') ||
     pathname.startsWith('/hub') ||

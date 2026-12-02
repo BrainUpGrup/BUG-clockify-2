@@ -68,14 +68,14 @@ export const BRAIN_UP_HUB_APPS: HubApp[] = [
   {
     id: 'archivos',
     name: 'Brain Storage',
-    tagline: 'Área Trabajador, Validación & Portal Cliente',
-    description: 'Intercambio de entregables con validación de coordinación, avisos de corrección, apartado diferenciado de validados y área cliente aislada para briefings.',
+    tagline: 'Área Clientes V3 · Cola PM & Google Drive 5 TB',
+    description: 'Carga directa para empleados a cola privada, publicación controlada por PM con descripción y caducidad exacta, Área de Clientes aislada y trazabilidad en Google Drive 5 TB.',
     category: 'operaciones',
-    badge: 'Simulador Activo',
+    badge: 'V3 Activa',
     iconName: 'FolderCheck',
     route: '/apps/archivos',
     isReady: true,
-    version: '1.0.0-sim',
+    version: '3.0.0',
   },
   {
     id: 'subtitulos',

@@ -41,12 +41,27 @@ export interface CompanyQuotaActivity {
 export interface Company {
   id: string;
   name: string;
+  client_code?: string; // Código único BU-XXX (Área Clientes V3)
   client_type: ClientType; // 'cuota' o 'puntual'
   monthly_hours_quota: number | null; // Cuota mensual en horas (ej. 15 horas)
   cif?: string; // CIF / NIF del cliente
+  legal_name?: string; // Razón social completa
+  fiscal_address?: string;
+  postal_code?: string;
+  city?: string;
+  province?: string;
+  country?: string;
   contact_name?: string; // Persona o cargo de contacto
   contact_email?: string; // Email de contacto
+  billing_email?: string; // Email de facturación
+  notifications_email?: string; // Email independiente de avisos de archivos
+  assigned_pm_id?: string | null; // PM asignada (FK profiles.id)
   account_manager?: string; // Responsable de cuenta en Brain Up
+  internal_inbox_email?: string; // Buzón interno Brain Up para esta cuenta
+  other_contacts?: Array<{ name: string; role?: string; email?: string; phone?: string }>;
+  internal_notes?: string; // Notas privadas solo visibles a Admin/PM
+  drive_root_folder_id?: string;
+  drive_queue_folder_id?: string;
   logo_url?: string; // URL o Base64 del logo de la empresa
   quota_activities?: CompanyQuotaActivity[] | null; // Desglose de actividades a las que se dedican las horas
   is_active: boolean;

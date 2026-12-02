@@ -72,6 +72,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let isMounted = true;
 
+    // Aislamiento total: en el Área de Clientes externa (/clientes o /portal) no sincronizamos ni
+    // restauramos la sesión interna de IAIAHUB para evitar mezclar cuentas.
+    if (
+      typeof window !== 'undefined' &&
+      (window.location.pathname.startsWith('/clientes') || window.location.pathname.startsWith('/portal'))
+    ) {
+      setIsLoading(false);
+      return;
+    }
+
     // 1. PASO INSTANTÁNEO (0ms): Si hay sesión previa guardada, carga de inmediato sin spinner
     try {
       const stored = localStorage.getItem('bug_clockify_current_user');

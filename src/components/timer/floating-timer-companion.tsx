@@ -326,8 +326,14 @@ export function FloatingTimerCompanion() {
     } catch {}
   };
 
-  // Si estamos en la página standalone /floating-timer, no montar el widget duplicado dentro de sí misma
-  if (pathname === '/floating-timer') {
+  // No montar el cronómetro interno en páginas externas de clientes, login o ventana flotante
+  if (
+    pathname === '/floating-timer' ||
+    pathname === '/login' ||
+    pathname === '/register' ||
+    pathname?.startsWith('/clientes') ||
+    pathname?.startsWith('/portal')
+  ) {
     return null;
   }
 

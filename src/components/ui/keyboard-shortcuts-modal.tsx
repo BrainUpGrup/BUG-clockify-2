@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { 
   Keyboard, 
   X, 
@@ -39,9 +39,12 @@ export function KeyboardShortcutsModal() {
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const searchInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
+  const pathname = usePathname();
+  const isExternalClientRoute = pathname?.startsWith('/clientes') || pathname?.startsWith('/portal');
 
   // Escuchar tecla '?' (Shift + /), 'F1', 'Escape' y eventos personalizados
   useEffect(() => {
+    if (isExternalClientRoute) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       // Ignorar si el usuario está escribiendo en un input, textarea o editable
       const activeTag = document.activeElement?.tagName?.toLowerCase();
@@ -96,7 +99,7 @@ export function KeyboardShortcutsModal() {
       window.removeEventListener('bug_open_shortcuts', handleCustomOpen);
       window.removeEventListener('bug_close_shortcuts', handleCustomClose);
     };
-  }, [isOpen, router]);
+  }, [isOpen, router, isExternalClientRoute]);
 
   // Foco automático en el buscador al abrir
   useEffect(() => {
@@ -284,7 +287,7 @@ export function KeyboardShortcutsModal() {
 
   const totalShortcutsCount = categories.reduce((sum, c) => sum + c.items.length, 0);
 
-  if (!isOpen) return null;
+  if (isExternalClientRoute || !isOpen) return null;
 
   return (
     <div 

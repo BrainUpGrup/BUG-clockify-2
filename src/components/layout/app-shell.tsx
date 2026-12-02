@@ -20,12 +20,15 @@ function AppShellInner({ children }: AppShellProps) {
   const { user } = useAuth();
   const { isLayoutCollapsed } = useLayoutCollapse();
 
-  // Excluir Navbar exclusivamente en login, widget popup flotante independiente, portal cliente externo o splash
+  // Excluir Navbar y modales internos en login, registro, widget flotante, portal externo y Área de Clientes V3
+  const isClientPortalRoute =
+    pathname?.startsWith('/clientes') || pathname?.startsWith('/portal');
   const isExcluded =
     pathname === '/login' ||
+    pathname === '/register' ||
     pathname === '/floating-timer' ||
     pathname === '/' ||
-    pathname?.startsWith('/portal');
+    isClientPortalRoute;
   const showNavbar = !isExcluded && !!user;
 
   // En vistas con diseno Zero-Scroll de alta densidad como Taskflow, fijar altura exacta sin scroll global de ventana
@@ -33,7 +36,7 @@ function AppShellInner({ children }: AppShellProps) {
 
   return (
     <div
-      className={`w-full bg-[#F4F5F7] flex flex-col min-w-0 max-w-full overflow-x-hidden ${
+      className={`w-full ${isClientPortalRoute ? 'bg-[#F8F6FC]' : 'bg-[#F4F5F7]'} flex flex-col min-w-0 max-w-full overflow-x-hidden ${
         isZeroScrollApp ? 'h-screen max-h-screen overflow-hidden' : 'min-h-screen'
       }`}
     >
@@ -52,7 +55,7 @@ function AppShellInner({ children }: AppShellProps) {
       >
         {children}
       </div>
-      <MandatoryPasswordResetModal />
+      {!isClientPortalRoute && <MandatoryPasswordResetModal />}
     </div>
   );
 }

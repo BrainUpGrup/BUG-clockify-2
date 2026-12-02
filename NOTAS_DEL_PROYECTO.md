@@ -1,7 +1,7 @@
 # NOTAS DEL PROYECTO • Brain Up Hub / Clockify
 
 **Guía Viva para el Usuario Final (Brain Up Grup)**  
-*Última actualización estructural: 2026-12-01*
+*Última actualización estructural: 2026-12-02*
 
 > **Nota de mantenimiento para el equipo técnico / agentes:**  
 > Este documento debe actualizarse obligatoriamente cada vez que se realice un **cambio estructural** en el proyecto (nuevos módulos, cambios de flujo entre pantallas, nuevos roles o permisos, cambios en cómo se registran datos o reorganización de apartados). Debe mantenerse siempre redactado en lenguaje sencillo, claro y útil para cualquier persona del equipo sin conocimientos técnicos, y **sin emojis** (DM-01).
@@ -121,14 +121,22 @@ Panel centralizado para llevar al día los alojamientos web y dominios de los cl
 
 ---
 
-### 3.6. Brain Storage y Portal del Cliente (`Archivos`)
-Flujo ordenado para revisar entregables internamente antes de enseñarlos al cliente *(actualmente operando en modo simulador activo)*.
+### 3.6. Brain Storage y Área de Clientes V3 (`Archivos` y `/clientes`)
+Sistema completo de entrega de archivos conectado al Google Drive corporativo de 5 TB de la agencia, con control total de la Project Manager antes de que nada llegue al cliente.
 
-- **Recuadros por empresa:** al entrar ves los clientes en tarjetas; al abrir uno entras en su carpeta de trabajo.
-- **Circuito de validación en dos pasos:**
-  1. El **trabajador** sube un entregable.
-  2. La **coordinadora** lo revisa y elige entre **pedir correcciones** (indicando el motivo para avisar al trabajador) o **validarlo**.
-- **Portal aislado para el Cliente:** si la coordinadora activa el enlace privado de un cliente, ese cliente accede con su enlace único únicamente a su espacio: ve sus entregables validados y puede subir documentación o briefings para la agencia, sin ver nada de otros clientes ni datos internos de horas.
+- **Vista simplificada para Trabajadores (solo envío):**
+  - El trabajador elige el cliente (nombre, logotipo y código `BU-xxx`), arrastra archivos o carpetas completas y los envía directamente a la **cola privada de la Project Manager**.
+  - Por privacidad, no ve entregas anteriores, ni datos fiscales, ni la cola de otros compañeros.
+- **Panel de Gestión para Project Managers y Dirección (`/apps/archivos`):**
+  - Dos vistas claras arriba: **Clientes** (cartera con código `BU-xxx`, archivos esperando en cola y archivos pendientes de descarga) y **Cola de archivos** (aviso superior con todo lo pendiente que los clientes todavía no ven).
+  - Dentro de cada cliente hay 3 pestañas:
+    1. **Archivos:** cola privada a la izquierda + carpetas compartidas y archivos publicados a la derecha. Al publicar (uno o varios archivos a la vez), la PM escribe una **descripción clara (1 a 300 caracteres)**, elige la **caducidad** (`24 horas`, `7 días`, `1 mes` o `Indefinido`) y ve la **vista previa exacta del correo** antes de enviarlo. También puede retirar archivos, cambiar su caducidad, republicar caducados o reenviar el aviso.
+    2. **Movimientos:** historial completo en hora oficial de España (`Europe/Madrid`) con filtros y exportación directa a **Excel** y **PDF**.
+    3. **Ficha:** datos fiscales de la empresa, gestión del interlocutor único (si cambia el correo, la persona anterior pierde el acceso al instante) y separación entre el correo de acceso, el correo de avisos de archivos y el buzón interno de Brain Up.
+- **Área privada del Cliente (`/clientes` / `clientes.brainupgrup.com`):**
+  - Acceso por **invitación y contraseña personal** (sin chat, sin aprobaciones ni tareas complejas).
+  - **4 apartados claros:** *Inicio* (resumen separado de archivos **Nuevos** vs **Pendientes de descarga**), *Mis archivos* (carpetas con aviso de novedades, vista previa que retira *Nuevo* sin quitar *Pendiente de descarga*, botón **Descargar** siempre visible y descarga múltiple o de carpetas completas en ZIP), *Material del cliente* (subida de archivos y carpetas conservando subcarpetas, más creación/renombrado de subcarpetas propias) y *Mi empresa* (datos fiscales en solo lectura y edición rápida de teléfono y cargo).
+  - **Avisos y caducidades automáticas:** mientras el cliente no termine de descargar un archivo vigente, recibe un recordatorio agrupado cada 24 horas ordenado por vencimiento más próximo; al completarse la descarga o al llegar la hora exacta de caducidad, el sistema actualiza el estado automáticamente.
 
 ---
 
