@@ -2933,3 +2933,19 @@
 - **Validación y Pruebas:**
   - `npx tsc --noEmit`: **0 errores de compilación**.
   - Pruebas unitarias en Node sobre `getDailyWorkdayGoalMinutes` y `getDailyWorkdayProgress` verificando L-J (`510m` / `8h 30m`), V (`360m` / `6h`) y fin de semana.
+
+### [v4.5.9] - 2026-12-02 - Rediseño Editorial Web de Informes PDF de Coordinación y Dashboard Completo de Empresas (4 Columnas)
+- **Solicitud del Usuario:**
+  1. Eliminar todos los solapamientos detectados en los PDFs de Coordinación (cabeceras pisando la caja del logo, píldoras desbordadas en ficha de empleado, texto y badges superpuestos en el pie de página, glifos rotos y filas de tabla desalineadas) y alinear el diseño visual al estilo web oficial de IAIAHUB.
+  2. Transformar el apartado *"Distribución de Horas por Cliente Asignado"* del PDF de empleado en un dashboard completo que muestre **todas las empresas de la agencia** en filas de **4 columnas** hasta completar la cartera entera.
+- **Solución Implementada:**
+  1. **Motor Visual PDF Alineado a la Web IAIAHUB ([`src/lib/export-reports.ts`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/lib/export-reports.ts)):**
+     - Nuevos helpers compartidos: `drawBrandGradientRect` (degradado oficial `#191654 -> #8E0E75`), `drawQuotaGradientBar` (escala web de rentabilidad verde-lima-ámbar-naranja-rojo), `drawWebCard` (tarjetas blancas `#FFFFFF`, borde `#D8CFF0` y acento lateral), `getPdfQuotaPhase` (fases exactas de la web: `PASADOS`, `CUOTA CUMPLIDA`, `PERFECTO`, `EN PROCESO`, `EN RITMO`, `ALERTA`, `AL LÍMITE`), `getMonthProgressInfo` (último día real de cada mes `28/30/31` y avance real del mes) y autoajuste `fitTextToWidth` / `fitFontSize`.
+     - **Cabecera y Pie Sin Solapamientos:** caja del logotipo acotada (`29x20.5mm`), ancho de texto blindado con autoajuste tipográfico, metadatos en 2 líneas limpias y pie de página con píldora autoajustada y punto verde vectorial (erradicando el glifo Unicode `U+2713` roto en WinAnsi).
+     - **Informe General y por Empresa:** filas de tabla uniformes (`valign: 'middle'`), píldoras de estado dibujadas desde arrays auxiliares sin distorsionar alturas, línea ciruela inferior bajo las cabeceras de tabla, barra de totales centrada exactamente bajo cada columna y monitor real de cuota con aguja de progreso del día del mes.
+  2. **Dashboard Multi-Fila de 4 Columnas en PDF de Empleado ([`src/lib/export-reports.ts`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/lib/export-reports.ts), [`src/components/coordinator/monthly-reports.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/coordinator/monthly-reports.tsx)):**
+     - [`monthly-reports.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/coordinator/monthly-reports.tsx) pasa la lista completa `companies` a `exportEmployeeReportToPDF`.
+     - Eliminado el tope antiguo de 4 tarjetas y los rellenos ficticios *"Otras Cuentas / I+D"*: ahora se muestran **todas las empresas** en rejilla de **4 columnas x N filas** con paginación automática cuando supera la página 1, destacando primero las empresas con dedicación (>0m, ordenadas de mayor a menor) en tarjeta blanca con barra de progreso y acento ciruela, seguidas de las empresas a `0m` ordenadas alfabéticamente A-Z en tono lila suave, con etiqueta de modelo (`CUOTA` / `PUNT.`) y porcentaje alineado a la derecha.
+- **Validación y Pruebas:**
+  - `npx tsc --noEmit`: **0 errores de compilación**.
+  - Generación e inspección visual completa de los 3 modelos de PDF (General con 38 empresas en 2 páginas, Empresa con monitor de rentabilidad y Empleado con dashboard de 38 empresas en 10 filas de 4 columnas + tabla cronológica en página 2), confirmando 0 solapamientos y cumplimiento estricto de `DM-01` (cero emojis).

@@ -422,6 +422,7 @@ export function MonthlyReports({
           monthName,
           year: selectedYear,
           entries: monthEntries,
+          companies,
         });
       }
     } catch (err) {

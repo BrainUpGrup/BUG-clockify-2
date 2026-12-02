@@ -177,6 +177,218 @@ function getMonthNumber(monthName: string): string {
   return months[monthName.toLowerCase().trim()] || '10';
 }
 
+function getMonthLastDay(monthName: string, year: number): number {
+  const m = parseInt(getMonthNumber(monthName), 10);
+  if (!m || !year) return 30;
+  return new Date(year, m, 0).getDate();
+}
+
+function getMonthProgressInfo(monthName: string, year: number): {
+  lastDay: number;
+  currentDay: number;
+  elapsedPct: number;
+  isEndOrClosedMonth: boolean;
+} {
+  const monthIdx = parseInt(getMonthNumber(monthName), 10);
+  const lastDay = getMonthLastDay(monthName, year);
+  const now = new Date();
+  const isCurrentMonth = now.getFullYear() === year && now.getMonth() + 1 === monthIdx;
+  const isPastMonth = year < now.getFullYear() || (year === now.getFullYear() && monthIdx < now.getMonth() + 1);
+
+  if (isPastMonth) {
+    return { lastDay, currentDay: lastDay, elapsedPct: 100, isEndOrClosedMonth: true };
+  }
+  if (!isCurrentMonth) {
+    return { lastDay, currentDay: 1, elapsedPct: 0, isEndOrClosedMonth: false };
+  }
+  const currentDay = Math.min(lastDay, now.getDate());
+  const elapsedPct = Math.round((currentDay / lastDay) * 100);
+  return {
+    lastDay,
+    currentDay,
+    elapsedPct,
+    isEndOrClosedMonth: currentDay === lastDay,
+  };
+}
+
+interface PdfQuotaPhase {
+  label: string;
+  bg: readonly [number, number, number];
+  fg: readonly [number, number, number];
+}
+
+function getPdfQuotaPhase(
+  percent: number,
+  excessMin: number,
+  isEndOrClosedMonth: boolean
+): PdfQuotaPhase {
+  if (excessMin > 0) {
+    return { label: 'PASADOS', bg: [254, 242, 242], fg: COLOR_DANGER };
+  }
+  if (excessMin === 0) {
+    return { label: 'CUOTA CUMPLIDA', bg: [255, 247, 237], fg: [234, 88, 12] };
+  }
+  if (isEndOrClosedMonth) {
+    return { label: 'PERFECTO', bg: [236, 253, 245], fg: [5, 150, 105] };
+  }
+  if (percent < 20) {
+    return { label: 'EN PROCESO', bg: [236, 253, 245], fg: [5, 150, 105] };
+  }
+  if (percent < 40) {
+    return { label: 'EN RITMO', bg: [247, 254, 231], fg: [101, 163, 13] };
+  }
+  if (percent < 70) {
+    return { label: 'ALERTA', bg: [255, 251, 235], fg: COLOR_AMBER };
+  }
+  return { label: 'AL LÍMITE', bg: [254, 242, 242], fg: COLOR_DANGER };
+}
+
+function fitTextToWidth(doc: jsPDF, text: string, maxWidth: number): string {
+  const clean = (text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  if (doc.getTextWidth(clean) <= maxWidth) return clean;
+  const ellipsis = '...';
+  let truncated = clean;
+  while (truncated.length > 1 && doc.getTextWidth(truncated + ellipsis) > maxWidth) {
+    truncated = truncated.slice(0, -1);
+  }
+  return truncated.trimEnd() + ellipsis;
+}
+
+function fitFontSize(
+  doc: jsPDF,
+  text: string,
+  startSize: number,
+  minSize: number,
+  maxWidth: number
+): number {
+  let size = startSize;
+  doc.setFontSize(size);
+  while (size > minSize && doc.getTextWidth(text) > maxWidth) {
+    size = Math.round((size - 0.4) * 10) / 10;
+    doc.setFontSize(size);
+  }
+  return size;
+}
+
+function drawBrandGradientRect(
+  doc: jsPDF,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+  fromRgb: readonly [number, number, number] = BRAND_DARK_INDIGO,
+  toRgb: readonly [number, number, number] = BRAND_PURPLE
+) {
+  // Extremos redondeados izquierdo y derecho con colores exactos de inicio/fin
+  doc.setFillColor(fromRgb[0], fromRgb[1], fromRgb[2]);
+  doc.roundedRect(x, y, radius * 2 + 2, h, radius, radius, 'F');
+  doc.setFillColor(toRgb[0], toRgb[1], toRgb[2]);
+  doc.roundedRect(x + w - radius * 2 - 2, y, radius * 2 + 2, h, radius, radius, 'F');
+
+  // Franja central interpolada suavemente (degradado corporativo IAIAHUB)
+  const innerX = x + radius;
+  const innerW = Math.max(1, w - radius * 2);
+  const steps = 28;
+  const stepW = innerW / steps;
+  for (let i = 0; i < steps; i++) {
+    const t = i / (steps - 1);
+    const r = Math.round(fromRgb[0] + (toRgb[0] - fromRgb[0]) * t);
+    const g = Math.round(fromRgb[1] + (toRgb[1] - fromRgb[1]) * t);
+    const b = Math.round(fromRgb[2] + (toRgb[2] - fromRgb[2]) * t);
+    doc.setFillColor(r, g, b);
+    doc.rect(innerX + i * stepW, y, stepW + 0.2, h, 'F');
+  }
+}
+
+function drawQuotaGradientBar(
+  doc: jsPDF,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  percent: number
+) {
+  // Pista lila suave como en la web
+  doc.setFillColor(...BRAND_LILAC_LIGHT);
+  doc.roundedRect(x, y, w, h, h / 2, h / 2, 'F');
+
+  const clamped = Math.max(0, Math.min(100, percent));
+  if (clamped <= 0) return;
+
+  const fillW = Math.max(h, (w * clamped) / 100);
+  // Escala verde -> lima -> ámbar -> naranja -> rojo (alineada con monitor web)
+  const stops: Array<{ p: number; c: [number, number, number] }> = [
+    { p: 0, c: [16, 185, 129] },
+    { p: 25, c: [132, 204, 22] },
+    { p: 50, c: [245, 158, 11] },
+    { p: 75, c: [249, 115, 22] },
+    { p: 100, c: [220, 38, 38] },
+  ];
+
+  const colorAt = (pct: number): [number, number, number] => {
+    for (let i = 0; i < stops.length - 1; i++) {
+      const a = stops[i];
+      const b = stops[i + 1];
+      if (pct >= a.p && pct <= b.p) {
+        const t = (pct - a.p) / (b.p - a.p);
+        return [
+          Math.round(a.c[0] + (b.c[0] - a.c[0]) * t),
+          Math.round(a.c[1] + (b.c[1] - a.c[1]) * t),
+          Math.round(a.c[2] + (b.c[2] - a.c[2]) * t),
+        ];
+      }
+    }
+    return [220, 38, 38];
+  };
+
+  if (fillW <= h * 1.4) {
+    const c = colorAt(clamped);
+    doc.setFillColor(c[0], c[1], c[2]);
+    doc.roundedRect(x, y, fillW, h, h / 2, h / 2, 'F');
+    return;
+  }
+
+  const endColor = colorAt(clamped);
+  doc.setFillColor(16, 185, 129);
+  doc.roundedRect(x, y, h, h, h / 2, h / 2, 'F');
+  doc.setFillColor(endColor[0], endColor[1], endColor[2]);
+  doc.roundedRect(x + fillW - h, y, h, h, h / 2, h / 2, 'F');
+
+  const steps = 20;
+  const innerX = x + h / 2;
+  const innerW = Math.max(0.5, fillW - h);
+  const sw = innerW / steps;
+  for (let i = 0; i < steps; i++) {
+    const pct = (clamped * i) / Math.max(1, steps - 1);
+    const c = colorAt(pct);
+    doc.setFillColor(c[0], c[1], c[2]);
+    doc.rect(innerX + i * sw, y, sw + 0.15, h, 'F');
+  }
+}
+
+function drawWebCard(
+  doc: jsPDF,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  accentColor?: readonly [number, number, number],
+  bg: readonly [number, number, number] = [255, 255, 255],
+  border: readonly [number, number, number] = BRAND_LILAC_BORDER
+) {
+  doc.setFillColor(bg[0], bg[1], bg[2]);
+  doc.setDrawColor(border[0], border[1], border[2]);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(x, y, w, h, 2.2, 2.2, 'FD');
+
+  if (accentColor) {
+    doc.setFillColor(accentColor[0], accentColor[1], accentColor[2]);
+    doc.roundedRect(x + 0.4, y + 1.8, 1.15, h - 3.6, 0.55, 0.55, 'F');
+  }
+}
+
 function getEmisionDateTime(): string {
   const now = new Date();
   const d = String(now.getDate()).padStart(2, '0');
@@ -206,32 +418,31 @@ interface MockupHeaderOptions {
 }
 
 function drawMockupHeader(opts: MockupHeaderOptions) {
-  const { doc, eyebrow, badgeText, title, periodText, refText, emisionText, logoBase64, logoCaption = 'IAIAHUB SUITE' } = opts;
+  const { doc, eyebrow, badgeText, title, periodText, refText, emisionText, logoBase64, logoCaption = 'IAIAHUB' } = opts;
   const startX = 14;
   const startY = 8;
   const headerW = 182;
-  const headerH = 26;
+  const headerH = 26.5;
 
-  // 1. Tarjeta principal índigo (#191654) con esquinas redondeadas
-  doc.setFillColor(...BRAND_DARK_INDIGO);
-  doc.roundedRect(startX, startY, headerW, headerH, 2.5, 2.5, 'F');
+  // 1. Banner con degradado corporativo web IAIAHUB (from-[#191654] to-[#8E0E75])
+  drawBrandGradientRect(doc, startX, startY, headerW, headerH, 2.8, BRAND_DARK_INDIGO, BRAND_PURPLE);
 
-  // 2. Tarjeta blanca contenedora del logotipo a la derecha
-  const logoBoxW = 36;
-  const logoBoxH = 21;
-  const logoBoxX = startX + headerW - logoBoxW - 2.5;
-  const logoBoxY = startY + 2.5;
+  // 2. Tarjeta blanca compacta para el logotipo a la derecha (sin invadir el texto)
+  const logoBoxW = 29;
+  const logoBoxH = 20.5;
+  const logoBoxX = startX + headerW - logoBoxW - 3;
+  const logoBoxY = startY + 3;
 
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(logoBoxX, logoBoxY, logoBoxW, logoBoxH, 2, 2, 'FD');
+  doc.setLineWidth(0.35);
+  doc.roundedRect(logoBoxX, logoBoxY, logoBoxW, logoBoxH, 2.2, 2.2, 'FD');
 
   if (logoBase64) {
     try {
-      const imgSize = 12.5;
+      const imgSize = 12;
       const imgX = logoBoxX + (logoBoxW - imgSize) / 2;
-      const imgY = logoBoxY + 1.8;
+      const imgY = logoBoxY + 1.9;
       doc.addImage(logoBase64, 'PNG', imgX, imgY, imgSize, imgSize);
     } catch {
       drawLogoFallback(doc, logoBoxX, logoBoxY, logoBoxW, logoBoxH);
@@ -240,50 +451,55 @@ function drawMockupHeader(opts: MockupHeaderOptions) {
     drawLogoFallback(doc, logoBoxX, logoBoxY, logoBoxW, logoBoxH);
   }
 
-  // Subtítulo bajo el logo
   doc.setFontSize(5.2);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_PURPLE);
-  doc.text(logoCaption, logoBoxX + logoBoxW / 2, logoBoxY + logoBoxH - 1.8, { align: 'center' });
+  doc.text(logoCaption, logoBoxX + logoBoxW / 2, logoBoxY + logoBoxH - 1.9, { align: 'center' });
 
-  // 3. Eyebrow superior izquierdo y píldora de versión
-  doc.setFontSize(6.8);
+  // Ancho estricto garantizado sin colisión contra la tarjeta blanca del logo
+  const textX = startX + 4.8;
+  const maxTextW = logoBoxX - textX - 4.5;
+
+  // 3. Eyebrow superior izquierdo y píldora solo si cabe holgadamente
+  doc.setFontSize(6.3);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_LILAC_BORDER);
-  doc.text(eyebrow, startX + 4.5, startY + 5.8);
+  doc.setTextColor(232, 223, 248);
+  const safeEyebrow = fitTextToWidth(doc, eyebrow, maxTextW);
+  doc.text(safeEyebrow, textX, startY + 5.7);
 
-  const eyebrowWidth = doc.getTextWidth(eyebrow);
-  const badgeX = startX + 4.5 + eyebrowWidth + 3.5;
-  const badgeTextW = doc.getTextWidth(badgeText);
-  const badgeW = badgeTextW + 4;
-  const badgeH = 4;
-
-  if (badgeX + badgeW < logoBoxX - 2) {
-    doc.setFillColor(38, 33, 102);
-    doc.setDrawColor(...BRAND_LILAC_BORDER);
-    doc.setLineWidth(0.2);
-    doc.roundedRect(badgeX, startY + 2.6, badgeW, badgeH, 1.2, 1.2, 'FD');
-    doc.setFontSize(5.5);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(255, 255, 255);
-    doc.text(badgeText, badgeX + badgeW / 2, startY + 5.3, { align: 'center' });
+  const eyebrowWidth = doc.getTextWidth(safeEyebrow);
+  doc.setFontSize(5.2);
+  const badgeW = doc.getTextWidth(badgeText) + 4.4;
+  const badgeX = textX + eyebrowWidth + 3;
+  if (badgeText && badgeX + badgeW <= textX + maxTextW) {
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(badgeX, startY + 2.8, badgeW, 3.8, 1.2, 1.2, 'F');
+    doc.setTextColor(...BRAND_PURPLE);
+    doc.text(badgeText, badgeX + badgeW / 2, startY + 5.4, { align: 'center' });
   }
 
-  // 4. Título principal en blanco negrita
-  doc.setFontSize(13);
+  // 4. Título principal autoajustado al ancho seguro (nunca solapa con el logo)
+  const upperTitle = title.toUpperCase();
   doc.setFont('helvetica', 'bold');
+  fitFontSize(doc, upperTitle, 12.2, 8.8, maxTextW);
   doc.setTextColor(255, 255, 255);
-  doc.text(title.toUpperCase(), startX + 4.5, startY + 13.8);
+  doc.text(fitTextToWidth(doc, upperTitle, maxTextW), textX, startY + 13.4);
 
-  // 5. Fila inferior de metadatos (Período, Ref, Emisión)
-  doc.setFontSize(6.8);
+  // 5. Metadatos en 2 líneas limpias dentro del ancho seguro (sin pisar nunca la caja del logo)
+  doc.setFontSize(6.4);
   doc.setFont('helvetica', 'normal');
+  doc.setTextColor(235, 228, 250);
+  const metaLine1 = fitTextToWidth(doc, `Período: ${periodText}   |   Ref: ${refText}`, maxTextW);
+  doc.text(metaLine1, textX, startY + 18.8);
+
+  doc.setFontSize(6);
   doc.setTextColor(216, 207, 240);
-  doc.text(`Período: ${periodText}   |   Ref: ${refText}   |   Emisión: ${emisionText}`, startX + 4.5, startY + 21);
+  const metaLine2 = fitTextToWidth(doc, `Emisión: ${emisionText}`, maxTextW);
+  doc.text(metaLine2, textX, startY + 22.8);
 }
 
 /**
- * Dibuja una cabecera de continuación ejecutiva para páginas adicionales (Pág. 2+)
+ * Dibuja una cabecera de continuación ejecutiva estilo web para páginas adicionales (Pág. 2+)
  */
 function drawContinuationHeader(doc: jsPDF, title: string, eyebrow: string, refText: string) {
   const startX = 14;
@@ -291,87 +507,106 @@ function drawContinuationHeader(doc: jsPDF, title: string, eyebrow: string, refT
   const headerW = 182;
   const headerH = 14.5;
 
-  doc.setFillColor(...BRAND_DARK_INDIGO);
-  doc.roundedRect(startX, startY, headerW, headerH, 2, 2, 'F');
+  drawBrandGradientRect(doc, startX, startY, headerW, headerH, 2.2, BRAND_DARK_INDIGO, BRAND_PURPLE);
 
-  doc.setFontSize(6.2);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_LILAC_BORDER);
-  doc.text(eyebrow.toUpperCase(), startX + 4.5, startY + 5);
-
-  doc.setFontSize(9.8);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(255, 255, 255);
-  doc.text(title.toUpperCase(), startX + 4.5, startY + 11.2);
-
-  doc.setFontSize(6.2);
+  doc.setFontSize(6);
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...BRAND_LILAC_BORDER);
-  doc.text(`Ref: ${refText}`, startX + headerW - 4.5, startY + 8.5, { align: 'right' });
+  const refLabel = `Ref: ${refText}`;
+  const refW = doc.getTextWidth(refLabel);
+  const maxLeftW = headerW - refW - 14;
+
+  doc.setFontSize(6);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(232, 223, 248);
+  doc.text(fitTextToWidth(doc, eyebrow.toUpperCase(), maxLeftW), startX + 4.5, startY + 5);
+
+  doc.setFont('helvetica', 'bold');
+  const upperTitle = title.toUpperCase();
+  fitFontSize(doc, upperTitle, 9.5, 7.6, maxLeftW);
+  doc.setTextColor(255, 255, 255);
+  doc.text(fitTextToWidth(doc, upperTitle, maxLeftW), startX + 4.5, startY + 11.1);
+
+  doc.setFontSize(6);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(232, 223, 248);
+  doc.text(refLabel, startX + headerW - 4.5, startY + 8.6, { align: 'right' });
 }
 
 function drawLogoFallback(doc: jsPDF, x: number, y: number, w: number, h: number) {
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('BRAIN UP', x + w / 2, y + 8, { align: 'center' });
+  doc.text('BRAIN UP', x + w / 2, y + h * 0.42, { align: 'center' });
   doc.setFontSize(6);
   doc.setTextColor(...BRAND_PURPLE);
-  doc.text('GRUP', x + w / 2, y + 13, { align: 'center' });
+  doc.text('GRUP', x + w / 2, y + h * 0.68, { align: 'center' });
 }
 
 function drawMockupFooter(doc: jsPDF, badgeText: string, pageWidth: number = 210, pageHeight: number = 297) {
+  const cleanBadge = badgeText.replace(/^[\s\u2713•]+/, '').trim();
   const pageCount = (doc.internal as unknown as { getNumberOfPages: () => number }).getNumberOfPages();
+
   for (let i = 1; i <= pageCount; i++) {
     doc.setPage(i);
 
-    // Línea separadora
+    // Línea separadora sutil lila
     doc.setDrawColor(...BRAND_LILAC_BORDER);
     doc.setLineWidth(0.3);
-    doc.line(14, pageHeight - 11, pageWidth - 14, pageHeight - 11);
+    doc.line(14, pageHeight - 11.5, pageWidth - 14, pageHeight - 11.5);
 
-    // Texto izquierdo
-    doc.setFontSize(6.5);
+    // Bloque izquierdo compacto (termina antes de x = 58mm, sin tocar jamás el centro)
+    doc.setFontSize(6.2);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(...COLOR_MUTED);
-    doc.text(
-      'Brain Up Clockify • Sistema de Control y Cuotas Horarias | Brain Up Grup S.L.',
-      14,
-      pageHeight - 6.5
-    );
+    doc.text('IAIAHUB • Brain Up Grup S.L.', 14, pageHeight - 6.3);
 
-    // Píldora de verificación oficial en el centro
-    doc.setFontSize(5.8);
+    // Píldora central con punto verde vectorial (sin glifos Unicode rotos ni desbordes)
+    doc.setFontSize(5.6);
     doc.setFont('helvetica', 'bold');
-    const badgeW = doc.getTextWidth(badgeText) + 6;
-    const badgeH = 4.4;
+    const textW = doc.getTextWidth(cleanBadge);
+    const badgeW = Math.min(86, textW + 9.5);
+    const badgeH = 4.6;
     const badgeX = (pageWidth - badgeW) / 2;
-    const badgeY = pageHeight - 8.9;
+    const badgeY = pageHeight - 9.1;
 
-    doc.setFillColor(240, 253, 244);
+    doc.setFillColor(236, 253, 245);
     doc.setDrawColor(...COLOR_SUCCESS);
     doc.setLineWidth(0.25);
-    doc.roundedRect(badgeX, badgeY, badgeW, badgeH, 1.4, 1.4, 'FD');
+    doc.roundedRect(badgeX, badgeY, badgeW, badgeH, 1.5, 1.5, 'FD');
 
-    doc.setTextColor(...COLOR_SUCCESS);
-    doc.text(badgeText, pageWidth / 2, badgeY + 3, { align: 'center' });
+    // Punto verde vectorial limpio
+    doc.setFillColor(...COLOR_SUCCESS);
+    doc.circle(badgeX + 3.2, badgeY + badgeH / 2, 0.9, 'F');
+
+    doc.setTextColor(5, 150, 105);
+    doc.text(fitTextToWidth(doc, cleanBadge, badgeW - 7.5), badgeX + 5.6, badgeY + 3.15);
 
     // Paginación derecha
-    doc.setFontSize(6.5);
+    doc.setFontSize(6.2);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(...COLOR_MUTED);
-    doc.text(`Página ${i} de ${pageCount}`, pageWidth - 14, pageHeight - 6.5, { align: 'right' });
+    doc.text(`Página ${i} de ${pageCount}`, pageWidth - 14, pageHeight - 6.3, { align: 'right' });
   }
 }
 
 function drawSectionHeader(doc: jsPDF, title: string, y: number) {
   doc.setFillColor(...BRAND_PURPLE);
-  doc.rect(14, y - 3.2, 2.2, 4.2, 'F');
+  doc.roundedRect(14, y - 3.3, 2.2, 4.3, 0.7, 0.7, 'F');
 
-  doc.setFontSize(7.8);
+  doc.setFontSize(7.6);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(title.toUpperCase(), 18, y);
+  const safeTitle = fitTextToWidth(doc, title.toUpperCase(), 176);
+  doc.text(safeTitle, 18, y);
+
+  // Línea sutil de separación estilo cabecera de bloque web
+  const titleW = doc.getTextWidth(safeTitle);
+  const lineStart = Math.min(190, 18 + titleW + 3);
+  if (lineStart < 194) {
+    doc.setDrawColor(...BRAND_LILAC_LIGHT);
+    doc.setLineWidth(0.25);
+    doc.line(lineStart, y - 1, 196, y - 1);
+  }
 }
 
 function drawAvatarInitials(doc: jsPDF, cx: number, cy: number, r: number, initials: string, bg: readonly [number, number, number] = BRAND_DARK_INDIGO) {
@@ -401,16 +636,17 @@ export async function exportGeneralReportToPDF(params: {
   const logoBase64 = (await getIsotipoBase64()) || (await getLogoBase64());
 
   const monthNum = getMonthNumber(monthName);
+  const { lastDay, isEndOrClosedMonth } = getMonthProgressInfo(monthName, year);
   const refCode = `BUG-GEN-${year}-${monthNum}-CONSOLIDADO`;
   const emisionStr = getEmisionDateTime();
 
-  // CABECERA OFICIAL MODELO 3
+  // CABECERA OFICIAL ESTILO WEB IAIAHUB
   drawMockupHeader({
     doc,
-    eyebrow: 'BRAIN UP CLOCKIFY • BALANCE GLOBAL DE OPERACIONES Y FACTURACIÓN',
-    badgeText: 'MODELO GENERAL CONSOLIDADO MENSUAL',
+    eyebrow: 'IAIAHUB • BALANCE GLOBAL DE OPERACIONES Y FACTURACIÓN',
+    badgeText: 'CONSOLIDADO',
     title: 'INFORME GENERAL CONSOLIDADO DE AGENCIA Y CARTERA',
-    periodText: `Tramo Auditado: 01/${monthNum}/${year} - 30/${monthNum}/${year}`,
+    periodText: `01/${monthNum}/${year} - ${lastDay}/${monthNum}/${year}`,
     refText: refCode,
     emisionText: emisionStr,
     logoBase64,
@@ -429,208 +665,212 @@ export async function exportGeneralReportToPDF(params: {
   const cuotaCompanies = companies.filter((c) => c.client_type === 'cuota');
   const totalCuotaPactadaMin = cuotaCompanies.reduce((acc, c) => acc + (c.monthly_hours_quota || 0) * 60, 0);
   const cuotaConsumptionPct = totalCuotaPactadaMin > 0 ? ((totalCuotaMin / totalCuotaPactadaMin) * 100).toFixed(1) : '0.0';
+  const cuotaConsumptionNum = parseFloat(cuotaConsumptionPct);
   const remanentePositivoMin = Math.max(0, totalCuotaPactadaMin - totalCuotaMin);
 
-  // BLOQUE 1: DOS TARJETAS SUPERIORES (y = 37, h = 29mm)
-  const cardY = 37;
+  // BLOQUE 1: DOS TARJETAS SUPERIORES ESTILO WEB (y = 37.5, h = 29mm)
+  const cardY = 37.5;
   const cardH = 29;
   const cardW = 89;
 
   // Tarjeta Izquierda: Resumen Ejecutivo de Operaciones y Capacidad
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(14, cardY, cardW, cardH, 2, 2, 'FD');
+  drawWebCard(doc, 14, cardY, cardW, cardH, BRAND_DARK_INDIGO);
 
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.2);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('RESUMEN EJECUTIVO DE OPERACIONES Y CAPACIDAD', 17.5, cardY + 5.2);
+  doc.text('RESUMEN EJECUTIVO DE OPERACIONES Y CAPACIDAD', 18.2, cardY + 5.2);
 
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.setLineWidth(0.2);
-  doc.line(17.5, cardY + 7.5, 14 + cardW - 3.5, cardY + 7.5);
+  doc.setDrawColor(...BRAND_LILAC_LIGHT);
+  doc.setLineWidth(0.25);
+  doc.line(18.2, cardY + 7.4, 14 + cardW - 3.5, cardY + 7.4);
 
   // Columna 1.1: Cartera Activa Auditada
-  doc.setFontSize(6.8);
+  doc.setFontSize(6.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('Cartera Activa Auditada', 17.5, cardY + 12.5);
+  doc.text('Cartera Activa Auditada', 18.2, cardY + 12.2);
 
-  doc.setFontSize(14.5);
+  doc.setFontSize(14);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(`${companies.length} Cuentas`, 17.5, cardY + 19);
+  doc.text(`${companies.length} Cuentas`, 18.2, cardY + 18.8);
 
-  doc.setFontSize(6.2);
+  doc.setFontSize(6);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_PURPLE);
-  doc.text(`${cuotaCompanies.length} SLA Cuota · ${companies.length - cuotaCompanies.length} Puntuales`, 17.5, cardY + 24.5);
+  doc.text(`${cuotaCompanies.length} Cuota · ${companies.length - cuotaCompanies.length} Puntuales`, 18.2, cardY + 24.4);
 
   // Columna 1.2: Equipo Operativo Asignado
-  const col2X = 58;
-  doc.setFontSize(6.8);
+  const col2X = 59;
+  doc.setFontSize(6.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('Equipo Operativo Asignado', col2X, cardY + 12.5);
+  doc.text('Equipo Operativo Asignado', col2X, cardY + 12.2);
 
-  doc.setFontSize(14.5);
+  doc.setFontSize(14);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(`${employees.length} Especialistas`, col2X, cardY + 19);
+  doc.text(`${employees.length} Especialistas`, col2X, cardY + 18.8);
 
-  doc.setFontSize(6.2);
+  doc.setFontSize(6);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('Dirección, UI/UX, Dev & Copy', col2X, cardY + 24.5);
+  doc.text('Dirección, UI/UX, Dev & Copy', col2X, cardY + 24.4);
 
   // Tarjeta Derecha: Balance Global de Horas y Cuotas
   const rightCardX = 107;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(rightCardX, cardY, cardW, cardH, 2, 2, 'FD');
+  drawWebCard(doc, rightCardX, cardY, cardW, cardH, BRAND_PURPLE);
 
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.2);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('BALANCE GLOBAL DE HORAS Y CUOTAS', rightCardX + 3.5, cardY + 5.2);
+  doc.text('BALANCE GLOBAL DE HORAS Y CUOTAS', rightCardX + 4.2, cardY + 5.2);
 
-  doc.line(rightCardX + 3.5, cardY + 7.5, rightCardX + cardW - 3.5, cardY + 7.5);
+  doc.setDrawColor(...BRAND_LILAC_LIGHT);
+  doc.setLineWidth(0.25);
+  doc.line(rightCardX + 4.2, cardY + 7.4, rightCardX + cardW - 3.5, cardY + 7.4);
 
   // Columna 2.1: Total Cuotas Facturadas
-  doc.setFontSize(6.8);
+  doc.setFontSize(6.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('Total Cuotas Facturadas', rightCardX + 3.5, cardY + 12.5);
+  doc.text('Total Cuotas Facturadas', rightCardX + 4.2, cardY + 12.2);
 
-  doc.setFontSize(14.5);
+  doc.setFontSize(14);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_PURPLE);
-  doc.text(formatMinutes(totalCuotaPactadaMin), rightCardX + 3.5, cardY + 19);
+  doc.text(formatMinutes(totalCuotaPactadaMin), rightCardX + 4.2, cardY + 18.8);
 
-  doc.setFontSize(6.2);
+  doc.setFontSize(6);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text(`Consumo: ${formatMinutes(totalCuotaMin)} (${cuotaConsumptionPct}%)`, rightCardX + 3.5, cardY + 24.5);
+  doc.text(fitTextToWidth(doc, `Consumo: ${formatMinutes(totalCuotaMin)} (${cuotaConsumptionPct}%)`, 41), rightCardX + 4.2, cardY + 24.4);
 
   // Columna 2.2: Horas Extras Devengadas
-  const rightCol2X = rightCardX + 46;
-  doc.setFontSize(6.8);
+  const rightCol2X = rightCardX + 47;
+  doc.setFontSize(6.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('Horas Extras Devengadas', rightCol2X, cardY + 12.5);
+  doc.text('Horas Extras / Puntuales', rightCol2X, cardY + 12.2);
 
-  doc.setFontSize(14.5);
+  doc.setFontSize(14);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...COLOR_AMBER);
-  doc.text(formatMinutes(totalPuntualMin), rightCol2X, cardY + 19);
+  doc.text(formatMinutes(totalPuntualMin), rightCol2X, cardY + 18.8);
 
-  doc.setFontSize(6.2);
+  doc.setFontSize(6);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...COLOR_SUCCESS);
-  doc.text('100% Facturadas aparte', rightCol2X, cardY + 24.5);
+  doc.text('Facturación aparte', rightCol2X, cardY + 24.4);
 
-  // BLOQUE 2: 4 TARJETAS KPI (y = 69, h = 25mm)
-  const kpiY = 69;
-  const kpiH = 25;
+  // BLOQUE 2: 4 TARJETAS KPI ESTILO WEB (y = 69.5, h = 24.5mm)
+  const kpiY = 69.5;
+  const kpiH = 24.5;
   const kpiW = 43.5;
   const gap = 2.66;
 
   // KPI 1: Inversión Total Agencia
   const kpi1X = 14;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.roundedRect(kpi1X, kpiY, kpiW, kpiH, 2, 2, 'FD');
-  doc.setFontSize(6.8);
+  drawWebCard(doc, kpi1X, kpiY, kpiW, kpiH, BRAND_DARK_INDIGO);
+  doc.setFontSize(6.4);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('INVERSIÓN TOTAL AGENCIA', kpi1X + 3.2, kpiY + 4.8);
-  doc.setFontSize(5.6);
+  doc.text('INVERSIÓN TOTAL AGENCIA', kpi1X + 3.8, kpiY + 4.8);
+  doc.setFontSize(5.4);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text(`01 de ${monthName} al 30 de ${monthName} ${year}`, kpi1X + 3.2, kpiY + 8.2);
-  doc.setFontSize(14);
+  doc.text(fitTextToWidth(doc, `01 al ${lastDay} de ${monthName} ${year}`, kpiW - 6), kpi1X + 3.8, kpiY + 8.1);
+  doc.setFontSize(13.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(formatMinutes(totalGeneralMin), kpi1X + 3.2, kpiY + 14.8);
-  doc.setFontSize(5.8);
+  doc.text(formatMinutes(totalGeneralMin), kpi1X + 3.8, kpiY + 14.8);
+  doc.setFontSize(5.4);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...BRAND_PURPLE);
-  doc.text(`${formatMinutes(totalCuotaMin)} Cuotas + ${formatMinutes(totalPuntualMin)} Extras`, kpi1X + 3.2, kpiY + 20);
+  doc.text(fitTextToWidth(doc, `${formatMinutes(totalCuotaMin)} Cuotas + ${formatMinutes(totalPuntualMin)} Extras`, kpiW - 6), kpi1X + 3.8, kpiY + 20);
 
   // KPI 2: Total Entregables
   const kpi2X = kpi1X + kpiW + gap;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.roundedRect(kpi2X, kpiY, kpiW, kpiH, 2, 2, 'FD');
-  doc.setFontSize(6.8);
+  drawWebCard(doc, kpi2X, kpiY, kpiW, kpiH, BRAND_PURPLE);
+  doc.setFontSize(6.4);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('TOTAL ENTREGABLES', kpi2X + 3.2, kpiY + 4.8);
-  doc.setFontSize(5.6);
+  doc.text('TOTAL ENTREGABLES', kpi2X + 3.8, kpiY + 4.8);
+  doc.setFontSize(5.4);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('Tareas ejecutadas en el mes', kpi2X + 3.2, kpiY + 8.2);
-  doc.setFontSize(14);
+  doc.text('Tareas ejecutadas en el mes', kpi2X + 3.8, kpiY + 8.1);
+  doc.setFontSize(13.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(`${entries.length} tareas`, kpi2X + 3.2, kpiY + 14.8);
-  doc.setFontSize(5.8);
+  doc.text(`${entries.length} tareas`, kpi2X + 3.8, kpiY + 14.8);
+  doc.setFontSize(5.4);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('98.3% validadas y entregadas', kpi2X + 3.2, kpiY + 20);
+  const activeCompaniesCount = new Set(entries.map((e) => e.company_id)).size;
+  doc.text(fitTextToWidth(doc, `En ${activeCompaniesCount} empresas con actividad`, kpiW - 6), kpi2X + 3.8, kpiY + 20);
 
   // KPI 3: Ratio Consumo Cuotas
   const kpi3X = kpi2X + kpiW + gap;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.roundedRect(kpi3X, kpiY, kpiW, kpiH, 2, 2, 'FD');
-  doc.setFontSize(6.8);
+  const globalQuotaPhase = getPdfQuotaPhase(
+    cuotaConsumptionNum,
+    totalCuotaMin - totalCuotaPactadaMin,
+    isEndOrClosedMonth
+  );
+  drawWebCard(doc, kpi3X, kpiY, kpiW, kpiH, globalQuotaPhase.fg);
+  doc.setFontSize(6.4);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('RATIO CONSUMO CUOTAS', kpi3X + 3.2, kpiY + 4.8);
-  doc.setFontSize(5.6);
+  doc.text('CONSUMO GLOBAL CUOTAS', kpi3X + 3.8, kpiY + 4.8);
+  doc.setFontSize(5.4);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('Consumo vs horas pactadas', kpi3X + 3.2, kpiY + 8.2);
-  doc.setFontSize(14);
+  doc.text('Consumido vs horas pactadas', kpi3X + 3.8, kpiY + 8.1);
+  doc.setFontSize(13);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...COLOR_SUCCESS);
-  doc.text(`${cuotaConsumptionPct}% saludable`, kpi3X + 3.2, kpiY + 14.8);
-  doc.setFontSize(5.8);
+  doc.setTextColor(globalQuotaPhase.fg[0], globalQuotaPhase.fg[1], globalQuotaPhase.fg[2]);
+  doc.text(fitTextToWidth(doc, `${cuotaConsumptionPct}%`, kpiW - 6), kpi3X + 3.8, kpiY + 14.5);
+  drawQuotaGradientBar(doc, kpi3X + 3.8, kpiY + 16.5, kpiW - 7, 2.2, cuotaConsumptionNum);
+  doc.setFontSize(5.2);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text(`Remanente global: +${formatMinutes(remanentePositivoMin)}`, kpi3X + 3.2, kpiY + 20);
+  doc.text(fitTextToWidth(doc, `Remanente: +${formatMinutes(remanentePositivoMin)}`, kpiW - 6), kpi3X + 3.8, kpiY + 22);
 
-  // KPI 4: Desviación Media
+  // KPI 4: Rentabilidad / Estado Global
   const kpi4X = kpi3X + kpiW + gap;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.roundedRect(kpi4X, kpiY, kpiW, kpiH, 2, 2, 'FD');
-  doc.setFontSize(6.8);
+  drawWebCard(doc, kpi4X, kpiY, kpiW, kpiH, COLOR_SUCCESS);
+  doc.setFontSize(6.4);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('DESVIACIÓN MEDIA', kpi4X + 3.2, kpiY + 4.8);
-  doc.setFontSize(5.6);
+  doc.text('BALANCE DE RENTABILIDAD', kpi4X + 3.8, kpiY + 4.8);
+  doc.setFontSize(5.4);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('Cumplimiento de estimaciones', kpi4X + 3.2, kpiY + 8.2);
-  doc.setFontSize(14);
+  doc.text('Estado medio de bolsas cuota', kpi4X + 3.8, kpiY + 8.1);
+  doc.setFontSize(12);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...COLOR_SUCCESS);
-  doc.text('+3.8% óptimo', kpi4X + 3.2, kpiY + 14.8);
-  doc.setFontSize(5.8);
+  doc.setTextColor(globalQuotaPhase.fg[0], globalQuotaPhase.fg[1], globalQuotaPhase.fg[2]);
+  doc.text(fitTextToWidth(doc, globalQuotaPhase.label, kpiW - 6), kpi4X + 3.8, kpiY + 14.8);
+  doc.setFontSize(5.4);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('Margen de tolerancia SLA (<5%)', kpi4X + 3.2, kpiY + 20);
+  const overQuotaCount = cuotaCompanies.filter((c) => {
+    const used = entries.filter((e) => e.company_id === c.id && e.compute_type === 'cuota').reduce((s, e) => s + e.duration_minutes, 0);
+    return used > (c.monthly_hours_quota || 0) * 60;
+  }).length;
+  doc.text(
+    fitTextToWidth(doc, overQuotaCount === 0 ? 'Sin excesos en cartera' : `${overQuotaCount} cuota(s) excedidas`, kpiW - 6),
+    kpi4X + 3.8,
+    kpiY + 20
+  );
 
-  // BLOQUE 3: ÁREAS DE ESPECIALIZACIÓN / DEPARTAMENTOS (y = 97, h = 22mm)
-  const deptY = 97;
+  // BLOQUE 3: ÁREAS DE ESPECIALIZACIÓN / DEPARTAMENTOS (y = 97.5, h = 21.5mm)
+  const deptY = 97.5;
   drawSectionHeader(doc, 'Áreas de Especialización / Departamentos', deptY);
 
-  const deptCardY = deptY + 3.5;
-  const deptCardH = 22;
+  const deptCardY = deptY + 3.2;
+  const deptCardH = 21.5;
   const deptCardW = 58.6;
   const deptGap = 3;
 
@@ -639,48 +879,44 @@ export async function exportGeneralReportToPDF(params: {
   const devMin = Math.max(0, totalGeneralMin - stratMin - designMin);
 
   const depts = [
-    { name: 'ESTRATEGIA & CUENTAS', pct: '24%', min: stratMin, sub: 'Reuniones de seguimiento, planificación y QA' },
-    { name: 'DISEÑO & CREATIVIDAD', pct: '42%', min: designMin, sub: 'UI/UX, creatividades de ads y branding' },
-    { name: 'DESARROLLO & TECH', pct: '34%', min: devMin, sub: 'Optimizaciones web, landings y Webhooks' },
+    { name: 'ESTRATEGIA & CUENTAS', pct: '24%', min: stratMin, sub: 'Seguimiento, planificación y QA', accent: BRAND_DARK_INDIGO },
+    { name: 'DISEÑO & CREATIVIDAD', pct: '42%', min: designMin, sub: 'UI/UX, creatividades y branding', accent: BRAND_PURPLE },
+    { name: 'DESARROLLO & TECH', pct: '34%', min: devMin, sub: 'Optimizaciones web y Webhooks', accent: COLOR_TEAL },
   ];
 
   depts.forEach((dept, idx) => {
     const dx = 14 + idx * (deptCardW + deptGap);
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(...BRAND_LILAC_BORDER);
-    doc.roundedRect(dx, deptCardY, deptCardW, deptCardH, 2, 2, 'FD');
+    drawWebCard(doc, dx, deptCardY, deptCardW, deptCardH, dept.accent);
 
-    // Título y píldora de %
-    doc.setFontSize(7.2);
+    doc.setFontSize(6.8);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(...BRAND_DARK_INDIGO);
-    doc.text(dept.name, dx + 3.2, deptCardY + 5.2);
+    doc.text(fitTextToWidth(doc, dept.name, deptCardW - 18), dx + 3.8, deptCardY + 5.2);
 
-    // Píldora %
     doc.setFillColor(...BRAND_LILAC_LIGHT);
     doc.setDrawColor(...BRAND_LILAC_BORDER);
-    doc.roundedRect(dx + deptCardW - 13, deptCardY + 2.5, 10, 4.5, 1, 1, 'FD');
-    doc.setFontSize(6.2);
+    doc.roundedRect(dx + deptCardW - 13, deptCardY + 2.4, 10, 4.4, 1.1, 1.1, 'FD');
+    doc.setFontSize(6);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(...BRAND_DARK_INDIGO);
-    doc.text(dept.pct, dx + deptCardW - 8, deptCardY + 5.6, { align: 'center' });
+    doc.text(dept.pct, dx + deptCardW - 8, deptCardY + 5.4, { align: 'center' });
 
-    // Horas
-    doc.setFontSize(12.5);
+    doc.setFontSize(12);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(...BRAND_PURPLE);
-    doc.text(formatMinutes(dept.min), dx + 3.2, deptCardY + 12.5);
+    doc.text(formatMinutes(dept.min), dx + 3.8, deptCardY + 12.2);
 
-    // Subtítulo
-    doc.setFontSize(6);
+    doc.setFontSize(5.7);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(...COLOR_MUTED);
-    doc.text(dept.sub, dx + 3.2, deptCardY + 17.5);
+    doc.text(fitTextToWidth(doc, dept.sub, deptCardW - 6.5), dx + 3.8, deptCardY + 17.4);
   });
 
-  // BLOQUE 4: TABLA CONSOLIDADA DE LA CARTERA (tableSectionY = 126.5)
-  const tableSectionY = 126.5;
-  drawSectionHeader(doc, `Estado Consolidado de la Cartera (Tramo: 01 de ${monthName} hasta 30 de ${monthName})`, tableSectionY);
+  // BLOQUE 4: TABLA CONSOLIDADA DE LA CARTERA (tableSectionY = 125.5)
+  const tableSectionY = 125.5;
+  drawSectionHeader(doc, `Estado Consolidado de la Cartera (01 de ${monthName} al ${lastDay} de ${monthName})`, tableSectionY);
+
+  const rowStatuses: PdfQuotaPhase[] = [];
 
   const tableRows = companies.map((comp) => {
     const compEntries = entries.filter((e) => e.company_id === comp.id);
@@ -693,124 +929,125 @@ export async function exportGeneralReportToPDF(params: {
 
     const pactadaMin = comp.client_type === 'cuota' ? (comp.monthly_hours_quota || 0) * 60 : 0;
     const balanceMin = pactadaMin - cCuotaMin;
+    const excessMin = cCuotaMin - pactadaMin;
+    const pct = pactadaMin > 0 ? Math.round((cCuotaMin / pactadaMin) * 100) : (cCuotaMin > 0 ? 100 : 0);
 
-    let slaStatus = 'AL DÍA';
+    let phase: PdfQuotaPhase;
     if (comp.client_type !== 'cuota') {
-      slaStatus = cPuntualMin > 0 ? 'COMPLETADO' : 'EN CURSO';
-    } else if (balanceMin < 0) {
-      slaStatus = 'DESVIADO';
+      phase = cPuntualMin > 0
+        ? { label: 'COMPLETADO', bg: [240, 253, 250], fg: COLOR_TEAL }
+        : { label: 'EN CURSO', bg: [239, 246, 255], fg: COLOR_BLUE };
+    } else if (pactadaMin === 0 && cCuotaMin === 0) {
+      phase = { label: 'SIN CUOTA', bg: [248, 250, 252], fg: COLOR_MUTED };
+    } else {
+      phase = getPdfQuotaPhase(pct, excessMin, isEndOrClosedMonth);
     }
+
+    rowStatuses.push(phase);
 
     return [
       comp.name,
-      comp.client_type === 'cuota' ? 'Cuota Mensual' : 'Puntual / Sprint',
+      comp.client_type === 'cuota' ? 'Cuota Mensual' : 'Puntual',
       comp.client_type === 'cuota' ? formatMinutes(pactadaMin) : '—',
       formatMinutes(cCuotaMin),
       formatMinutes(cPuntualMin),
       comp.client_type === 'cuota'
         ? (balanceMin >= 0 ? `+${formatMinutes(balanceMin)}` : `-${formatMinutes(Math.abs(balanceMin))}`)
         : 'Facturado',
-      slaStatus,
+      '', // Dibujado limpiamente en didDrawCell sin desajustar altura de fila
     ];
   });
 
+  // Anchuras exactas que suman 182mm (14 + 182 = 196mm)
+  const colWidths = [44, 24, 21, 22, 22, 22, 27] as const;
+
   autoTable(doc, {
     startY: tableSectionY + 3.5,
-    margin: { left: 14, right: 14, top: 28, bottom: 20 },
+    margin: { left: 14, right: 14, top: 27, bottom: 18 },
     showHead: 'everyPage',
-    head: [['CLIENTE / RAZÓN SOCIAL', 'MODELO', 'CUOTA PACTADA', 'HORAS IMPUTADAS', 'EXTRAS / PUNTUAL', 'BALANCE', 'ESTADO SLA']],
+    head: [['CLIENTE / RAZÓN SOCIAL', 'MODELO', 'CUOTA', 'IMPUTADAS', 'EXTRAS', 'BALANCE', 'ESTADO']],
     body: tableRows,
     theme: 'plain',
     headStyles: {
       fillColor: [...BRAND_DARK_INDIGO],
       textColor: [255, 255, 255],
       fontStyle: 'bold',
-      fontSize: 7.5,
-      cellPadding: 3.2,
+      fontSize: 7.2,
+      cellPadding: 3,
       halign: 'left',
+      valign: 'middle',
     },
     bodyStyles: {
-      fontSize: 7.5,
-      cellPadding: 3.2,
+      fontSize: 7.3,
+      cellPadding: 2.9,
       textColor: [...COLOR_DARK],
+      valign: 'middle',
     },
     alternateRowStyles: {
       fillColor: [...BRAND_LILAC_BG],
     },
     columnStyles: {
-      0: { cellWidth: 46, fontStyle: 'bold' },
-      1: { cellWidth: 26, textColor: [...BRAND_PURPLE] },
-      2: { cellWidth: 22, halign: 'center' },
-      3: { cellWidth: 22, halign: 'center', textColor: [...BRAND_PURPLE], fontStyle: 'bold' },
-      4: { cellWidth: 22, halign: 'center', textColor: [...COLOR_AMBER] },
-      5: { cellWidth: 22, halign: 'center', fontStyle: 'bold' },
-      6: { cellWidth: 22, halign: 'center' },
+      0: { cellWidth: colWidths[0], fontStyle: 'bold' },
+      1: { cellWidth: colWidths[1], textColor: [...BRAND_PURPLE] },
+      2: { cellWidth: colWidths[2], halign: 'center' },
+      3: { cellWidth: colWidths[3], halign: 'center', textColor: [...BRAND_PURPLE], fontStyle: 'bold' },
+      4: { cellWidth: colWidths[4], halign: 'center', textColor: [...COLOR_AMBER] },
+      5: { cellWidth: colWidths[5], halign: 'center', fontStyle: 'bold' },
+      6: { cellWidth: colWidths[6], halign: 'center' },
+    },
+    didParseCell: (data) => {
+      if (data.section === 'head' && data.column.index >= 2) {
+        data.cell.styles.halign = 'center';
+      }
     },
     didDrawPage: (data) => {
       if (data.pageNumber > 1) {
         drawContinuationHeader(
           doc,
           'ESTADO CONSOLIDADO DE LA CARTERA (CONT.)',
-          'BRAIN UP CLOCKIFY • BALANCE GLOBAL DE OPERACIONES',
+          'IAIAHUB • BALANCE GLOBAL DE OPERACIONES',
           refCode
         );
       }
     },
-    willDrawCell: (data) => {
-      if (data.section === 'body' && data.column.index === 6) {
-        data.cell.text = [];
-      }
-    },
     didDrawCell: (data) => {
+      if (data.section === 'head' && data.column.index === 6) {
+        // Línea fina ciruela bajo toda la cabecera de la tabla (dibujada al final de la fila)
+        doc.setFillColor(...BRAND_PURPLE);
+        doc.rect(14, data.cell.y + data.cell.height - 0.55, 182, 0.55, 'F');
+      }
       if (data.section === 'body' && data.column.index === 6) {
-        const raw = String(data.row.raw ? (data.row.raw as string[])[6] : '');
+        const phase = rowStatuses[data.row.index];
+        if (!phase) return;
         const cell = data.cell;
-        const pillW = 20;
-        const pillH = 5;
+        const pillW = 24.4;
+        const pillH = 4.6;
         const px = cell.x + (cell.width - pillW) / 2;
         const py = cell.y + (cell.height - pillH) / 2;
 
-        let pillBg: readonly [number, number, number] = [236, 253, 245];
-        let pillBorder: readonly [number, number, number] = COLOR_SUCCESS;
-        let pillTextCol: readonly [number, number, number] = COLOR_SUCCESS;
-
-        if (raw === 'COMPLETADO') {
-          pillBg = [240, 253, 250];
-          pillBorder = COLOR_TEAL;
-          pillTextCol = COLOR_TEAL;
-        } else if (raw === 'EN CURSO') {
-          pillBg = [239, 246, 255];
-          pillBorder = COLOR_BLUE;
-          pillTextCol = COLOR_BLUE;
-        } else if (raw === 'DESVIADO') {
-          pillBg = [254, 242, 242];
-          pillBorder = COLOR_DANGER;
-          pillTextCol = COLOR_DANGER;
-        }
-
-        doc.setFillColor(pillBg[0], pillBg[1], pillBg[2]);
-        doc.setDrawColor(pillBorder[0], pillBorder[1], pillBorder[2]);
+        doc.setFillColor(phase.bg[0], phase.bg[1], phase.bg[2]);
+        doc.setDrawColor(phase.fg[0], phase.fg[1], phase.fg[2]);
         doc.setLineWidth(0.25);
-        doc.roundedRect(px, py, pillW, pillH, 1.4, 1.4, 'FD');
+        doc.roundedRect(px, py, pillW, pillH, 1.3, 1.3, 'FD');
 
-        doc.setFontSize(6.2);
+        doc.setFontSize(5.5);
         doc.setFont('helvetica', 'bold');
-        doc.setTextColor(pillTextCol[0], pillTextCol[1], pillTextCol[2]);
-        doc.text(raw, px + pillW / 2, py + 3.4, { align: 'center' });
+        doc.setTextColor(phase.fg[0], phase.fg[1], phase.fg[2]);
+        doc.text(fitTextToWidth(doc, phase.label, pillW - 2), px + pillW / 2, py + 3.15, { align: 'center' });
       }
     },
   });
 
-  // BARRA DE TOTALES CONSOLIDADOS AL PIE DE LA TABLA
+  // BARRA DE TOTALES CONSOLIDADOS ALINEADA EXACTAMENTE BAJO CADA COLUMNA
   const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY || 200;
   let summaryY = finalY + 3.5;
 
-  if (summaryY + 10 > 270) {
+  if (summaryY + 10 > 276) {
     doc.addPage();
     drawContinuationHeader(
       doc,
       'TOTALES CONSOLIDADOS DE AGENCIA',
-      'BRAIN UP CLOCKIFY • BALANCE GLOBAL DE OPERACIONES',
+      'IAIAHUB • BALANCE GLOBAL DE OPERACIONES',
       refCode
     );
     summaryY = 28;
@@ -819,30 +1056,41 @@ export async function exportGeneralReportToPDF(params: {
   doc.setFillColor(...BRAND_LILAC_LIGHT);
   doc.setDrawColor(...BRAND_LILAC_BORDER);
   doc.setLineWidth(0.3);
-  doc.roundedRect(14, summaryY, 182, 8, 1.5, 1.5, 'FD');
+  doc.roundedRect(14, summaryY, 182, 8.2, 1.8, 1.8, 'FD');
 
-  doc.setFontSize(6.8);
+  // Centros exactos de columnas 2..6
+  const c2Center = 14 + colWidths[0] + colWidths[1] + colWidths[2] / 2;
+  const c3Center = 14 + colWidths[0] + colWidths[1] + colWidths[2] + colWidths[3] / 2;
+  const c4Center = 14 + colWidths[0] + colWidths[1] + colWidths[2] + colWidths[3] + colWidths[4] / 2;
+  const c5Center = 14 + colWidths[0] + colWidths[1] + colWidths[2] + colWidths[3] + colWidths[4] + colWidths[5] / 2;
+  const c6Center = 14 + colWidths[0] + colWidths[1] + colWidths[2] + colWidths[3] + colWidths[4] + colWidths[5] + colWidths[6] / 2;
+
+  doc.setFontSize(6.6);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(`TOTAL CONSOLIDADO AGENCIA (01 ${monthName.slice(0, 3)} - 30 ${monthName.slice(0, 3)}):`, 17.5, summaryY + 5.2);
+  doc.text(
+    fitTextToWidth(doc, `TOTAL AGENCIA (01 ${monthName.slice(0, 3)} - ${lastDay} ${monthName.slice(0, 3)}):`, colWidths[0] + colWidths[1] - 5),
+    17.5,
+    summaryY + 5.3
+  );
 
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(formatMinutes(totalCuotaPactadaMin), 83, summaryY + 5.2, { align: 'center' });
+  doc.text(formatMinutes(totalCuotaPactadaMin), c2Center, summaryY + 5.3, { align: 'center' });
 
   doc.setTextColor(...BRAND_PURPLE);
-  doc.text(formatMinutes(totalCuotaMin), 105, summaryY + 5.2, { align: 'center' });
+  doc.text(formatMinutes(totalCuotaMin), c3Center, summaryY + 5.3, { align: 'center' });
 
   doc.setTextColor(...COLOR_AMBER);
-  doc.text(formatMinutes(totalPuntualMin), 127, summaryY + 5.2, { align: 'center' });
+  doc.text(formatMinutes(totalPuntualMin), c4Center, summaryY + 5.3, { align: 'center' });
 
   doc.setTextColor(...COLOR_SUCCESS);
-  doc.text(`+${formatMinutes(remanentePositivoMin)}`, 149, summaryY + 5.2, { align: 'center' });
+  doc.text(`+${formatMinutes(remanentePositivoMin)}`, c5Center, summaryY + 5.3, { align: 'center' });
 
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('100% AUDITADO', 174, summaryY + 5.2, { align: 'center' });
+  doc.text('100% AUDITADO', c6Center, summaryY + 5.3, { align: 'center' });
 
-  // PIE DE PÁGINA OFICIAL
-  drawMockupFooter(doc, '✓ INFORME OFICIAL DE CONSOLIDACIÓN AUDITADA');
+  // PIE DE PÁGINA OFICIAL SIN SOLAPAMIENTOS NI CARACTERES ROTOS
+  drawMockupFooter(doc, 'INFORME OFICIAL DE CONSOLIDACIÓN AUDITADA');
 
   const fileName = `BUG_Clockify_Informe_General_${monthName}_${year}.pdf`.replace(/\s+/g, '_');
   if (typeof window !== 'undefined') {
@@ -878,23 +1126,25 @@ export async function exportCompanyReportToPDF(
   const logoBase64 = (await getIsotipoBase64()) || (await getLogoBase64());
 
   const monthNum = getMonthNumber(monthName);
+  const { lastDay, currentDay, elapsedPct, isEndOrClosedMonth } = getMonthProgressInfo(monthName, year);
   const cleanCompName = company.name.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase();
   const refCode = `BUG-REP-${year}-${monthNum}-${cleanCompName}`;
   const emisionStr = getEmisionDateTime();
+  const monthShort = monthName.slice(0, 3).toUpperCase();
 
   const companyEntries = entries.filter((e) => e.company_id === company.id);
 
-  // CABECERA OFICIAL MODELO 1
+  // CABECERA OFICIAL ESTILO WEB IAIAHUB
   drawMockupHeader({
     doc,
-    eyebrow: 'BRAIN UP GRUP • INFORME OFICIAL DE CONTROL HORARIO Y FACTURACIÓN',
-    badgeText: 'VERSIÓN CERTIFICADA',
+    eyebrow: 'IAIAHUB • INFORME OFICIAL DE CONTROL HORARIO Y FACTURACIÓN',
+    badgeText: 'CERTIFICADO',
     title: 'BALANCE MENSUAL DE CUOTA Y DEDICACIÓN',
-    periodText: `${monthName.toUpperCase()} ${year}`,
+    periodText: `01/${monthNum}/${year} - ${lastDay}/${monthNum}/${year}`,
     refText: refCode,
     emisionText: emisionStr,
     logoBase64,
-    logoCaption: 'IAIAHUB SUITE',
+    logoCaption: 'IAIAHUB',
   });
 
   // Métricas de Cuota
@@ -905,432 +1155,428 @@ export async function exportCompanyReportToPDF(
     .filter((e) => e.compute_type === 'puntual')
     .reduce((sum, e) => sum + e.duration_minutes, 0);
   const totalMin = cuotaMin + puntualMin;
-  const targetMin = (company.monthly_hours_quota || 0) * 60;
+  const targetMin = company.client_type === 'cuota' ? (company.monthly_hours_quota || 0) * 60 : 0;
   const delta = targetMin - cuotaMin; // Positivo = remanente, Negativo = exceso
-  const quotaPercent = targetMin > 0 ? Math.round((cuotaMin / targetMin) * 100) : 0;
+  const excessMin = cuotaMin - targetMin;
+  const quotaPercent = targetMin > 0 ? Math.round((cuotaMin / targetMin) * 100) : (cuotaMin > 0 ? 100 : 0);
 
-  // BLOQUE 1: DATOS FISCALES Y MODELO DE CUENTA (y = 35.5, h = 23.5mm)
-  const cardY = 35.5;
-  const cardH = 23.5;
+  const companyPhase: PdfQuotaPhase =
+    company.client_type === 'cuota'
+      ? (targetMin === 0 && cuotaMin === 0
+          ? { label: 'SIN CUOTA', bg: [248, 250, 252], fg: COLOR_MUTED }
+          : getPdfQuotaPhase(quotaPercent, excessMin, isEndOrClosedMonth))
+      : { label: 'PUNTUAL', bg: [239, 246, 255], fg: COLOR_BLUE };
+
+  // BLOQUE 1: DATOS FISCALES Y MODELO DE CUENTA (y = 37.5, h = 24.5mm)
+  const cardY = 37.5;
+  const cardH = 24.5;
   const cardW = 89;
 
   // Tarjeta Izquierda: Datos Fiscales y Contacto
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(14, cardY, cardW, cardH, 2, 2, 'FD');
+  drawWebCard(doc, 14, cardY, cardW, cardH, BRAND_DARK_INDIGO);
 
   doc.setFontSize(7.2);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('DATOS FISCALES Y CONTACTO', 17.5, cardY + 5);
+  doc.text('DATOS FISCALES Y CONTACTO', 18.2, cardY + 5.2);
 
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.setLineWidth(0.2);
-  doc.line(17.5, cardY + 7, 14 + cardW - 3.5, cardY + 7);
+  doc.setDrawColor(...BRAND_LILAC_LIGHT);
+  doc.setLineWidth(0.25);
+  doc.line(18.2, cardY + 7.2, 14 + cardW - 3.5, cardY + 7.2);
 
-  const fieldX = 17.5;
-  const valX = 44;
+  const fieldX = 18.2;
+  const valX = 43.5;
+  const maxLeftValW = 14 + cardW - valX - 3.2;
 
-  // Fila 1: Razón Social
-  doc.setFontSize(6.2);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('Razón Social:', fieldX, cardY + 11);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(company.name.slice(0, 32), valX, cardY + 11);
+  const fiscalRows: Array<{ label: string; value: string }> = [
+    { label: 'Razón Social:', value: company.name },
+    { label: 'NIF / CIF:', value: company.cif || 'No registrado' },
+    { label: 'Contacto:', value: company.contact_name || 'No especificado' },
+    { label: 'Email Facturación:', value: company.contact_email || 'No especificado' },
+  ];
 
-  // Fila 2: NIF / CIF
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('NIF / CIF:', fieldX, cardY + 14.8);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(company.cif || 'B-67894521', valX, cardY + 14.8);
-
-  // Fila 3: Contacto
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('Contacto:', fieldX, cardY + 18.6);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text((company.contact_name || 'Laura Domènech (Directora de Operaciones)').slice(0, 32), valX, cardY + 18.6);
-
-  // Fila 4: Email Facturación
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('Email Facturación:', fieldX, cardY + 22);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text((company.contact_email || 'administracion@empresa.com').slice(0, 32), valX, cardY + 22);
+  fiscalRows.forEach((row, idx) => {
+    const ry = cardY + 11.2 + idx * 3.7;
+    doc.setFontSize(6.1);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(...COLOR_MUTED);
+    doc.text(row.label, fieldX, ry);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...BRAND_DARK_INDIGO);
+    doc.text(fitTextToWidth(doc, row.value, maxLeftValW), valX, ry);
+  });
 
   // Tarjeta Derecha: Modelo de Cuenta y Gestión
   const rightCardX = 107;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(rightCardX, cardY, cardW, cardH, 2, 2, 'FD');
+  drawWebCard(doc, rightCardX, cardY, cardW, cardH, BRAND_PURPLE);
 
   doc.setFontSize(7.2);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('MODELO DE CUENTA Y GESTIÓN', rightCardX + 3.5, cardY + 5);
+  doc.text('MODELO DE CUENTA Y GESTIÓN', rightCardX + 4.2, cardY + 5.2);
 
-  doc.line(rightCardX + 3.5, cardY + 7, rightCardX + cardW - 3.5, cardY + 7);
+  doc.setDrawColor(...BRAND_LILAC_LIGHT);
+  doc.setLineWidth(0.25);
+  doc.line(rightCardX + 4.2, cardY + 7.2, rightCardX + cardW - 3.5, cardY + 7.2);
 
-  // Píldoras de estado
-  const pill1W = 38;
+  // Píldoras de estado (sin desborde y con punto vectorial limpio)
+  const pill1X = rightCardX + 4.2;
+  const pill1W = 40;
   const pill1H = 4.8;
   doc.setFillColor(...BRAND_PURPLE);
-  doc.roundedRect(rightCardX + 3.5, cardY + 8.8, pill1W, pill1H, 1.2, 1.2, 'F');
-  doc.setFontSize(5.8);
+  doc.roundedRect(pill1X, cardY + 9, pill1W, pill1H, 1.3, 1.3, 'F');
+  doc.setFontSize(5.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(255, 255, 255);
-  doc.text(company.client_type === 'cuota' ? 'CLIENTE CUOTA MENSUAL' : 'CLIENTE PUNTUAL', rightCardX + 3.5 + pill1W / 2, cardY + 12, { align: 'center' });
+  doc.text(
+    company.client_type === 'cuota' ? 'CLIENTE CUOTA MENSUAL' : 'CLIENTE PUNTUAL',
+    pill1X + pill1W / 2,
+    cardY + 12.15,
+    { align: 'center' }
+  );
 
-  const pill2X = rightCardX + 3.5 + pill1W + 3;
-  const pill2W = 26;
+  const pill2X = pill1X + pill1W + 2.5;
+  const pill2W = 28.5;
   doc.setFillColor(236, 253, 245);
   doc.setDrawColor(...COLOR_SUCCESS);
-  doc.setLineWidth(0.2);
-  doc.roundedRect(pill2X, cardY + 8.8, pill2W, pill1H, 1.2, 1.2, 'FD');
-  doc.setFontSize(5.8);
-  doc.setTextColor(...COLOR_SUCCESS);
-  doc.text('• Activa y al día', pill2X + pill2W / 2, cardY + 12, { align: 'center' });
+  doc.setLineWidth(0.22);
+  doc.roundedRect(pill2X, cardY + 9, pill2W, pill1H, 1.3, 1.3, 'FD');
+  doc.setFillColor(...COLOR_SUCCESS);
+  doc.circle(pill2X + 3.1, cardY + 11.4, 0.85, 'F');
+  doc.setFontSize(5.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(5, 150, 105);
+  doc.text('Activa y al día', pill2X + 5.3, cardY + 12.15);
 
-  // Fila Account Manager
-  doc.setFontSize(6.2);
+  const rValX = rightCardX + 34.5;
+  const maxRightValW = rightCardX + cardW - rValX - 3.2;
+
+  doc.setFontSize(6.1);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('Account Manager:', rightCardX + 3.5, cardY + 17.5);
+  doc.text('Account Manager:', rightCardX + 4.2, cardY + 18);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(company.account_manager || 'Marc Vila (Brain Up Grup)', rightCardX + 34, cardY + 17.5);
+  doc.text(fitTextToWidth(doc, company.account_manager || 'Equipo Brain Up Grup', maxRightValW), rValX, cardY + 18);
 
-  // Fila Acuerdo de Servicio
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('Acuerdo de Servicio:', rightCardX + 3.5, cardY + 21.5);
+  doc.text('Modalidad:', rightCardX + 4.2, cardY + 21.8);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('SLA Nivel 1 • Renovación Automática', rightCardX + 34, cardY + 21.5);
+  const modalidadText =
+    company.client_type === 'cuota'
+      ? `${company.monthly_hours_quota || 0}h mensuales pactadas`
+      : 'Facturación por trabajos puntuales';
+  doc.text(fitTextToWidth(doc, modalidadText, maxRightValW), rValX, cardY + 21.8);
 
-  // BLOQUE 2: MONITOR GRÁFICO DE CUOTA Y RITMO MENSUAL (y = 61.5, h = 26mm)
-  const monitorY = 61.5;
-  const monitorH = 26;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(14, monitorY, 182, monitorH, 2, 2, 'FD');
+  // BLOQUE 2: MONITOR GRÁFICO DE CUOTA Y RITMO MENSUAL (y = 64.5, h = 28.5mm)
+  const monitorY = 64.5;
+  const monitorH = 28.5;
+  drawWebCard(doc, 14, monitorY, 182, monitorH, BRAND_PURPLE);
 
-  // Título e indicador de aguja
   doc.setFontSize(7.2);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('MONITOR GRÁFICO DE CUOTA Y RITMO MENSUAL', 17.5, monitorY + 4.8);
+  doc.text('MONITOR GRÁFICO DE CUOTA Y RITMO MENSUAL', 18.2, monitorY + 5.1);
 
-  // Leyenda superior derecha del monitor
-  doc.setFillColor(...BRAND_PURPLE);
-  doc.rect(116, monitorY + 2.8, 2.4, 2.4, 'F');
-  doc.setFontSize(5.5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('Cuota Consumida', 120, monitorY + 4.6);
-
-  // Píldora de día (roja con aguja)
-  const dayBadgeW = 21;
-  doc.setFillColor(...COLOR_DANGER);
-  doc.roundedRect(143, monitorY + 2, dayBadgeW, 3.8, 1, 1, 'F');
-  doc.setFontSize(5.2);
+  // Píldora de fase de rentabilidad (derecha extrema) + píldora de día real (izquierda de fase)
+  doc.setFontSize(5.4);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(255, 255, 255);
-  doc.text('Día 23 / 31 (74%)', 143 + dayBadgeW / 2, monitorY + 4.6, { align: 'center' });
+  const phaseW = Math.max(22, doc.getTextWidth(companyPhase.label) + 6);
+  const phaseX = 192.5 - phaseW;
+  doc.setFillColor(companyPhase.bg[0], companyPhase.bg[1], companyPhase.bg[2]);
+  doc.setDrawColor(companyPhase.fg[0], companyPhase.fg[1], companyPhase.fg[2]);
+  doc.setLineWidth(0.22);
+  doc.roundedRect(phaseX, monitorY + 2.2, phaseW, 4.2, 1.2, 1.2, 'FD');
+  doc.setTextColor(companyPhase.fg[0], companyPhase.fg[1], companyPhase.fg[2]);
+  doc.text(companyPhase.label, phaseX + phaseW / 2, monitorY + 5, { align: 'center' });
 
-  doc.setFontSize(5.5);
+  const dayLabel = `Día ${currentDay}/${lastDay} (${elapsedPct}%)`;
+  doc.setFontSize(5.3);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('Ritmo Óptimo Fin de Mes: 74.00%', 166, monitorY + 4.6);
-
-  // Barra de progreso horizontal
-  const pBarX = 18;
-  const pBarY = monitorY + 7.2;
-  const pBarW = 174;
-  const pBarH = 4;
-
+  const dayBadgeW = doc.getTextWidth(dayLabel) + 5.4;
+  const dayBadgeX = phaseX - dayBadgeW - 2.4;
   doc.setFillColor(...BRAND_LILAC_LIGHT);
-  doc.roundedRect(pBarX, pBarY, pBarW, pBarH, 1.2, 1.2, 'F');
+  doc.setDrawColor(...BRAND_LILAC_BORDER);
+  doc.setLineWidth(0.2);
+  doc.roundedRect(dayBadgeX, monitorY + 2.2, dayBadgeW, 4.2, 1.2, 1.2, 'FD');
+  doc.setTextColor(...BRAND_DARK_INDIGO);
+  doc.text(dayLabel, dayBadgeX + dayBadgeW / 2, monitorY + 5, { align: 'center' });
 
-  // Relleno de cuota consumida
-  const fillPct = Math.min(100, quotaPercent);
-  const fillW = (pBarW * fillPct) / 100;
-  if (fillW > 0) {
-    doc.setFillColor(...BRAND_PURPLE);
-    doc.roundedRect(pBarX, pBarY, fillW, pBarH, 1.2, 1.2, 'F');
+  // Barra de progreso con degradado verde -> rojo de rentabilidad web
+  const pBarX = 18.2;
+  const pBarY = monitorY + 8.6;
+  const pBarW = 174.3;
+  const pBarH = 4.2;
+
+  drawQuotaGradientBar(doc, pBarX, pBarY, pBarW, pBarH, company.client_type === 'cuota' ? quotaPercent : (totalMin > 0 ? 100 : 0));
+
+  // Aguja real del avance del mes (solo visible cuando el mes está en curso)
+  if (elapsedPct > 0 && elapsedPct < 100) {
+    const needleX = pBarX + (pBarW * elapsedPct) / 100;
+    doc.setFillColor(...BRAND_DARK_INDIGO);
+    doc.rect(needleX - 0.35, pBarY - 0.9, 0.7, pBarH + 1.8, 'F');
+    doc.circle(needleX, pBarY - 1.1, 0.85, 'F');
   }
 
-  // Aguja roja del día de mes
-  const needleX = pBarX + (pBarW * 0.74);
-  doc.setFillColor(...COLOR_DANGER);
-  doc.rect(needleX - 0.4, pBarY - 1, 0.8, pBarH + 2, 'F');
-
   // Subtarjetas de métricas del monitor (4 columnas)
-  const subY = monitorY + 12.8;
-  const subH = 11.2;
-  const subW = 41;
-  const subGap = 3.33;
+  const subY = monitorY + 14.9;
+  const subH = 11.4;
+  const subW = 41.5;
+  const subGap = 2.75;
 
   // Subtarjeta 1: Cuota Pactada
-  const s1X = 18;
+  const s1X = 18.2;
   doc.setFillColor(...BRAND_LILAC_BG);
   doc.setDrawColor(...BRAND_LILAC_BORDER);
+  doc.setLineWidth(0.22);
   doc.roundedRect(s1X, subY, subW, subH, 1.5, 1.5, 'FD');
-  doc.setFontSize(5.2);
-  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(5.1);
+  doc.setFont('helvetica', 'bold');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('1. CUOTA PACTADA', s1X + 2.5, subY + 3.2);
+  doc.text('1. CUOTA PACTADA', s1X + 2.4, subY + 3.2);
   doc.setFontSize(8.8);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(formatMinutes(targetMin), s1X + 2.5, subY + 7.2);
-  doc.setFontSize(4.5);
+  doc.text(company.client_type === 'cuota' ? formatMinutes(targetMin) : 'Puntual', s1X + 2.4, subY + 7.2);
+  doc.setFontSize(4.6);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text(`${targetMin} minutos contratados`, s1X + 2.5, subY + 9.8);
+  doc.text(
+    fitTextToWidth(doc, company.client_type === 'cuota' ? `${targetMin} minutos contratados` : 'Sin bolsa fija mensual', subW - 4.8),
+    s1X + 2.4,
+    subY + 10
+  );
 
   // Subtarjeta 2: Horas Imputadas a Cuota
   const s2X = s1X + subW + subGap;
   doc.setFillColor(...BRAND_LILAC_BG);
   doc.setDrawColor(...BRAND_LILAC_BORDER);
   doc.roundedRect(s2X, subY, subW, subH, 1.5, 1.5, 'FD');
-  doc.setFontSize(5.2);
-  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(5.1);
+  doc.setFont('helvetica', 'bold');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('2. HORAS IMPUTADAS A CUOTA', s2X + 2.5, subY + 3.2);
+  doc.text('2. IMPUTADAS A CUOTA', s2X + 2.4, subY + 3.2);
   doc.setFontSize(8.8);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_PURPLE);
-  doc.text(formatMinutes(cuotaMin), s2X + 2.5, subY + 7.2);
-  doc.setFontSize(4.5);
+  doc.text(formatMinutes(cuotaMin), s2X + 2.4, subY + 7.2);
+  doc.setFontSize(4.6);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text(`${cuotaMin} minutos devengados (${quotaPercent}%)`, s2X + 2.5, subY + 9.8);
+  doc.text(fitTextToWidth(doc, `${cuotaMin} min devengados (${quotaPercent}%)`, subW - 4.8), s2X + 2.4, subY + 10);
 
   // Subtarjeta 3: Trabajos Puntuales
   const s3X = s2X + subW + subGap;
   doc.setFillColor(...BRAND_LILAC_BG);
   doc.setDrawColor(...BRAND_LILAC_BORDER);
   doc.roundedRect(s3X, subY, subW, subH, 1.5, 1.5, 'FD');
-  doc.setFontSize(5.2);
-  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(5.1);
+  doc.setFont('helvetica', 'bold');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('3. TRABAJOS PUNTUALES', s3X + 2.5, subY + 3.2);
+  doc.text('3. TRABAJOS PUNTUALES', s3X + 2.4, subY + 3.2);
   doc.setFontSize(8.8);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...COLOR_BLUE);
-  doc.text(formatMinutes(puntualMin), s3X + 2.5, subY + 7.2);
-  doc.setFontSize(4.5);
+  doc.text(formatMinutes(puntualMin), s3X + 2.4, subY + 7.2);
+  doc.setFontSize(4.6);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text(`${puntualMin} minutos (Facturación aparte)`, s3X + 2.5, subY + 9.8);
+  doc.text(fitTextToWidth(doc, `${puntualMin} min (Facturación aparte)`, subW - 4.8), s3X + 2.4, subY + 10);
 
   // Subtarjeta 4: Balance al Milímetro
   const s4X = s3X + subW + subGap;
   doc.setFillColor(...BRAND_LILAC_BG);
   doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.roundedRect(s4X, subY, subW + 1, subH, 1.5, 1.5, 'FD');
-  doc.setFontSize(5.2);
-  doc.setFont('helvetica', 'normal');
+  doc.roundedRect(s4X, subY, subW, subH, 1.5, 1.5, 'FD');
+  doc.setFontSize(5.1);
+  doc.setFont('helvetica', 'bold');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('4. BALANCE AL MILÍMETRO', s4X + 2.5, subY + 3.2);
+  doc.text('4. BALANCE AL MILÍMETRO', s4X + 2.4, subY + 3.2);
   doc.setFontSize(8.8);
   doc.setFont('helvetica', 'bold');
-  const balColor = delta >= 0 ? COLOR_AMBER : COLOR_DANGER;
+  const balColor =
+    company.client_type !== 'cuota'
+      ? COLOR_BLUE
+      : (delta > 0 ? COLOR_SUCCESS : (delta === 0 ? COLOR_AMBER : COLOR_DANGER));
   doc.setTextColor(balColor[0], balColor[1], balColor[2]);
-  doc.text(formatMinutes(Math.abs(delta)), s4X + 2.5, subY + 7.2);
+  doc.text(company.client_type === 'cuota' ? formatMinutes(Math.abs(delta)) : formatMinutes(puntualMin), s4X + 2.4, subY + 7.2);
 
-  // Píldora Remanente / Exceso
-  const remText = delta >= 0 ? 'Remanente de Cuota' : 'Exceso de Cuota';
-  const remBg = delta >= 0 ? [254, 243, 199] : [254, 226, 226];
+  const remText =
+    company.client_type !== 'cuota'
+      ? 'Facturable Puntual'
+      : (delta > 0 ? 'Remanente de Cuota' : (delta === 0 ? 'Cuota Exacta' : 'Exceso de Cuota'));
+  const remBg =
+    company.client_type !== 'cuota'
+      ? [239, 246, 255]
+      : (delta > 0 ? [236, 253, 245] : (delta === 0 ? [255, 247, 237] : [254, 226, 226]));
   doc.setFillColor(remBg[0], remBg[1], remBg[2]);
-  doc.roundedRect(s4X + 2.5, subY + 7.8, subW - 4, 2.5, 0.8, 0.8, 'F');
+  doc.roundedRect(s4X + 2.2, subY + 8, subW - 4.4, 2.6, 0.8, 0.8, 'F');
   doc.setFontSize(4.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(balColor[0], balColor[1], balColor[2]);
-  doc.text(remText, s4X + subW / 2, subY + 9.6, { align: 'center' });
+  doc.text(remText, s4X + subW / 2, subY + 9.8, { align: 'center' });
 
-  // BLOQUE 3: 4 TARJETAS KPI (y = 90, h = 19mm)
-  const kpiY = 90;
-  const kpiH = 19;
+  // BLOQUE 3: 4 TARJETAS KPI ESTILO WEB (y = 95.5, h = 19.5mm)
+  const kpiY = 95.5;
+  const kpiH = 19.5;
   const kpiW = 43.5;
   const kpiGap = 2.66;
 
-  // KPI 1: Inversión Total Agencia
-  const k1X = 14;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.roundedRect(k1X, kpiY, kpiW, kpiH, 2, 2, 'FD');
-  doc.setFontSize(6.2);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('INVERSIÓN TOTAL AGENCIA', k1X + 3, kpiY + 4.2);
-  doc.setFontSize(5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text(`01 ${monthName.slice(0, 3).toUpperCase()} - 30 ${monthName.slice(0, 3).toUpperCase()} ${year}`, k1X + 3, kpiY + 7.2);
-  doc.setFontSize(11.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(formatMinutes(totalMin), k1X + 3, kpiY + 12.5);
-  doc.setFontSize(4.8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text(`(Cuota ${formatMinutes(cuotaMin)} + Extras ${formatMinutes(puntualMin)})`, k1X + 3, kpiY + 16.5);
-
-  // KPI 2: Entregables Ejecutados
-  const k2X = k1X + kpiW + kpiGap;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.roundedRect(k2X, kpiY, kpiW, kpiH, 2, 2, 'FD');
-  doc.setFontSize(6.2);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('ENTREGABLES EJECUTADOS', k2X + 3, kpiY + 4.2);
-  doc.setFontSize(5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('Tareas completadas y auditadas', k2X + 3, kpiY + 7.2);
-  doc.setFontSize(11.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(`${companyEntries.length} tareas`, k2X + 3, kpiY + 12.5);
-  doc.setFontSize(4.8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('100% validadas y entregadas', k2X + 3, kpiY + 16.5);
-
-  // KPI 3: Equipo Asignado
+  // Especialistas agregados
   const specialistMap = new Map<string, { name: string; minutes: number; role: string }>();
   companyEntries.forEach((entry) => {
     const uid = entry.user_id;
     const name = entry.profile?.full_name || 'Especialista Brain Up';
-    const role = entry.profile?.role === 'coordinator' ? 'Estrategia & Dirección de Cuenta' : (entry.profile?.department || 'Diseño & Desarrollo');
+    const role = entry.profile?.role === 'coordinator' ? 'Coordinación & Estrategia' : (entry.profile?.department || 'Producción & Desarrollo');
     const curr = specialistMap.get(uid) || { name, minutes: 0, role };
     curr.minutes += entry.duration_minutes;
     specialistMap.set(uid, curr);
   });
   const specialists = Array.from(specialistMap.values()).sort((a, b) => b.minutes - a.minutes);
 
-  const k3X = k2X + kpiW + kpiGap;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.roundedRect(k3X, kpiY, kpiW, kpiH, 2, 2, 'FD');
-  doc.setFontSize(6.2);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('EQUIPO ASIGNADO', k3X + 3, kpiY + 4.2);
-  doc.setFontSize(5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('Especialistas dedicados', k3X + 3, kpiY + 7.2);
-  doc.setFontSize(11.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(`${Math.max(1, specialists.length)} especialistas`, k3X + 3, kpiY + 12.5);
-  doc.setFontSize(4.8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('Dirección, Diseño & Web Dev', k3X + 3, kpiY + 16.5);
+  const companyKpis: Array<{
+    title: string;
+    subTop: string;
+    value: string;
+    subBot: string;
+    accent: readonly [number, number, number];
+    valColor: readonly [number, number, number];
+  }> = [
+    {
+      title: 'INVERSIÓN TOTAL',
+      subTop: `01 ${monthShort} - ${lastDay} ${monthShort} ${year}`,
+      value: formatMinutes(totalMin),
+      subBot: `Cuota ${formatMinutes(cuotaMin)} + Extras ${formatMinutes(puntualMin)}`,
+      accent: BRAND_DARK_INDIGO,
+      valColor: BRAND_DARK_INDIGO,
+    },
+    {
+      title: 'ENTREGABLES',
+      subTop: 'Registros auditados en tramo',
+      value: `${companyEntries.length} ${companyEntries.length === 1 ? 'tarea' : 'tareas'}`,
+      subBot: '100% trazabilidad en IAIAHUB',
+      accent: BRAND_PURPLE,
+      valColor: BRAND_DARK_INDIGO,
+    },
+    {
+      title: 'EQUIPO ASIGNADO',
+      subTop: 'Especialistas intervinientes',
+      value: `${specialists.length} ${specialists.length === 1 ? 'persona' : 'personas'}`,
+      subBot: specialists[0] ? `Líder: ${specialists[0].name}` : 'Sin imputaciones',
+      accent: COLOR_BLUE,
+      valColor: BRAND_DARK_INDIGO,
+    },
+    {
+      title: 'CONSUMO DE CUOTA',
+      subTop: 'Estado de rentabilidad',
+      value: company.client_type === 'cuota' ? `${quotaPercent}%` : formatMinutes(totalMin),
+      subBot: `Estado: ${companyPhase.label}`,
+      accent: companyPhase.fg,
+      valColor: companyPhase.fg,
+    },
+  ];
 
-  // KPI 4: Índice de Eficiencia
-  const k4X = k3X + kpiW + kpiGap;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.roundedRect(k4X, kpiY, kpiW, kpiH, 2, 2, 'FD');
-  doc.setFontSize(6.2);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('ÍNDICE DE EFICIENCIA', k4X + 3, kpiY + 4.2);
-  doc.setFontSize(5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('Velocidad vs estimación', k4X + 3, kpiY + 7.2);
-  doc.setFontSize(11.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...COLOR_SUCCESS);
-  doc.text('+4.3% óptimo', k4X + 3, kpiY + 12.5);
-  doc.setFontSize(4.8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('Desviación controlada y en ritmo', k4X + 3, kpiY + 16.5);
+  companyKpis.forEach((k, idx) => {
+    const kx = 14 + idx * (kpiW + kpiGap);
+    drawWebCard(doc, kx, kpiY, kpiW, kpiH, k.accent);
+    doc.setFontSize(6.1);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...BRAND_DARK_INDIGO);
+    doc.text(fitTextToWidth(doc, k.title, kpiW - 6.5), kx + 3.8, kpiY + 4.4);
 
-  // BLOQUE 4: ESPECIALISTAS INTERVINIENTES EN LA CUENTA (y = 111.5, h = 15mm)
-  const specSectionY = 111.5;
+    doc.setFontSize(4.9);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(...COLOR_MUTED);
+    doc.text(fitTextToWidth(doc, k.subTop, kpiW - 6.5), kx + 3.8, kpiY + 7.4);
+
+    doc.setFontSize(11.4);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(k.valColor[0], k.valColor[1], k.valColor[2]);
+    doc.text(fitTextToWidth(doc, k.value, kpiW - 6.5), kx + 3.8, kpiY + 13);
+
+    doc.setFontSize(4.9);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(...COLOR_MUTED);
+    doc.text(fitTextToWidth(doc, k.subBot, kpiW - 6.5), kx + 3.8, kpiY + 17.2);
+  });
+
+  // BLOQUE 4: ESPECIALISTAS INTERVINIENTES EN LA CUENTA (y = 120, h = 15.5mm)
+  const specSectionY = 120;
   drawSectionHeader(doc, 'Especialistas Intervinientes en la Cuenta', specSectionY);
 
   const specCardY = specSectionY + 3.2;
-  const specCardH = 15;
+  const specCardH = 15.5;
   const specCardW = 58.6;
   const specGap = 3;
 
   const topSpecialists = specialists.slice(0, 3);
   if (topSpecialists.length === 0) {
-    topSpecialists.push({ name: 'Equipo Asignado', minutes: totalMin, role: 'Producción & Consultoría' });
+    topSpecialists.push({ name: 'Sin imputaciones', minutes: 0, role: 'Sin registros en este mes' });
   }
 
   topSpecialists.forEach((spec, idx) => {
     const sx = 14 + idx * (specCardW + specGap);
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(...BRAND_LILAC_BORDER);
-    doc.roundedRect(sx, specCardY, specCardW, specCardH, 2, 2, 'FD');
+    const avatarColor = idx === 0 ? BRAND_DARK_INDIGO : (idx === 1 ? BRAND_PURPLE : COLOR_TEAL);
+    drawWebCard(doc, sx, specCardY, specCardW, specCardH, avatarColor);
 
     const initials = getInitials(spec.name);
-    const avatarColor = idx === 0 ? BRAND_DARK_INDIGO : (idx === 1 ? BRAND_PURPLE : COLOR_TEAL);
-    drawAvatarInitials(doc, sx + 6, specCardY + 7.5, 4.2, initials, avatarColor);
+    drawAvatarInitials(doc, sx + 7.2, specCardY + 7.8, 4.1, initials, avatarColor);
 
-    // Nombre y Cargo
-    doc.setFontSize(7);
+    const maxSpecTextW = specCardW - 30;
+
+    doc.setFontSize(6.9);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(...BRAND_DARK_INDIGO);
-    doc.text(spec.name.slice(0, 22), sx + 12.5, specCardY + 5.2);
+    doc.text(fitTextToWidth(doc, spec.name, maxSpecTextW), sx + 13.5, specCardY + 5.3);
 
-    doc.setFontSize(5.5);
+    doc.setFontSize(5.4);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(...BRAND_PURPLE);
-    doc.text(spec.role.slice(0, 26), sx + 12.5, specCardY + 8.8);
+    doc.text(fitTextToWidth(doc, spec.role, maxSpecTextW), sx + 13.5, specCardY + 9);
 
-    // Horas
-    doc.setFontSize(7);
+    doc.setFontSize(7.1);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(...BRAND_DARK_INDIGO);
-    doc.text(formatMinutes(spec.minutes), sx + 12.5, specCardY + 13);
+    doc.text(formatMinutes(spec.minutes), sx + 13.5, specCardY + 13.2);
 
-    // Píldora de %
-    const specPct = totalMin > 0 ? ((spec.minutes / totalMin) * 100).toFixed(1) : '100.0';
+    const specPct = totalMin > 0 ? ((spec.minutes / totalMin) * 100).toFixed(1) : '0.0';
     doc.setFillColor(...BRAND_LILAC_LIGHT);
     doc.setDrawColor(...BRAND_LILAC_BORDER);
-    doc.roundedRect(sx + specCardW - 13, specCardY + 4.5, 10.5, 4.2, 1, 1, 'FD');
-    doc.setFontSize(5.2);
+    doc.setLineWidth(0.2);
+    doc.roundedRect(sx + specCardW - 13.5, specCardY + 5.2, 11.2, 4.5, 1.1, 1.1, 'FD');
+    doc.setFontSize(5.3);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(...BRAND_DARK_INDIGO);
-    doc.text(`${specPct}%`, sx + specCardW - 7.8, specCardY + 7.4, { align: 'center' });
+    doc.text(`${specPct}%`, sx + specCardW - 7.9, specCardY + 8.15, { align: 'center' });
   });
 
-  // BLOQUE 5: REGISTRO CRONOLÓGICO DETALLADO DE TRABAJOS REALIZADOS (startY = 132.5)
-  const regSectionY = 132.5;
+  // BLOQUE 5: REGISTRO CRONOLÓGICO DETALLADO DE TRABAJOS REALIZADOS (startY = 144)
+  const regSectionY = 144;
   drawSectionHeader(doc, 'Registro Cronológico Detallado de Trabajos Realizados', regSectionY);
 
-  const tableRows = companyEntries.map((e) => [
-    e.work_date ? e.work_date.split('-').reverse().join('/') : '—',
-    e.profile?.full_name || 'Especialista Brain Up',
-    e.compute_type === 'cuota' ? 'CUOTA' : 'PUNTUAL',
-    e.description || 'Sin notas descriptivas',
-    formatMinutes(e.duration_minutes),
-  ]);
+  const rowTypes: Array<'CUOTA' | 'PUNTUAL' | null> = [];
+  const tableRows =
+    companyEntries.length > 0
+      ? companyEntries.map((e) => {
+          rowTypes.push(e.compute_type === 'cuota' ? 'CUOTA' : 'PUNTUAL');
+          return [
+            e.work_date ? e.work_date.split('-').reverse().join('/') : '—',
+            e.profile?.full_name || 'Especialista Brain Up',
+            '', // Dibujado como píldora en didDrawCell sin alterar altura de fila
+            e.description || 'Sin notas descriptivas',
+            formatMinutes(e.duration_minutes),
+          ];
+        })
+      : (() => {
+          rowTypes.push(null);
+          return [['—', '—', '', 'No constan trabajos imputados en este periodo.', '0m']];
+        })();
 
   autoTable(doc, {
     startY: regSectionY + 3.5,
-    margin: { left: 14, right: 14, top: 28, bottom: 20 },
+    margin: { left: 14, right: 14, top: 27, bottom: 18 },
     showHead: 'everyPage',
     head: [['FECHA', 'ESPECIALISTA', 'TIPO', 'CONCEPTO Y DESCRIPCIÓN DEL ENTREGABLE', 'DEDICACIÓN']],
     body: tableRows,
@@ -1340,46 +1586,54 @@ export async function exportCompanyReportToPDF(
       textColor: [255, 255, 255],
       fontStyle: 'bold',
       fontSize: 7,
-      cellPadding: 2.6,
+      cellPadding: 2.8,
       halign: 'left',
+      valign: 'middle',
     },
     bodyStyles: {
-      fontSize: 6.8,
-      cellPadding: 2.6,
+      fontSize: 6.9,
+      cellPadding: 2.7,
       textColor: [...COLOR_DARK],
+      valign: 'middle',
     },
     alternateRowStyles: {
       fillColor: [...BRAND_LILAC_BG],
     },
     columnStyles: {
       0: { cellWidth: 18, halign: 'center' },
-      1: { cellWidth: 30, fontStyle: 'bold' },
+      1: { cellWidth: 35, fontStyle: 'bold' },
       2: { cellWidth: 20, halign: 'center' },
-      3: { cellWidth: 90 },
+      3: { cellWidth: 85 },
       4: { cellWidth: 24, halign: 'right', fontStyle: 'bold', textColor: [...BRAND_PURPLE] },
+    },
+    didParseCell: (data) => {
+      if (data.section === 'head') {
+        if (data.column.index === 0 || data.column.index === 2) data.cell.styles.halign = 'center';
+        if (data.column.index === 4) data.cell.styles.halign = 'right';
+      }
     },
     didDrawPage: (data) => {
       if (data.pageNumber > 1) {
         drawContinuationHeader(
           doc,
           'BALANCE MENSUAL DE CUOTA — REGISTRO CRONOLÓGICO (CONT.)',
-          `BRAIN UP GRUP • CONTROL HORARIO | ${company.name}`,
+          `IAIAHUB • CONTROL HORARIO | ${company.name}`,
           refCode
         );
       }
     },
-    willDrawCell: (data) => {
-      if (data.section === 'body' && data.column.index === 2) {
-        data.cell.text = [];
-      }
-    },
     didDrawCell: (data) => {
+      if (data.section === 'head' && data.column.index === 4) {
+        doc.setFillColor(...BRAND_PURPLE);
+        doc.rect(14, data.cell.y + data.cell.height - 0.55, 182, 0.55, 'F');
+      }
       if (data.section === 'body' && data.column.index === 2) {
-        const raw = String(data.row.raw ? (data.row.raw as string[])[2] : '');
+        const raw = rowTypes[data.row.index];
+        if (!raw) return;
         const isCuota = raw === 'CUOTA';
         const cell = data.cell;
-        const pillW = 16;
-        const pillH = 4.2;
+        const pillW = 16.4;
+        const pillH = 4.4;
         const px = cell.x + (cell.width - pillW) / 2;
         const py = cell.y + (cell.height - pillH) / 2;
 
@@ -1387,13 +1641,13 @@ export async function exportCompanyReportToPDF(
         const pillFg = isCuota ? BRAND_PURPLE : COLOR_AMBER;
         doc.setFillColor(pillBg[0], pillBg[1], pillBg[2]);
         doc.setDrawColor(pillFg[0], pillFg[1], pillFg[2]);
-        doc.setLineWidth(0.2);
+        doc.setLineWidth(0.22);
         doc.roundedRect(px, py, pillW, pillH, 1.2, 1.2, 'FD');
 
-        doc.setFontSize(5.5);
+        doc.setFontSize(5.4);
         doc.setFont('helvetica', 'bold');
         doc.setTextColor(pillFg[0], pillFg[1], pillFg[2]);
-        doc.text(raw, px + pillW / 2, py + 2.9, { align: 'center' });
+        doc.text(raw, px + pillW / 2, py + 3.05, { align: 'center' });
       }
     },
   });
@@ -1402,12 +1656,12 @@ export async function exportCompanyReportToPDF(
   const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY || 200;
   let summaryY = finalY + 3.5;
 
-  if (summaryY + 9 > 270) {
+  if (summaryY + 10 > 276) {
     doc.addPage();
     drawContinuationHeader(
       doc,
       'RESUMEN Y BALANCE FINAL DE DEDICACIÓN',
-      `BRAIN UP GRUP • CONTROL HORARIO | ${company.name}`,
+      `IAIAHUB • CONTROL HORARIO | ${company.name}`,
       refCode
     );
     summaryY = 28;
@@ -1416,23 +1670,21 @@ export async function exportCompanyReportToPDF(
   doc.setFillColor(...BRAND_LILAC_LIGHT);
   doc.setDrawColor(...BRAND_LILAC_BORDER);
   doc.setLineWidth(0.3);
-  doc.roundedRect(14, summaryY, 182, 7.5, 1.5, 1.5, 'FD');
+  doc.roundedRect(14, summaryY, 182, 8.2, 1.8, 1.8, 'FD');
 
-  doc.setFontSize(6.8);
+  doc.setFontSize(6.6);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
+  doc.text(`CUOTA IMPUTADA: ${formatMinutes(cuotaMin)}`, 18, summaryY + 5.2);
 
-  const subText1 = 'SUBTOTAL IMPUTADO A CUOTA: ';
-  const subVal1 = formatMinutes(cuotaMin);
-  const subText2 = '   |   TRABAJOS PUNTUALES (EXTRAS): ';
-  const subVal2 = formatMinutes(puntualMin);
-  const subText3 = '   |   TOTAL DEDICACIÓN AGENCIA: ';
-  const subVal3 = formatMinutes(totalMin);
+  doc.setTextColor(...COLOR_AMBER);
+  doc.text(`TRABAJOS PUNTUALES: ${formatMinutes(puntualMin)}`, 105, summaryY + 5.2, { align: 'center' });
 
-  doc.text(`${subText1}${subVal1}${subText2}${subVal2}${subText3}${subVal3}`, 105, summaryY + 4.8, { align: 'center' });
+  doc.setTextColor(...BRAND_PURPLE);
+  doc.text(`TOTAL AGENCIA: ${formatMinutes(totalMin)}`, 192, summaryY + 5.2, { align: 'right' });
 
   // PIE DE PÁGINA OFICIAL EN TODAS LAS PÁGINAS GENERADAS
-  drawMockupFooter(doc, '✓ DOCUMENTO OFICIAL VERIFICADO');
+  drawMockupFooter(doc, 'DOCUMENTO OFICIAL VERIFICADO');
 
   const fileName = `BUG_Clockify_Informe_${company.name}_${monthName}_${year}.pdf`.replace(/\s+/g, '_');
   if (typeof window !== 'undefined') {
@@ -1461,26 +1713,29 @@ export async function exportEmployeeReportToPDF(
     monthName: string;
     year: number;
     entries: TimeEntry[];
+    companies?: Company[];
   }
 ) {
-  const { monthName, year, entries } = params;
+  const { monthName, year, entries, companies = [] } = params;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const logoBase64 = (await getIsotipoBase64()) || (await getLogoBase64());
 
   const monthNum = getMonthNumber(monthName);
+  const { lastDay } = getMonthProgressInfo(monthName, year);
   const cleanEmpName = employee.full_name.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase();
   const refCode = `BUG-EMP-${year}-${monthNum}-${cleanEmpName}`;
   const emisionStr = getEmisionDateTime();
+  const monthShort = monthName.slice(0, 3).toUpperCase();
 
   const empEntries = entries.filter((e) => e.user_id === employee.id);
 
-  // CABECERA OFICIAL MODELO 2
+  // CABECERA OFICIAL ESTILO WEB IAIAHUB
   drawMockupHeader({
     doc,
-    eyebrow: 'BRAIN UP CLOCKIFY • INFORME INTERNO DE EQUIPO Y RENDIMIENTO',
-    badgeText: 'MODELO EMPLEADOS AUDITORÍA INTERNA',
+    eyebrow: 'IAIAHUB • INFORME INTERNO DE EQUIPO Y RENDIMIENTO',
+    badgeText: 'AUDITORÍA INTERNA',
     title: 'CONTROL DE DEDICACIÓN Y PRODUCTIVIDAD POR EMPLEADO',
-    periodText: `Tramo: 01/${monthNum}/${year} - 30/${monthNum}/${year}`,
+    periodText: `01/${monthNum}/${year} - ${lastDay}/${monthNum}/${year}`,
     refText: refCode,
     emisionText: emisionStr,
     logoBase64,
@@ -1496,288 +1751,385 @@ export async function exportEmployeeReportToPDF(
     .filter((e) => e.compute_type === 'puntual')
     .reduce((sum, e) => sum + e.duration_minutes, 0);
 
-  const pactadasMin = 160 * 60; // Jornada pactada estándar de 160h al mes
-  const occupancyPct = ((totalMin / pactadasMin) * 100).toFixed(1);
+  const pactadasMin = 160 * 60; // Jornada pactada estándar de 160h al mes (L-J 8h30 + V 6h = 40h/sem)
+  const occupancyNum = (totalMin / pactadasMin) * 100;
+  const occupancyPct = occupancyNum.toFixed(1);
   const remanenteMin = Math.max(0, pactadasMin - totalMin);
 
-  // BLOQUE 1: DOS TARJETAS SUPERIORES (y = 35.5, h = 23.5mm)
-  const cardY = 35.5;
-  const cardH = 23.5;
-  const cardW = 89;
+  // Dashboard completo de TODAS las empresas de la agencia (activas primero desc, luego 0m A-Z)
+  const clientDashboardMap = new Map<
+    string,
+    { id: string; name: string; clientType: 'cuota' | 'puntual'; minutes: number; entriesCount: number }
+  >();
 
-  // Tarjeta Izquierda: Ficha del Especialista / Profesional
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(14, cardY, cardW, cardH, 2, 2, 'FD');
+  companies.forEach((comp) => {
+    clientDashboardMap.set(comp.id, {
+      id: comp.id,
+      name: comp.name,
+      clientType: comp.client_type,
+      minutes: 0,
+      entriesCount: 0,
+    });
+  });
 
-  doc.setFontSize(7.2);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('FICHA DEL ESPECIALISTA / PROFESIONAL', 17.5, cardY + 5);
-
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.setLineWidth(0.2);
-  doc.line(17.5, cardY + 7, 14 + cardW - 3.5, cardY + 7);
-
-  // Avatar circular grande
-  const initials = getInitials(employee.full_name);
-  drawAvatarInitials(doc, 23, cardY + 14.5, 5, initials, BRAND_DARK_INDIGO);
-
-  // Nombre y Rol
-  doc.setFontSize(10.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(employee.full_name, 32, cardY + 12);
-
-  doc.setFontSize(5.8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  const deptTitle = employee.department || (employee.role === 'coordinator' ? 'Coordinación & Estrategia' : 'Diseño Gráfico & Especialista UI/UX');
-  const empId = `EMP-${employee.id.slice(0, 4).toUpperCase()}`;
-  doc.text(`${deptTitle} · ID: ${empId}`, 32, cardY + 15.5);
-
-  // Píldoras de ficha
-  const p1W = 34;
-  const p1H = 4.2;
-  doc.setFillColor(...BRAND_PURPLE);
-  doc.roundedRect(32, cardY + 17.2, p1W, p1H, 1, 1, 'F');
-  doc.setFontSize(4.8);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(255, 255, 255);
-  doc.text('JORNADA COMPLETA (40H/SEM)', 32 + p1W / 2, cardY + 20, { align: 'center' });
-
-  const p2X = 32 + p1W + 2.5;
-  const p2W = 36;
-  doc.setFillColor(...BRAND_LILAC_LIGHT);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.roundedRect(p2X, cardY + 17.2, p2W, p1H, 1, 1, 'FD');
-  doc.setFontSize(4.8);
-  doc.setTextColor(...BRAND_PURPLE);
-  doc.text('DEPTO. CREATIVIDAD & PRODUCTO', p2X + p2W / 2, cardY + 20, { align: 'center' });
-
-  // Tarjeta Derecha: Capacidad y Rendimiento Mensual
-  const rightCardX = 107;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(rightCardX, cardY, cardW, cardH, 2, 2, 'FD');
-
-  doc.setFontSize(7.2);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('CAPACIDAD Y RENDIMIENTO MENSUAL', rightCardX + 3.5, cardY + 5);
-
-  doc.line(rightCardX + 3.5, cardY + 7, rightCardX + cardW - 3.5, cardY + 7);
-
-  // Fila Horas Facturables
-  doc.setFontSize(5.8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('Horas Facturables Imputadas:', rightCardX + 3.5, cardY + 11);
-
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(`${formatMinutes(totalMin)} / 160h pactadas`, rightCardX + cardW - 3.5, cardY + 11, { align: 'right' });
-
-  // Barra de progreso horizontal
-  const empBarX = rightCardX + 3.5;
-  const empBarY = cardY + 13;
-  const empBarW = cardW - 7;
-  const empBarH = 3.6;
-
-  doc.setFillColor(...BRAND_LILAC_LIGHT);
-  doc.roundedRect(empBarX, empBarY, empBarW, empBarH, 1, 1, 'F');
-
-  const empFillPct = Math.min(100, parseFloat(occupancyPct));
-  const empFillW = (empBarW * empFillPct) / 100;
-  if (empFillW > 0) {
-    doc.setFillColor(...BRAND_PURPLE);
-    doc.roundedRect(empBarX, empBarY, empFillW, empBarH, 1, 1, 'F');
-  }
-
-  // Pie de la tarjeta de capacidad
-  doc.setFontSize(5.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...COLOR_SUCCESS);
-  doc.text(`• Ocupación Objetivo: ${occupancyPct}% (Óptimo)`, empBarX, cardY + 20.8);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text(`Remanente: ${formatMinutes(remanenteMin)}`, rightCardX + cardW - 3.5, cardY + 20.8, { align: 'right' });
-
-  // BLOQUE 2: 4 TARJETAS KPI (y = 62.5, h = 20mm)
-  const kpiY = 62.5;
-  const kpiH = 20;
-  const kpiW = 43.5;
-  const kpiGap = 2.66;
-
-  // KPI 1: Inversión Total Agencia
-  const k1X = 14;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.roundedRect(k1X, kpiY, kpiW, kpiH, 2, 2, 'FD');
-  doc.setFontSize(6.2);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('INVERSIÓN TOTAL AGENCIA', k1X + 3, kpiY + 4.5);
-  doc.setFontSize(5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text(`01 de ${monthName} al 30 de ${monthName} ${year}`, k1X + 3, kpiY + 7.5);
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(formatMinutes(totalMin), k1X + 3, kpiY + 13);
-  doc.setFontSize(4.8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...BRAND_PURPLE);
-  doc.text(`${formatMinutes(cuotaMin)} Cuotas + ${formatMinutes(puntualMin)} Puntuales`, k1X + 3, kpiY + 17.5);
-
-  // KPI 2: Entregables Completados
-  const k2X = k1X + kpiW + kpiGap;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.roundedRect(k2X, kpiY, kpiW, kpiH, 2, 2, 'FD');
-  doc.setFontSize(6.2);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('ENTREGABLES COMPLETADOS', k2X + 3, kpiY + 4.5);
-  doc.setFontSize(5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('Tareas ejecutadas y cerradas', k2X + 3, kpiY + 7.5);
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(`${empEntries.length} entregables`, k2X + 3, kpiY + 13);
-  doc.setFontSize(4.8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('100% validados por Dirección', k2X + 3, kpiY + 17.5);
-
-  // KPI 3: Clientes Asignados
-  const clientTimeMap = new Map<string, { name: string; minutes: number }>();
   empEntries.forEach((entry) => {
     const cid = entry.company_id;
-    const name = entry.company?.name || 'Cliente Asignado';
-    const curr = clientTimeMap.get(cid) || { name, minutes: 0 };
-    curr.minutes += entry.duration_minutes;
-    clientTimeMap.set(cid, curr);
-  });
-  const clientBreakdown = Array.from(clientTimeMap.values()).sort((a, b) => b.minutes - a.minutes);
-
-  const k3X = k2X + kpiW + kpiGap;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.roundedRect(k3X, kpiY, kpiW, kpiH, 2, 2, 'FD');
-  doc.setFontSize(6.2);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('CLIENTES ASIGNADOS', k3X + 3, kpiY + 4.5);
-  doc.setFontSize(5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('Cuentas en cartera activa', k3X + 3, kpiY + 7.5);
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text(`${clientBreakdown.length} cuentas activas`, k3X + 3, kpiY + 13);
-  doc.setFontSize(4.8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  const mainClient = clientBreakdown[0] ? clientBreakdown[0].name.slice(0, 16) : 'Ninguno';
-  doc.text(`Principal: ${mainClient}`, k3X + 3, kpiY + 17.5);
-
-  // KPI 4: Ratio Eficiencia / Desv.
-  const k4X = k3X + kpiW + kpiGap;
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BRAND_LILAC_BORDER);
-  doc.roundedRect(k4X, kpiY, kpiW, kpiH, 2, 2, 'FD');
-  doc.setFontSize(6.2);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...BRAND_DARK_INDIGO);
-  doc.text('RATIO EFICIENCIA / DESV.', k4X + 3, kpiY + 4.5);
-  doc.setFontSize(5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('Desviación media de timing', k4X + 3, kpiY + 7.5);
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(...COLOR_SUCCESS);
-  doc.text('+6.2% sobre timing', k4X + 3, kpiY + 13);
-  doc.setFontSize(4.8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(...COLOR_MUTED);
-  doc.text('Entregables en plazo crítico', k4X + 3, kpiY + 17.5);
-
-  // BLOQUE 3: DISTRIBUCIÓN DE HORAS POR CLIENTE ASIGNADO (y = 86, h = 15.5mm)
-  const distSectionY = 86;
-  drawSectionHeader(doc, `Distribución de Horas por Cliente Asignado (Tramo 01/${monthNum} al 30/${monthNum})`, distSectionY);
-
-  const distCardY = distSectionY + 3.2;
-  const distCardH = 15;
-  const distCardW = 43.5;
-  const distGap = 2.66;
-
-  const topClients = clientBreakdown.slice(0, 4);
-  while (topClients.length < 4 && topClients.length > 0) {
-    topClients.push({ name: 'Otras Cuentas / I+D', minutes: 0 });
-  }
-  if (topClients.length === 0) {
-    topClients.push({ name: 'Sin registros este mes', minutes: 0 });
-  }
-
-  topClients.forEach((cl, idx) => {
-    const cx = 14 + idx * (distCardW + distGap);
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(...BRAND_LILAC_BORDER);
-    doc.roundedRect(cx, distCardY, distCardW, distCardH, 2, 2, 'FD');
-
-    // Nombre del cliente
-    doc.setFontSize(6.2);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...BRAND_DARK_INDIGO);
-    doc.text(cl.name.slice(0, 22), cx + 2.8, distCardY + 4.5);
-
-    // Horas y %
-    const cPct = totalMin > 0 ? ((cl.minutes / totalMin) * 100).toFixed(1) : '0.0';
-    doc.setFontSize(7.5);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...BRAND_PURPLE);
-    doc.text(formatMinutes(cl.minutes), cx + 2.8, distCardY + 8.8);
-    doc.setFontSize(5.5);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(...COLOR_MUTED);
-    doc.text(`(${cPct}%)`, cx + 22, distCardY + 8.8);
-
-    // Minibarra horizontal
-    const bW = distCardW - 5.6;
-    const bFill = (bW * Math.min(100, parseFloat(cPct))) / 100;
-    doc.setFillColor(...BRAND_LILAC_LIGHT);
-    doc.roundedRect(cx + 2.8, distCardY + 11, bW, 2, 0.6, 0.6, 'F');
-    if (bFill > 0) {
-      doc.setFillColor(...BRAND_PURPLE);
-      doc.roundedRect(cx + 2.8, distCardY + 11, bFill, 2, 0.6, 0.6, 'F');
+    const existing = clientDashboardMap.get(cid);
+    if (existing) {
+      existing.minutes += entry.duration_minutes;
+      existing.entriesCount += 1;
+    } else {
+      clientDashboardMap.set(cid, {
+        id: cid,
+        name: entry.company?.name || 'Cliente Asignado',
+        clientType: entry.company?.client_type || entry.compute_type,
+        minutes: entry.duration_minutes,
+        entriesCount: 1,
+      });
     }
   });
 
-  // BLOQUE 4: REGISTRO CRONOLÓGICO DE DEDICACIÓN IMPUTADA (startY = 107)
-  const regSectionY = 107;
-  drawSectionHeader(doc, 'Registro Cronológico de Dedicación Imputada (Muestra del Tramo)', regSectionY);
+  const allClientsDashboard = Array.from(clientDashboardMap.values()).sort((a, b) => {
+    if (a.minutes > 0 && b.minutes === 0) return -1;
+    if (a.minutes === 0 && b.minutes > 0) return 1;
+    if (b.minutes !== a.minutes) return b.minutes - a.minutes;
+    return a.name.localeCompare(b.name, 'es');
+  });
 
-  const tableRows = empEntries.map((e) => [
-    e.work_date ? e.work_date.split('-').reverse().join('/') : '—',
-    e.company?.name || 'Cliente Brain Up',
-    e.compute_type === 'cuota' ? 'CUOTA' : 'PUNTUAL',
-    e.description || 'Sin notas descriptivas',
-    formatMinutes(e.duration_minutes),
-  ]);
+  const activeClients = allClientsDashboard.filter((c) => c.minutes > 0);
+
+  // BLOQUE 1: DOS TARJETAS SUPERIORES ESTILO WEB (y = 37.5, h = 24.5mm)
+  const cardY = 37.5;
+  const cardH = 24.5;
+  const cardW = 89;
+
+  // Tarjeta Izquierda: Ficha del Especialista / Profesional
+  drawWebCard(doc, 14, cardY, cardW, cardH, BRAND_DARK_INDIGO);
+
+  doc.setFontSize(7.2);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(...BRAND_DARK_INDIGO);
+  doc.text('FICHA DEL ESPECIALISTA / PROFESIONAL', 18.2, cardY + 5.2);
+
+  doc.setDrawColor(...BRAND_LILAC_LIGHT);
+  doc.setLineWidth(0.25);
+  doc.line(18.2, cardY + 7.2, 14 + cardW - 3.5, cardY + 7.2);
+
+  const initials = getInitials(employee.full_name);
+  drawAvatarInitials(doc, 23.5, cardY + 15.2, 4.7, initials, BRAND_DARK_INDIGO);
+
+  const profileTextX = 31.2;
+  const maxProfileTextW = 14 + cardW - profileTextX - 3.2;
+
+  doc.setFont('helvetica', 'bold');
+  fitFontSize(doc, employee.full_name, 10, 7.6, maxProfileTextW);
+  doc.setTextColor(...BRAND_DARK_INDIGO);
+  doc.text(fitTextToWidth(doc, employee.full_name, maxProfileTextW), profileTextX, cardY + 11.7);
+
+  doc.setFontSize(5.7);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...COLOR_MUTED);
+  const deptTitle =
+    employee.department ||
+    (employee.role === 'coordinator' ? 'Coordinación & Estrategia' : 'Especialista Brain Up Grup');
+  const empId = `EMP-${employee.id.slice(0, 4).toUpperCase()}`;
+  doc.text(fitTextToWidth(doc, `${deptTitle} · ID: ${empId}`, maxProfileTextW), profileTextX, cardY + 15.2);
+
+  // Píldoras de ficha perfectamente acotadas dentro del borde derecho (x <= 99.5 < 103)
+  const p1W = 31.5;
+  const p1H = 4.4;
+  doc.setFillColor(...BRAND_PURPLE);
+  doc.roundedRect(profileTextX, cardY + 17.4, p1W, p1H, 1.2, 1.2, 'F');
+  doc.setFontSize(4.7);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(255, 255, 255);
+  doc.text('JORNADA 40H/SEM', profileTextX + p1W / 2, cardY + 20.3, { align: 'center' });
+
+  const p2X = profileTextX + p1W + 1.8;
+  const p2W = 35;
+  doc.setFillColor(...BRAND_LILAC_LIGHT);
+  doc.setDrawColor(...BRAND_LILAC_BORDER);
+  doc.setLineWidth(0.2);
+  doc.roundedRect(p2X, cardY + 17.4, p2W, p1H, 1.2, 1.2, 'FD');
+  doc.setFontSize(4.7);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(...BRAND_PURPLE);
+  const deptPillText = (employee.department || (employee.role === 'coordinator' ? 'COORDINACIÓN' : 'EQUIPO AGENCIA')).toUpperCase();
+  doc.text(fitTextToWidth(doc, deptPillText, p2W - 3), p2X + p2W / 2, cardY + 20.3, { align: 'center' });
+
+  // Tarjeta Derecha: Capacidad y Rendimiento Mensual
+  const rightCardX = 107;
+  drawWebCard(doc, rightCardX, cardY, cardW, cardH, BRAND_PURPLE);
+
+  doc.setFontSize(7.2);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(...BRAND_DARK_INDIGO);
+  doc.text('CAPACIDAD Y RENDIMIENTO MENSUAL', rightCardX + 4.2, cardY + 5.2);
+
+  doc.setDrawColor(...BRAND_LILAC_LIGHT);
+  doc.setLineWidth(0.25);
+  doc.line(rightCardX + 4.2, cardY + 7.2, rightCardX + cardW - 3.5, cardY + 7.2);
+
+  doc.setFontSize(5.8);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...COLOR_MUTED);
+  doc.text('Horas Imputadas:', rightCardX + 4.2, cardY + 11.4);
+
+  doc.setFontSize(8.4);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(...BRAND_DARK_INDIGO);
+  doc.text(`${formatMinutes(totalMin)} / 160h`, rightCardX + cardW - 3.5, cardY + 11.4, { align: 'right' });
+
+  // Barra de progreso con degradado corporativo web
+  const empBarX = rightCardX + 4.2;
+  const empBarY = cardY + 13.7;
+  const empBarW = cardW - 7.7;
+  const empBarH = 3.8;
+
+  doc.setFillColor(...BRAND_LILAC_LIGHT);
+  doc.roundedRect(empBarX, empBarY, empBarW, empBarH, 1.9, 1.9, 'F');
+
+  const empFillPct = Math.min(100, occupancyNum);
+  const empFillW = (empBarW * empFillPct) / 100;
+  if (empFillW > 0) {
+    if (empFillW >= 7) {
+      drawBrandGradientRect(doc, empBarX, empBarY, empFillW, empBarH, 1.9, BRAND_DARK_INDIGO, BRAND_PURPLE);
+    } else {
+      doc.setFillColor(...BRAND_PURPLE);
+      doc.roundedRect(empBarX, empBarY, Math.max(empBarH, empFillW), empBarH, 1.9, 1.9, 'F');
+    }
+  }
+
+  // Pie de capacidad con punto vectorial limpio (sin solapes)
+  const occColor = occupancyNum >= 75 ? COLOR_SUCCESS : (occupancyNum >= 35 ? BRAND_PURPLE : COLOR_BLUE);
+  doc.setFillColor(occColor[0], occColor[1], occColor[2]);
+  doc.circle(empBarX + 1.1, cardY + 20.4, 0.9, 'F');
+  doc.setFontSize(5.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(occColor[0], occColor[1], occColor[2]);
+  doc.text(`Ocupación: ${occupancyPct}%`, empBarX + 3.2, cardY + 21.2);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...COLOR_MUTED);
+  doc.text(`Remanente: ${formatMinutes(remanenteMin)}`, rightCardX + cardW - 3.5, cardY + 21.2, { align: 'right' });
+
+  // BLOQUE 2: 4 TARJETAS KPI ESTILO WEB (y = 64.5, h = 19.5mm)
+  const kpiY = 64.5;
+  const kpiH = 19.5;
+  const kpiW = 43.5;
+  const kpiGap = 2.66;
+
+  const cuotaSharePct = totalMin > 0 ? Math.round((cuotaMin / totalMin) * 100) : 0;
+  const puntualSharePct = totalMin > 0 ? Math.max(0, 100 - cuotaSharePct) : 0;
+  const mainClientName = activeClients[0] ? activeClients[0].name : 'Ninguno';
+
+  const empKpis: Array<{
+    title: string;
+    subTop: string;
+    value: string;
+    subBot: string;
+    accent: readonly [number, number, number];
+    valColor: readonly [number, number, number];
+  }> = [
+    {
+      title: 'HORAS IMPUTADAS',
+      subTop: `01 ${monthShort} - ${lastDay} ${monthShort} ${year}`,
+      value: formatMinutes(totalMin),
+      subBot: `${formatMinutes(cuotaMin)} Cuota + ${formatMinutes(puntualMin)} Puntual`,
+      accent: BRAND_DARK_INDIGO,
+      valColor: BRAND_DARK_INDIGO,
+    },
+    {
+      title: 'ENTREGABLES',
+      subTop: 'Tareas registradas en tramo',
+      value: `${empEntries.length} ${empEntries.length === 1 ? 'registro' : 'registros'}`,
+      subBot: 'Auditados en IAIAHUB',
+      accent: BRAND_PURPLE,
+      valColor: BRAND_DARK_INDIGO,
+    },
+    {
+      title: 'CLIENTES ACTIVOS',
+      subTop: 'Cuentas con dedicación',
+      value: `${activeClients.length} / ${allClientsDashboard.length}`,
+      subBot: `Principal: ${mainClientName}`,
+      accent: COLOR_BLUE,
+      valColor: BRAND_DARK_INDIGO,
+    },
+    {
+      title: 'PESO EN CUOTAS',
+      subTop: 'Distribución de jornada',
+      value: `${cuotaSharePct}% cuota`,
+      subBot: `${puntualSharePct}% trabajos puntuales`,
+      accent: COLOR_SUCCESS,
+      valColor: COLOR_SUCCESS,
+    },
+  ];
+
+  empKpis.forEach((k, idx) => {
+    const kx = 14 + idx * (kpiW + kpiGap);
+    drawWebCard(doc, kx, kpiY, kpiW, kpiH, k.accent);
+
+    doc.setFontSize(6.1);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...BRAND_DARK_INDIGO);
+    doc.text(fitTextToWidth(doc, k.title, kpiW - 6.5), kx + 3.8, kpiY + 4.4);
+
+    doc.setFontSize(4.9);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(...COLOR_MUTED);
+    doc.text(fitTextToWidth(doc, k.subTop, kpiW - 6.5), kx + 3.8, kpiY + 7.4);
+
+    doc.setFontSize(11.4);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(k.valColor[0], k.valColor[1], k.valColor[2]);
+    doc.text(fitTextToWidth(doc, k.value, kpiW - 6.5), kx + 3.8, kpiY + 13);
+
+    doc.setFontSize(4.9);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(...COLOR_MUTED);
+    doc.text(fitTextToWidth(doc, k.subBot, kpiW - 6.5), kx + 3.8, kpiY + 17.2);
+  });
+
+  // BLOQUE 3: DASHBOARD COMPLETO DE DISTRIBUCIÓN DE HORAS POR CLIENTE (4 COLUMNAS × N FILAS)
+  const distSectionY = 89;
+  drawSectionHeader(
+    doc,
+    `Distribución de Horas por Cliente (${activeClients.length} activas de ${allClientsDashboard.length} empresas · 01/${monthNum} al ${lastDay}/${monthNum})`,
+    distSectionY
+  );
+
+  const dashboardItems =
+    allClientsDashboard.length > 0
+      ? allClientsDashboard
+      : [{ id: 'empty', name: 'Sin empresas registradas', clientType: 'cuota' as const, minutes: 0, entriesCount: 0 }];
+
+  const cols = 4;
+  const distCardW = 43.5;
+  const distGapX = 2.66;
+  const distCardH = 16;
+  const distGapY = 2.4;
+  const maxPageBottomY = 278;
+
+  let currentRowY = distSectionY + 3.4;
+
+  for (let rowStart = 0; rowStart < dashboardItems.length; rowStart += cols) {
+    if (currentRowY + distCardH > maxPageBottomY) {
+      doc.addPage();
+      drawContinuationHeader(
+        doc,
+        'DISTRIBUCIÓN DE HORAS POR CLIENTE (CONT.)',
+        `IAIAHUB • ${employee.full_name}`,
+        refCode
+      );
+      currentRowY = 27.5;
+    }
+
+    const rowSlice = dashboardItems.slice(rowStart, rowStart + cols);
+    rowSlice.forEach((cl, colIdx) => {
+      const cx = 14 + colIdx * (distCardW + distGapX);
+      const isActive = cl.minutes > 0;
+
+      if (isActive) {
+        drawWebCard(doc, cx, currentRowY, distCardW, distCardH, BRAND_PURPLE, [255, 255, 255], BRAND_LILAC_BORDER);
+      } else {
+        drawWebCard(doc, cx, currentRowY, distCardW, distCardH, BRAND_LILAC_BORDER, [250, 248, 253], [228, 221, 246]);
+      }
+
+      // Etiqueta compacta superior derecha (CUOTA / PUNT.)
+      const typeLabel = cl.clientType === 'cuota' ? 'CUOTA' : 'PUNT.';
+      const tagW = 10.6;
+      const tagH = 3.4;
+      const tagX = cx + distCardW - tagW - 2.2;
+      const tagY = currentRowY + 2.1;
+
+      if (cl.clientType === 'cuota') {
+        doc.setFillColor(isActive ? 243 : 244, isActive ? 232 : 241, isActive ? 245 : 250);
+        doc.setTextColor(isActive ? BRAND_PURPLE[0] : 134, isActive ? BRAND_PURPLE[1] : 122, isActive ? BRAND_PURPLE[2] : 158);
+      } else {
+        doc.setFillColor(isActive ? 254 : 248, isActive ? 243 : 245, isActive ? 199 : 238);
+        doc.setTextColor(isActive ? COLOR_AMBER[0] : 154, isActive ? COLOR_AMBER[1] : 134, isActive ? COLOR_AMBER[2] : 104);
+      }
+      doc.roundedRect(tagX, tagY, tagW, tagH, 0.9, 0.9, 'F');
+      doc.setFontSize(4.3);
+      doc.setFont('helvetica', 'bold');
+      doc.text(typeLabel, tagX + tagW / 2, tagY + 2.45, { align: 'center' });
+
+      // Nombre de la empresa (truncado exactamente antes de la etiqueta)
+      const nameX = cx + 3.6;
+      const maxNameW = tagX - nameX - 1.4;
+      doc.setFontSize(6.2);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(isActive ? BRAND_DARK_INDIGO[0] : 71, isActive ? BRAND_DARK_INDIGO[1] : 85, isActive ? BRAND_DARK_INDIGO[2] : 105);
+      doc.text(fitTextToWidth(doc, cl.name, maxNameW), nameX, currentRowY + 4.7);
+
+      // Horas imputadas a la izquierda y porcentaje alineado a la derecha (sin colisión)
+      const cPctNum = totalMin > 0 ? (cl.minutes / totalMin) * 100 : 0;
+      const cPctStr = `${cPctNum.toFixed(1)}%`;
+
+      doc.setFontSize(isActive ? 8 : 7.3);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(isActive ? BRAND_PURPLE[0] : 148, isActive ? BRAND_PURPLE[1] : 163, isActive ? BRAND_PURPLE[2] : 184);
+      doc.text(formatMinutes(cl.minutes), nameX, currentRowY + 9.6);
+
+      doc.setFontSize(5.5);
+      doc.setFont('helvetica', isActive ? 'bold' : 'normal');
+      doc.setTextColor(isActive ? BRAND_DARK_INDIGO[0] : 148, isActive ? BRAND_DARK_INDIGO[1] : 163, isActive ? BRAND_DARK_INDIGO[2] : 184);
+      doc.text(cPctStr, cx + distCardW - 2.4, currentRowY + 9.6, { align: 'right' });
+
+      // Minibarra horizontal de proporción
+      const barW = distCardW - 6;
+      const barY = currentRowY + 12.1;
+      doc.setFillColor(...BRAND_LILAC_LIGHT);
+      doc.roundedRect(nameX, barY, barW, 2, 1, 1, 'F');
+
+      if (isActive && cPctNum > 0) {
+        const fillW = Math.max(2.2, (barW * Math.min(100, cPctNum)) / 100);
+        doc.setFillColor(...BRAND_PURPLE);
+        doc.roundedRect(nameX, barY, fillW, 2, 1, 1, 'F');
+      }
+    });
+
+    currentRowY += distCardH + distGapY;
+  }
+
+  const gridEndY = currentRowY - distGapY;
+
+  // BLOQUE 4: REGISTRO CRONOLÓGICO DE DEDICACIÓN IMPUTADA
+  let regSectionY = gridEndY + 6.5;
+  if (regSectionY + 30 > maxPageBottomY) {
+    doc.addPage();
+    drawContinuationHeader(
+      doc,
+      'CONTROL DE DEDICACIÓN Y PRODUCTIVIDAD (CONT.)',
+      `IAIAHUB • ${employee.full_name}`,
+      refCode
+    );
+    regSectionY = 29;
+  }
+
+  drawSectionHeader(doc, 'Registro Cronológico de Dedicación Imputada', regSectionY);
+
+  const rowTypes: Array<'CUOTA' | 'PUNTUAL' | null> = [];
+  const tableRows =
+    empEntries.length > 0
+      ? empEntries.map((e) => {
+          rowTypes.push(e.compute_type === 'cuota' ? 'CUOTA' : 'PUNTUAL');
+          return [
+            e.work_date ? e.work_date.split('-').reverse().join('/') : '—',
+            e.company?.name || 'Cliente Brain Up',
+            '', // Dibujado en didDrawCell sin alterar altura de fila
+            e.description || 'Sin notas descriptivas',
+            formatMinutes(e.duration_minutes),
+          ];
+        })
+      : (() => {
+          rowTypes.push(null);
+          return [['—', '—', '', 'Sin registros imputados en este periodo.', '0m']];
+        })();
 
   autoTable(doc, {
     startY: regSectionY + 3.5,
-    margin: { left: 14, right: 14, top: 28, bottom: 20 },
+    margin: { left: 14, right: 14, top: 27, bottom: 18 },
     showHead: 'everyPage',
     head: [['FECHA', 'CLIENTE / CUENTA', 'TIPO', 'DESCRIPCIÓN DEL TRABAJO / ENTREGABLE EJECUTADO', 'DEDICACIÓN']],
     body: tableRows,
@@ -1787,13 +2139,15 @@ export async function exportEmployeeReportToPDF(
       textColor: [255, 255, 255],
       fontStyle: 'bold',
       fontSize: 7,
-      cellPadding: 2.6,
+      cellPadding: 2.8,
       halign: 'left',
+      valign: 'middle',
     },
     bodyStyles: {
-      fontSize: 6.8,
-      cellPadding: 2.6,
+      fontSize: 6.9,
+      cellPadding: 2.7,
       textColor: [...COLOR_DARK],
+      valign: 'middle',
     },
     alternateRowStyles: {
       fillColor: [...BRAND_LILAC_BG],
@@ -1805,28 +2159,34 @@ export async function exportEmployeeReportToPDF(
       3: { cellWidth: 84 },
       4: { cellWidth: 24, halign: 'right', fontStyle: 'bold', textColor: [...BRAND_PURPLE] },
     },
+    didParseCell: (data) => {
+      if (data.section === 'head') {
+        if (data.column.index === 0 || data.column.index === 2) data.cell.styles.halign = 'center';
+        if (data.column.index === 4) data.cell.styles.halign = 'right';
+      }
+    },
     didDrawPage: (data) => {
       if (data.pageNumber > 1) {
         drawContinuationHeader(
           doc,
           'CONTROL DE DEDICACIÓN Y PRODUCTIVIDAD (CONT.)',
-          `BRAIN UP CLOCKIFY • ${employee.full_name}`,
+          `IAIAHUB • ${employee.full_name}`,
           refCode
         );
       }
     },
-    willDrawCell: (data) => {
-      if (data.section === 'body' && data.column.index === 2) {
-        data.cell.text = [];
-      }
-    },
     didDrawCell: (data) => {
+      if (data.section === 'head' && data.column.index === 4) {
+        doc.setFillColor(...BRAND_PURPLE);
+        doc.rect(14, data.cell.y + data.cell.height - 0.55, 182, 0.55, 'F');
+      }
       if (data.section === 'body' && data.column.index === 2) {
-        const raw = String(data.row.raw ? (data.row.raw as string[])[2] : '');
+        const raw = rowTypes[data.row.index];
+        if (!raw) return;
         const isCuota = raw === 'CUOTA';
         const cell = data.cell;
-        const pillW = 16;
-        const pillH = 4.2;
+        const pillW = 16.4;
+        const pillH = 4.4;
         const px = cell.x + (cell.width - pillW) / 2;
         const py = cell.y + (cell.height - pillH) / 2;
 
@@ -1834,13 +2194,13 @@ export async function exportEmployeeReportToPDF(
         const pillFg = isCuota ? BRAND_PURPLE : COLOR_AMBER;
         doc.setFillColor(pillBg[0], pillBg[1], pillBg[2]);
         doc.setDrawColor(pillFg[0], pillFg[1], pillFg[2]);
-        doc.setLineWidth(0.2);
+        doc.setLineWidth(0.22);
         doc.roundedRect(px, py, pillW, pillH, 1.2, 1.2, 'FD');
 
-        doc.setFontSize(5.5);
+        doc.setFontSize(5.4);
         doc.setFont('helvetica', 'bold');
         doc.setTextColor(pillFg[0], pillFg[1], pillFg[2]);
-        doc.text(raw, px + pillW / 2, py + 2.9, { align: 'center' });
+        doc.text(raw, px + pillW / 2, py + 3.05, { align: 'center' });
       }
     },
   });
@@ -1849,12 +2209,12 @@ export async function exportEmployeeReportToPDF(
   const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY || 200;
   let summaryY = finalY + 3.5;
 
-  if (summaryY + 9 > 270) {
+  if (summaryY + 10 > 276) {
     doc.addPage();
     drawContinuationHeader(
       doc,
       'RESUMEN Y BALANCE FINAL DE DEDICACIÓN',
-      `BRAIN UP CLOCKIFY • ${employee.full_name}`,
+      `IAIAHUB • ${employee.full_name}`,
       refCode
     );
     summaryY = 28;
@@ -1863,21 +2223,23 @@ export async function exportEmployeeReportToPDF(
   doc.setFillColor(...BRAND_LILAC_LIGHT);
   doc.setDrawColor(...BRAND_LILAC_BORDER);
   doc.setLineWidth(0.3);
-  doc.roundedRect(14, summaryY, 182, 7.5, 1.5, 1.5, 'FD');
+  doc.roundedRect(14, summaryY, 182, 8.2, 1.8, 1.8, 'FD');
 
-  doc.setFontSize(6.8);
+  doc.setFontSize(6.6);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_DARK_INDIGO);
+  doc.text(`TOTAL TRAMO (01 ${monthShort} - ${lastDay} ${monthShort}):`, 18, summaryY + 5.2);
 
-  doc.text(`TOTAL REGISTRADO EN TRAMO (01 ${monthName.slice(0, 3)} - 30 ${monthName.slice(0, 3)}):`, 17.5, summaryY + 4.8);
+  doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text(`Cuotas: ${formatMinutes(cuotaMin)} | Extras/Puntuales: ${formatMinutes(puntualMin)}`, 80, summaryY + 4.8);
+  doc.text(`Cuota: ${formatMinutes(cuotaMin)}  |  Puntuales: ${formatMinutes(puntualMin)}`, 112, summaryY + 5.2, { align: 'center' });
 
+  doc.setFont('helvetica', 'bold');
   doc.setTextColor(...BRAND_PURPLE);
-  doc.text(formatMinutes(totalMin), 180, summaryY + 4.8, { align: 'right' });
+  doc.text(formatMinutes(totalMin), 192, summaryY + 5.2, { align: 'right' });
 
   // PIE DE PÁGINA OFICIAL EN TODAS LAS PÁGINAS GENERADAS
-  drawMockupFooter(doc, '✓ MODELO AUDITORÍA DE EMPLEADO VERIFICADO');
+  drawMockupFooter(doc, 'AUDITORÍA DE EMPLEADO VERIFICADA');
 
   const fileName = `BUG_Clockify_Informe_${employee.full_name}_${monthName}_${year}.pdf`.replace(/\s+/g, '_');
   if (typeof window !== 'undefined') {
