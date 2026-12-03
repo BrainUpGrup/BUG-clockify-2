@@ -37,7 +37,7 @@ Este documento define la estructura, responsabilidades, herramientas y flujos de
 Todos los agentes comparten el compromiso inviolable de cumplir las directrices maestras del proyecto:
 
 1. **DM-01 • CERO EMOJIS (TERMINANTEMENTE PROHIBIDO):** Prohibido el uso de caracteres emoji en código, interfaz, modales o base de datos. Solo iconos vectoriales SVG con Lucide React.
-2. **DM-02 • Controles In-App Propios:** Ningún desplegable nativo `<select>` ni datepickers por defecto de Windows. Se usan `AppSelect` y `AppCalendar`.
+2. **DM-02 • Controles In-App Propios:** Ningún desplegable nativo `<select>`, datepicker ni tooltip gris por defecto de Windows/navegador. Se usan `AppSelect`, `AppCalendar`, `AppSlideTabs` (selectores con pastilla deslizante) y `AppTooltipProvider` global.
 3. **DM-03 • Diseño Líquido al 100% de Pantalla:** Interfaces sin topes rígidos (`w-full`), fluidas en cualquier resolución o nivel de zoom.
 4. **DM-04 • Modelo Exclusivo por Empresa (Sin Proyectos):** Todo se asocia directamente a la Empresa/Cliente (`company_id`).
 5. **DM-05 • Rol Dual Perpetuo:** El Coordinador tiene acceso simultáneo a su faceta de Trabajador y Coordinador.
@@ -52,6 +52,7 @@ Todos los agentes comparten el compromiso inviolable de cumplir las directrices 
 14. **DM-14 • TaskFlow & Calendario Nativo:** Calendario interactivo Lu-Vie, tiras de colores RGB, auto-desplazamiento y conexión directa al cronómetro Clockify.
 15. **DM-15 • POLÍTICA ZERO-SCROLL / VIEWPORT COMPACTO:** Mínimo scroll vertical posible en todas las vistas. Modales en rejilla multi-columna compacta (`grid md:grid-cols-12`) con altura acotada (< 420px). Acordeones colapsables para listados extensos.
 16. **DM-16 • Brain Up Comms:** Mensajería por clientes estilo Slack anti-ruido, tareas accionables y Supabase Realtime.
+17. **DM-17 • LEGIBILIDAD GENEROSA Y TAMAÑOS GRANDES:** Priorizar siempre textos, logotipos (`56–64 px`), contadores y botones grandes y fáciles de leer sin forzar la vista; en cuadrículas de empresas preferir **5 tarjetas grandes por fila** antes que 7 pequeñas apretadas.
 
 ---
 

@@ -11,7 +11,7 @@ import { formatMadridDateTime } from '@/lib/client-area/time';
 
 export const MOVEMENT_EVENT_LABELS: Record<ClientMovementEventType, string> = {
   queue_upload: 'Subida a cola privada',
-  pm_direct_upload: 'Subida directa PM',
+  pm_direct_upload: 'Subida directa Project Manager',
   published: 'Publicado para cliente',
   client_upload: 'Subida de cliente',
   download_requested: 'Descarga solicitada',

@@ -260,6 +260,52 @@ export function buildClientInviteEmail(params: {
   return { subject, text, html };
 }
 
+export function buildDirectCredentialsEmail(params: {
+  companyName: string;
+  clientCode: string;
+  recipientName: string;
+  email: string;
+  password: string;
+  portalLoginUrl: string;
+}): { subject: string; text: string; redactedText: string; html: string } {
+  const subject = `Tus credenciales de acceso al Área de Clientes de Brain Up Grup (${params.companyName})`;
+  const text = [
+    `Hola ${params.recipientName},`,
+    '',
+    `Brain Up Grup ha activado tu acceso al Área de Clientes de ${params.companyName} (${params.clientCode}).`,
+    '',
+    `Acceso: ${params.portalLoginUrl}`,
+    `Correo: ${params.email}`,
+    `Contraseña: ${params.password}`,
+    '',
+    'Guarda estas credenciales en un lugar seguro. Desde el portal podrás descargar tus entregables y enviarnos material directamente.',
+  ].join('\n');
+
+  const redactedText = text.replace(`Contraseña: ${params.password}`, 'Contraseña: [ocultada por seguridad]');
+
+  const html = wrapClientAreaEmailHtml({
+    eyebrow: `Credenciales de Acceso · ${params.companyName} (${params.clientCode})`,
+    title: 'Tu acceso al Área de Clientes está listo',
+    bodyHtml: `
+      <p style="margin: 0 0 12px 0; font-size: 14px; color: #1F2937;">Hola <strong>${escapeHtml(params.recipientName)}</strong>,</p>
+      <p style="margin: 0 0 16px 0; font-size: 14px; color: #374151; line-height: 1.55;">
+        Hemos habilitado tu acceso privado al Área de Clientes de <strong>${escapeHtml(params.companyName)}</strong> con estas credenciales:
+      </p>
+      <div style="padding: 14px 16px; background-color: #F8F6FC; border: 1px solid #D8CFF0; border-radius: 10px; font-size: 13px; color: #191654; line-height: 1.7;">
+        <div><strong>Correo:</strong> ${escapeHtml(params.email)}</div>
+        <div><strong>Contraseña:</strong> <code style="background:#FFFFFF;padding:2px 8px;border-radius:6px;border:1px solid #D8CFF0;font-weight:800;color:#8E0E75;">${escapeHtml(params.password)}</code></div>
+      </div>
+      <div style="text-align: center; margin: 22px 0;">
+        <a href="${escapeHtml(params.portalLoginUrl)}" style="display: inline-block; padding: 12px 26px; background-color: #8E0E75; color: #FFFFFF; text-decoration: none; font-weight: 800; font-size: 14px; border-radius: 10px;">
+          Entrar al Área de Clientes
+        </a>
+      </div>
+    `,
+  });
+
+  return { subject, text, redactedText, html };
+}
+
 export function buildPasswordResetEmail(params: {
   companyName: string;
   recipientName: string;
@@ -321,7 +367,7 @@ export function buildPmActivityEmail(params: {
   const subject = `[${params.clientCode} ${params.companyName}] ${titles[params.kind]}`;
   const text = `${descriptions[params.kind]}\nFecha y hora: ${whenStr}`;
   const html = wrapClientAreaEmailHtml({
-    eyebrow: `Aviso Interno PM · ${params.companyName} (${params.clientCode})`,
+    eyebrow: `Aviso Interno Project Manager · ${params.companyName} (${params.clientCode})`,
     title: titles[params.kind],
     bodyHtml: `
       <p style="margin: 0 0 12px 0; font-size: 14px; color: #1F2937; line-height: 1.55;">${escapeHtml(descriptions[params.kind])}</p>

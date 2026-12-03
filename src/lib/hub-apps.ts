@@ -68,8 +68,8 @@ export const BRAIN_UP_HUB_APPS: HubApp[] = [
   {
     id: 'archivos',
     name: 'Brain Storage',
-    tagline: 'Área Clientes V3 · Cola PM & Google Drive 5 TB',
-    description: 'Carga directa para empleados a cola privada, publicación controlada por PM con descripción y caducidad exacta, Área de Clientes aislada y trazabilidad en Google Drive 5 TB.',
+    tagline: 'Área Clientes V3 · Cola Project Manager & Google Drive 5 TB',
+    description: 'Carga directa para empleados a cola privada, publicación controlada por Project Manager con descripción y caducidad exacta, Área de Clientes aislada y trazabilidad en Google Drive 5 TB.',
     category: 'operaciones',
     badge: 'V3 Activa',
     iconName: 'FolderCheck',

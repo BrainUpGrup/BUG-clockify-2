@@ -13,22 +13,53 @@ export const MAX_V3_DRIVE_FILE_BYTES = 2 * 1024 * 1024 * 1024;
 export const MAX_V3_LOCAL_FILE_BYTES = 250 * 1024 * 1024;
 
 const BLOCKED_EXTENSIONS = new Set([
-  'exe', 'bat', 'cmd', 'com', 'msi', 'scr', 'pif', 'application', 'gadget',
-  'sh', 'bash', 'zsh', 'ps1', 'psm1', 'vbs', 'vbe', 'jse', 'wsf', 'wsh',
+  // Ejecutables e instaladores
+  'exe', 'msi', 'com', 'scr', 'pif', 'application', 'gadget',
+  'dll', 'so', 'dylib', 'jar', 'war', 'dmg', 'pkg', 'apk', 'app', 'deb', 'rpm',
+  // Scripts de sistema y accesos directos
+  'bat', 'cmd', 'ps1', 'psm1', 'sh', 'bash', 'zsh', 'vbs', 'vbe', 'jse', 'wsf', 'wsh',
+  'hta', 'reg', 'lnk', 'inf', 'scf',
+  // Páginas web, código ejecutable y formatos técnicos bloqueados
+  'html', 'htm', 'xhtml', 'shtml',
   'js', 'mjs', 'cjs', 'ts', 'jsx', 'tsx',
   'php', 'phtml', 'phar', 'asp', 'aspx', 'jsp', 'jspx',
-  'html', 'htm', 'xhtml', 'shtml', 'hta',
-  'dll', 'so', 'dylib', 'jar', 'war', 'reg', 'lnk',
+  'xml', 'json',
+  // Documentos de Office con macros
+  'docm', 'xlsm', 'pptm', 'dotm', 'xltm', 'potm', 'xlam', 'ppam', 'sldm',
+  // Imágenes de disco y contenedores de sistema
+  'iso', 'img', 'vhd', 'vhdx', 'cab', 'vmdk', 'ova', 'ovf',
 ]);
+
+const BLOCKED_MIME_FRAGMENTS = [
+  'text/html',
+  'application/xhtml',
+  'javascript',
+  'ecmascript',
+  'x-msdownload',
+  'x-dosexec',
+  'x-executable',
+  'x-msi',
+  'x-sh',
+  'x-shellscript',
+  'x-bat',
+  'x-csh',
+  'macroenabled',
+  'x-iso9660-image',
+  'x-apple-diskimage',
+  'vnd.android.package-archive',
+  'application/xml',
+  'text/xml',
+  'application/json',
+];
 
 export const ALLOWED_V3_EXTENSIONS = new Set([
   // Imagenes y artes finales
   'jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'tiff', 'tif', 'bmp', 'ico', 'svg', 'heic', 'raw', 'cr2', 'nef', 'dng',
   // Video y audio de agencia
   'mp4', 'mov', 'webm', 'm4v', 'avi', 'mkv', 'mxf', 'mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'aiff',
-  // Documentos, ofimática y datos
+  // Documentos, ofimática limpia (sin macros) y subtítulos
   'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'pages', 'numbers', 'key',
-  'txt', 'csv', 'rtf', 'md', 'json', 'xml', 'srt', 'vtt',
+  'txt', 'csv', 'rtf', 'md', 'srt', 'vtt',
   // Diseño, tipografías y empaquetados
   'psd', 'psb', 'ai', 'eps', 'indd', 'idml', 'fig', 'sketch', 'xd', 'afdesign', 'afphoto', 'afpub',
   'aep', 'prproj', 'c4d', 'blend', 'otf', 'ttf', 'woff', 'woff2',
@@ -81,6 +112,22 @@ export function validateV3UploadedFile(params: {
     };
   }
 
+  // Bloqueo de dobles extensiones sospechosas (ej. factura.exe.pdf o logo.js.png)
+  const nameParts = sanitizedName.toLowerCase().split('.');
+  if (nameParts.length > 2) {
+    const intermediateExts = nameParts.slice(1, -1);
+    const dangerousNested = intermediateExts.find((ext) => BLOCKED_EXTENSIONS.has(ext));
+    if (dangerousNested) {
+      return {
+        valid: false,
+        error: `Nombre de archivo bloqueado por doble extensión peligrosa (.${dangerousNested}.${extension}).`,
+        sanitizedName,
+        sanitizedRelativePath,
+        extension,
+      };
+    }
+  }
+
   if (!ALLOWED_V3_EXTENSIONS.has(extension)) {
     return {
       valid: false,
@@ -114,7 +161,7 @@ export function validateV3UploadedFile(params: {
   }
 
   const lowerMime = (params.mimeType || '').toLowerCase();
-  if (lowerMime.includes('text/html') || lowerMime.includes('javascript') || lowerMime.includes('x-msdownload')) {
+  if (BLOCKED_MIME_FRAGMENTS.some((frag) => lowerMime.includes(frag))) {
     return {
       valid: false,
       error: 'Tipo de archivo bloqueado por política de seguridad.',

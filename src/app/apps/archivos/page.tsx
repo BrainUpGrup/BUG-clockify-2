@@ -13,35 +13,35 @@ export default function ArchivosHubPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#F8F6FC] flex items-center justify-center">
-        <p className="text-xs font-bold text-[#191654]">Cargando Área de Clientes IAIAHUB...</p>
+      <div className="flex-1 min-h-0 bg-[#F8F6FC] flex items-center justify-center">
+        <p className="text-sm font-bold text-[#191654]">Cargando Área de Clientes IAIAHUB...</p>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#F8F6FC] text-[#191654] flex flex-col">
-      {/* Banner discreto solo cuando la PM está probando la vista de empleado */}
+    <div className="flex-1 min-h-0 h-full overflow-hidden bg-[#F8F6FC] text-[#191654] flex flex-col">
+      {/* Banner corporativo cuando Project Manager está probando la vista de empleado */}
       {isManager && previewEmployeeView && (
-        <div className="w-full px-4 sm:px-6 pt-3">
-          <div className="bg-white border border-[#D8CFF0] rounded-2xl px-4 py-2.5 flex items-center justify-between gap-3 shadow-sm">
-            <p className="text-xs font-bold text-[#191654]">
-              Vista previa del modo <span className="text-[#8E0E75]">Empleado (solo carga)</span>
+        <div className="w-full px-4 sm:px-6 pt-3 shrink-0">
+          <div className="bg-gradient-to-r from-[#191654] via-[#3D1260] to-[#8E0E75] border-2 border-[#700B5C] rounded-2xl px-5 py-3 flex flex-wrap items-center justify-between gap-3 shadow-md text-white">
+            <p className="text-base font-extrabold">
+              Vista previa del modo <span className="text-purple-200 underline decoration-purple-300/60">Empleado (solo carga)</span>
             </p>
             <button
               type="button"
               onClick={() => setPreviewEmployeeView(false)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C] transition-colors"
+              className="inline-flex items-center gap-2 h-10 px-5 rounded-xl text-sm font-extrabold bg-white text-[#191654] hover:bg-[#EFE6FB] shadow-sm transition-colors"
             >
-              <Eye className="h-3.5 w-3.5" />
-              Volver al Panel PM
+              <Eye className="h-4 w-4 text-[#8E0E75]" />
+              Volver al Panel Project Manager
             </button>
           </div>
         </div>
       )}
 
-      {/* Contenido líquido al 100% (DM-03) sin barra superior redundante */}
-      <main className="w-full max-w-none px-4 sm:px-6 py-4 flex-1">
+      {/* Contenido líquido al 100% (DM-03) y vista estática sin scroll de página (DM-15) */}
+      <main className="w-full max-w-none px-4 sm:px-6 py-3.5 flex-1 min-h-0 overflow-hidden flex flex-col">
         {isManager && !previewEmployeeView ? (
           <PmWorkspace
             pmName={user?.full_name || user?.email || 'Project Manager'}

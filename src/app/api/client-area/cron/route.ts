@@ -19,6 +19,8 @@ import { ClientPublicationVersion } from '@/types/client-area';
 export const dynamic = 'force-dynamic';
 
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+// Margen de 23h entre recordatorios diarios para absorber el jitter normal del cron diario de Vercel Hobby
+const REMINDER_COOLDOWN_MS = 23 * 60 * 60 * 1000;
 
 async function authorizeCronOrManager(req: NextRequest): Promise<boolean> {
   const secret = process.env.CRON_SECRET?.trim();
@@ -67,7 +69,7 @@ async function runHourlyCron(req: NextRequest) {
 
       if (ver.last_reminder_sent_at) {
         const sinceLastReminderMs = nowMs - Date.parse(ver.last_reminder_sent_at);
-        if (sinceLastReminderMs < TWENTY_FOUR_HOURS_MS) continue;
+        if (sinceLastReminderMs < REMINDER_COOLDOWN_MS) continue;
       }
 
       const arr = pendingByCompany.get(ver.company_id) || [];

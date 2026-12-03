@@ -14,12 +14,21 @@ export const CLIENT_PORTAL_COOKIE_NAME = 'bug_client_portal_session';
 export const MAX_UPLOAD_SIZE_BYTES = 150 * 1024 * 1024; // 150 MB
 
 const BLOCKED_EXTENSIONS = new Set([
-  'exe', 'bat', 'cmd', 'com', 'msi', 'scr', 'pif', 'application',
-  'sh', 'bash', 'zsh', 'ps1', 'psm1', 'vbs', 'vbe', 'jse',
+  // Ejecutables e instaladores
+  'exe', 'msi', 'com', 'scr', 'pif', 'application', 'gadget',
+  'dll', 'so', 'dylib', 'jar', 'war', 'dmg', 'pkg', 'apk', 'app', 'deb', 'rpm',
+  // Scripts de sistema y accesos directos
+  'bat', 'cmd', 'ps1', 'psm1', 'sh', 'bash', 'zsh', 'vbs', 'vbe', 'jse', 'wsf', 'wsh',
+  'hta', 'reg', 'lnk', 'inf', 'scf',
+  // Páginas web, código ejecutable y formatos técnicos bloqueados
+  'html', 'htm', 'xhtml', 'shtml',
   'js', 'mjs', 'cjs', 'ts', 'jsx', 'tsx',
   'php', 'phtml', 'phar', 'asp', 'aspx', 'jsp', 'jspx',
-  'html', 'htm', 'xhtml', 'shtml',
-  'dll', 'so', 'dylib', 'jar', 'war',
+  'xml', 'json',
+  // Documentos de Office con macros
+  'docm', 'xlsm', 'pptm', 'dotm', 'xltm', 'potm', 'xlam', 'ppam', 'sldm',
+  // Imágenes de disco y contenedores de sistema
+  'iso', 'img', 'vhd', 'vhdx', 'cab', 'vmdk', 'ova', 'ovf',
 ]);
 
 const ALLOWED_EXTENSIONS = new Set([
@@ -27,9 +36,9 @@ const ALLOWED_EXTENSIONS = new Set([
   'jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'tiff', 'tif', 'bmp', 'ico', 'svg',
   // Video y audio
   'mp4', 'mov', 'webm', 'm4v', 'avi', 'mkv', 'mp3', 'wav', 'm4a', 'aac', 'ogg',
-  // Documentos e informes
+  // Documentos e informes (sin macros ni JSON/XML)
   'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp',
-  'txt', 'csv', 'rtf', 'md', 'json',
+  'txt', 'csv', 'rtf', 'md',
   // Diseno y empaquetado de agencia
   'psd', 'ai', 'eps', 'indd', 'fig', 'sketch', 'xd', 'afdesign', 'afphoto',
   'zip', 'rar', '7z',
@@ -116,9 +125,26 @@ export function validateUploadedFile(
     };
   }
 
-  // Bloqueo preventivo de SVG con MIME peligroso o HTML camuflado
+  // Bloqueo preventivo de MIME peligrosos (ejecutables, scripts, macros, HTML, JSON/XML, imágenes de disco)
   const lowerMime = (mimeType || '').toLowerCase();
-  if (lowerMime.includes('text/html') || lowerMime.includes('javascript')) {
+  if (
+    lowerMime.includes('text/html') ||
+    lowerMime.includes('application/xhtml') ||
+    lowerMime.includes('javascript') ||
+    lowerMime.includes('ecmascript') ||
+    lowerMime.includes('x-msdownload') ||
+    lowerMime.includes('x-dosexec') ||
+    lowerMime.includes('x-executable') ||
+    lowerMime.includes('x-msi') ||
+    lowerMime.includes('x-sh') ||
+    lowerMime.includes('macroenabled') ||
+    lowerMime.includes('x-iso9660-image') ||
+    lowerMime.includes('x-apple-diskimage') ||
+    lowerMime.includes('vnd.android.package-archive') ||
+    lowerMime.includes('application/xml') ||
+    lowerMime.includes('text/xml') ||
+    lowerMime.includes('application/json')
+  ) {
     return {
       valid: false,
       error: 'Tipo MIME bloqueado por seguridad.',

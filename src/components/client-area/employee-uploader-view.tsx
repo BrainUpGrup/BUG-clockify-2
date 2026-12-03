@@ -165,7 +165,7 @@ export function EmployeeUploaderView() {
     }
     const pending = items.filter((it) => it.status === 'queued' || it.status === 'error' || it.status === 'cancelled');
     if (pending.length === 0) {
-      notify('Añade al menos un archivo para enviar a la cola de la PM.', { type: 'info' });
+      notify('Añade al menos un archivo para enviar a la cola de Project Manager.', { type: 'info' });
       return;
     }
 
@@ -196,181 +196,195 @@ export function EmployeeUploaderView() {
       : 0;
 
   return (
-    <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-      {/* Columna Izquierda: Selector de cliente + Zona de arrastre */}
-      <div className="lg:col-span-7 bg-white border border-[#D8CFF0] rounded-2xl p-5 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EAE4F7]">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#8E0E75]">
-              Envío rápido a cola privada PM
-            </p>
-            <h2 className="text-lg font-extrabold text-[#191654]">
-              Subir archivos de trabajo
-            </h2>
+    <div className="w-full flex-1 min-h-0 h-full grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch overflow-hidden">
+      {/* Columna Izquierda: Selector de cliente + Zona de arrastre (Recuadro Ciruela Corporativo) */}
+      <div className="lg:col-span-7 h-full min-h-0 bg-white border-2 border-[#8E0E75]/55 rounded-2xl overflow-hidden shadow-md flex flex-col">
+        <div className="bg-gradient-to-r from-[#8E0E75] to-[#6B106A] px-5 py-3.5 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-white/15 border-2 border-white/25 flex items-center justify-center shrink-0">
+              <CloudUpload className="h-6 w-6 text-white" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-2xl font-extrabold leading-tight">
+                Subir archivos de trabajo
+              </h2>
+              <p className="text-sm text-purple-100 font-medium">
+                Envío rápido a cola privada de Project Manager
+              </p>
+            </div>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#F8F6FC] text-[#191654] border border-[#D8CFF0]">
-            <HardDrive className="h-3.5 w-3.5 text-[#8E0E75]" />
+
+          <span className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-extrabold bg-white/15 border-2 border-white/30 text-white shrink-0">
+            <HardDrive className="h-4 w-4 text-purple-200" />
             {storageMode === 'google_drive' ? 'Google Drive 5 TB' : 'Almacenamiento Local'}
           </span>
         </div>
 
-        {/* Paso 1: Elegir Cliente */}
-        <div className="space-y-1.5">
-          <label className="text-xs font-bold text-[#191654] flex items-center gap-1.5">
-            <Building2 className="h-3.5 w-3.5 text-[#8E0E75]" />
-            1. Cliente destino
-          </label>
-          <AppSelect
-            value={selectedCompanyId}
-            onChange={setSelectedCompanyId}
-            options={selectOptions}
-            placeholder={loadingCompanies ? 'Cargando clientes autorizados...' : 'Selecciona el cliente (código y nombre)'}
-            searchable
-            disabled={loadingCompanies || isUploadingBatch}
-          />
-          {selectedCompany && (
-            <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[#F8F6FC] border border-[#D8CFF0]">
-              <CompanyLogo
-                companyId={selectedCompany.id}
-                name={selectedCompany.name}
-                logoUrl={selectedCompany.logo_url}
-                size="sm"
-                interactive
-                welcomeTrigger
-              />
-              <div className="min-w-0">
-                <p className="text-xs font-extrabold text-[#191654] truncate">
-                  {selectedCompany.name}
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Código <span className="font-bold text-[#8E0E75]">{selectedCompany.client_code}</span> · Solo tu PM verá estos archivos antes de publicarlos
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Paso 2: Arrastrar archivos o carpetas */}
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setIsDragging(false);
-            if (e.dataTransfer.files?.length) {
-              enqueueFiles(e.dataTransfer.files);
-            }
-          }}
-          className={`rounded-2xl border-2 border-dashed p-5 text-center transition-colors ${
-            isDragging
-              ? 'border-[#8E0E75] bg-[#F4EFFA]'
-              : 'border-[#D8CFF0] bg-[#FAF8FE] hover:border-[#8E0E75]/60'
-          }`}
-        >
-          <div className="mx-auto w-11 h-11 rounded-xl bg-gradient-to-br from-[#191654] to-[#8E0E75] text-white flex items-center justify-center mb-2.5 shadow-sm">
-            <CloudUpload className="h-5 w-5" />
-          </div>
-          <p className="text-sm font-bold text-[#191654]">
-            Arrastra aquí archivos o carpetas completas
-          </p>
-          <p className="text-xs text-slate-500 mt-1">
-            Subida directa reanudable hasta <span className="font-bold text-[#191654]">{formatFileSize(maxFileBytes)}</span> por archivo
-          </p>
-
-          <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isUploadingBatch}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#8E0E75] text-white hover:bg-[#700B5C] transition-colors disabled:opacity-50"
-            >
-              <FileUp className="h-3.5 w-3.5" />
-              Seleccionar archivos
-            </button>
-            <button
-              type="button"
-              onClick={() => folderInputRef.current?.click()}
-              disabled={isUploadingBatch}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-white text-[#191654] border border-[#D8CFF0] hover:bg-[#F8F6FC] transition-colors disabled:opacity-50"
-            >
-              <FolderUp className="h-3.5 w-3.5 text-[#8E0E75]" />
-              Seleccionar carpeta
-            </button>
-          </div>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              if (e.target.files) enqueueFiles(e.target.files);
-              e.target.value = '';
-            }}
-          />
-          <input
-            ref={folderInputRef}
-            type="file"
-            multiple
-            // @ts-expect-error webkitdirectory es atributo estándar de navegadores para subir carpetas
-            webkitdirectory=""
-            directory=""
-            className="hidden"
-            onChange={(e) => {
-              if (e.target.files) enqueueFiles(e.target.files);
-              e.target.value = '';
-            }}
-          />
-        </div>
-
-        {/* Nota opcional interna para la PM */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-          <div className="sm:col-span-8">
-            <label className="text-[11px] font-bold text-slate-600 block mb-1">
-              Nota interna opcional para la PM (el cliente nunca la verá)
+        <div className="p-5 flex-1 min-h-0 flex flex-col justify-between gap-4 overflow-y-auto">
+          {/* Paso 1: Elegir Cliente */}
+          <div className="space-y-1.5 shrink-0">
+            <label className="text-sm font-extrabold text-[#191654] uppercase tracking-wide flex items-center gap-2">
+              <Building2 className="h-4 w-4 text-[#8E0E75]" />
+              1. Cliente destino
             </label>
+            <AppSelect
+              value={selectedCompanyId}
+              onChange={setSelectedCompanyId}
+              options={selectOptions}
+              placeholder={loadingCompanies ? 'Cargando clientes autorizados...' : 'Selecciona el cliente destino...'}
+              searchable
+              disabled={loadingCompanies || isUploadingBatch}
+            />
+            {selectedCompany && (
+              <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[#F7F2FD] border-2 border-[#CBB5EC]">
+                <div className="w-9 h-9 rounded-xl bg-white border border-[#D8CFF0] p-1 flex items-center justify-center shrink-0">
+                  <CompanyLogo
+                    companyId={selectedCompany.id}
+                    name={selectedCompany.name}
+                    logoUrl={selectedCompany.logo_url}
+                    size="lg"
+                    interactive
+                    welcomeTrigger
+                  />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-base font-extrabold text-[#191654] truncate">
+                    {selectedCompany.name}
+                  </p>
+                  <p className="text-xs font-semibold text-slate-600">
+                    Solo tu Project Manager verá estos archivos antes de publicarlos al cliente
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Paso 2: Arrastrar archivos o carpetas */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              if (e.dataTransfer.files?.length) {
+                enqueueFiles(e.dataTransfer.files);
+              }
+            }}
+            className={`flex-1 min-h-[175px] rounded-2xl border-2 border-dashed p-5 text-center flex flex-col items-center justify-center transition-all ${
+              isDragging
+                ? 'border-[#8E0E75] bg-[#EFE6FB] scale-[1.01]'
+                : 'border-[#BFA8E8] bg-[#F7F2FD] hover:border-[#8E0E75]'
+            }`}
+          >
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-gradient-to-br from-[#191654] to-[#8E0E75] text-white flex items-center justify-center mb-3 shadow-md">
+              <CloudUpload className="h-7 w-7" />
+            </div>
+            <p className="text-xl font-extrabold text-[#191654]">
+              Arrastra aquí archivos o carpetas completas
+            </p>
+            <p className="text-sm sm:text-base text-slate-700 font-medium mt-1">
+              Subida directa reanudable hasta{' '}
+              <span className="font-extrabold text-[#8E0E75]">{formatFileSize(maxFileBytes)}</span> por archivo
+            </p>
+
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isUploadingBatch}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-base font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C] shadow-md transition-colors disabled:opacity-50"
+              >
+                <FileUp className="h-5 w-5" />
+                Seleccionar archivos
+              </button>
+              <button
+                type="button"
+                onClick={() => folderInputRef.current?.click()}
+                disabled={isUploadingBatch}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-base font-extrabold bg-white text-[#191654] border-2 border-[#8E0E75] hover:bg-[#EFE6FB] transition-colors disabled:opacity-50"
+              >
+                <FolderUp className="h-5 w-5 text-[#8E0E75]" />
+                Seleccionar carpeta
+              </button>
+            </div>
+
             <input
-              type="text"
-              value={internalNote}
-              onChange={(e) => setInternalNote(e.target.value.slice(0, 200))}
-              placeholder="Ej. Artes finales revisados para campaña de diciembre..."
-              disabled={isUploadingBatch}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#D8CFF0] bg-white text-[#191654] focus:outline-none focus:ring-2 focus:ring-[#8E0E75]/30 focus:border-[#8E0E75]"
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) enqueueFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <input
+              ref={folderInputRef}
+              type="file"
+              multiple
+              // @ts-expect-error webkitdirectory es atributo estándar de navegadores para subir carpetas
+              webkitdirectory=""
+              directory=""
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) enqueueFiles(e.target.files);
+                e.target.value = '';
+              }}
             />
           </div>
-          <div className="sm:col-span-4">
-            <button
-              type="button"
-              onClick={handleStartUpload}
-              disabled={!selectedCompanyId || pendingCount === 0 || isUploadingBatch}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold bg-gradient-to-r from-[#191654] to-[#8E0E75] text-white hover:opacity-95 transition-opacity disabled:opacity-40"
-            >
-              <CloudUpload className="h-4 w-4" />
-              {isUploadingBatch ? `Enviando (${totalProgress}%)` : `Enviar a cola (${pendingCount})`}
-            </button>
-          </div>
-        </div>
 
-        <div className="flex items-start gap-2 text-[11px] text-slate-500 bg-[#F8F6FC] rounded-xl px-3 py-2 border border-[#EAE4F7]">
-          <Info className="h-3.5 w-3.5 text-[#8E0E75] shrink-0 mt-0.5" />
-          <span>
-            <strong className="text-[#191654]">Formatos admitidos:</strong>{' '}
-            {allowedFormats || 'PDF, Office, imágenes, vídeo, audio, diseño (AI/PSD/INDD) y ZIP.'}
-          </span>
+          {/* Nota opcional interna para Project Manager + Botón Enviar */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end shrink-0">
+            <div className="sm:col-span-8">
+              <label className="text-sm font-extrabold text-[#191654] block mb-1">
+                Nota interna opcional para Project Manager (el cliente nunca la verá)
+              </label>
+              <input
+                type="text"
+                value={internalNote}
+                onChange={(e) => setInternalNote(e.target.value.slice(0, 200))}
+                placeholder="Ej. Artes finales revisados para campaña de diciembre..."
+                disabled={isUploadingBatch}
+                className="w-full px-4 py-2.5 text-base font-medium rounded-xl border-2 border-[#D8CFF0] bg-white text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <button
+                type="button"
+                onClick={handleStartUpload}
+                disabled={!selectedCompanyId || pendingCount === 0 || isUploadingBatch}
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-base font-extrabold bg-gradient-to-r from-[#191654] to-[#8E0E75] text-white hover:opacity-95 shadow-md transition-opacity disabled:opacity-40"
+              >
+                <CloudUpload className="h-5 w-5" />
+                {isUploadingBatch ? `Enviando (${totalProgress}%)` : `Enviar a cola (${pendingCount})`}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 bg-[#F8F6FC] rounded-xl px-4 py-2.5 border-2 border-[#EAE4F7] shrink-0">
+            <Info className="h-4 w-4 text-[#8E0E75] shrink-0 mt-0.5" />
+            <span>
+              <strong className="text-[#191654] font-extrabold">Formatos admitidos:</strong>{' '}
+              {allowedFormats || 'PDF, Office, imágenes, vídeo, audio, diseño (AI/PSD/INDD) y ZIP.'}
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Columna Derecha: Lista de carga con progreso por archivo y confirmación */}
-      <div className="lg:col-span-5 bg-white border border-[#D8CFF0] rounded-2xl p-5 shadow-sm flex flex-col max-h-[calc(100vh-175px)]">
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EAE4F7]">
-          <div>
-            <h3 className="text-sm font-extrabold text-[#191654]">
-              Lista de envío ({items.length})
+      {/* Columna Derecha: Lista de carga con progreso por archivo y confirmación (Recuadro Índigo Corporativo) */}
+      <div className="lg:col-span-5 h-full min-h-0 bg-white border-2 border-[#191654]/35 rounded-2xl overflow-hidden shadow-md flex flex-col">
+        <div className="bg-gradient-to-r from-[#191654] to-[#2B2580] px-5 py-3.5 text-white flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <h3 className="text-2xl font-extrabold leading-tight flex items-center gap-2.5">
+              <span>Lista de envío</span>
+              <span className="px-3 py-0.5 rounded-full text-base font-extrabold bg-white text-[#191654] tabular-nums">
+                {items.length}
+              </span>
             </h3>
-            <p className="text-[11px] text-slate-500 tabular-nums">
+            <p className="text-sm text-purple-100 font-medium tabular-nums">
               {doneCount} recibidos · {formatFileSize(totalBytes)} totales
             </p>
           </div>
@@ -378,129 +392,133 @@ export function EmployeeUploaderView() {
             <button
               type="button"
               onClick={() => setItems([])}
-              className="text-[11px] font-bold text-slate-500 hover:text-[#8E0E75] inline-flex items-center gap-1"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-extrabold bg-white/15 border-2 border-white/30 text-white hover:bg-rose-600 hover:border-rose-600 transition-colors shrink-0"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 className="h-4 w-4" />
               Limpiar lista
             </button>
           )}
         </div>
 
-        {/* Barra de progreso total del lote */}
-        {items.length > 0 && (
-          <div className="mt-3 mb-2">
-            <div className="flex items-center justify-between text-[11px] font-bold mb-1">
-              <span className="text-[#191654]">Progreso total del lote</span>
-              <span className="text-[#8E0E75] tabular-nums">{totalProgress}%</span>
-            </div>
-            <div className="h-2 w-full rounded-full bg-[#EAE4F7] overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-[#191654] to-[#8E0E75] transition-all duration-300"
-                style={{ width: `${totalProgress}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Confirmación clara cuando ya se enviaron archivos */}
-        {doneCount > 0 && pendingCount === 0 && !isUploadingBatch && (
-          <div className="my-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-2.5">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-            <div className="text-xs text-emerald-900">
-              <p className="font-extrabold">Enviado a la cola privada de la PM</p>
-              <p className="text-[11px] text-emerald-700 mt-0.5">
-                La Project Manager revisará los archivos, añadirá su descripción y decidirá cuándo publicarlos al cliente.
-              </p>
-            </div>
-          </div>
-        )}
-
-        <div className="flex-1 overflow-y-auto space-y-2 mt-2 pr-1">
-          {items.length === 0 ? (
-            <div className="py-10 text-center space-y-2">
-              <ShieldCheck className="h-8 w-8 text-[#D8CFF0] mx-auto" />
-              <p className="text-xs font-bold text-slate-600">Sin archivos seleccionados todavía</p>
-              <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
-                Esta vista es de solo carga privada: por confidencialidad no se muestran entregas anteriores ni datos de clientes.
-              </p>
-            </div>
-          ) : (
-            items.map((item) => (
-              <div
-                key={item.localId}
-                className="p-2.5 rounded-xl border border-[#EAE4F7] bg-[#FAF8FE] space-y-1.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#191654] truncate" title={item.relativePath || item.file.name}>
-                      {item.relativePath || item.file.name}
-                    </p>
-                    <p className="text-[10px] text-slate-500 tabular-nums">
-                      {formatFileSize(item.file.size)}
-                      {item.status === 'done' && (
-                        <span className="ml-2 text-emerald-700 font-bold">Recibido en cola PM</span>
-                      )}
-                      {item.status === 'uploading' && (
-                        <span className="ml-2 text-[#8E0E75] font-bold">Subiendo {item.progress}%</span>
-                      )}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {(item.status === 'error' || item.status === 'cancelled') && (
-                      <button
-                        type="button"
-                        onClick={() => uploadSingleItem(item, `retry_${Date.now().toString(36)}`)}
-                        title="Reintentar archivo"
-                        className="p-1 rounded-lg bg-white border border-[#D8CFF0] text-[#8E0E75] hover:bg-[#F8F6FC]"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                    {item.status === 'uploading' ? (
-                      <button
-                        type="button"
-                        onClick={() => handleCancelItem(item.localId)}
-                        title="Cancelar"
-                        className="p-1 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveItem(item.localId)}
-                        title="Quitar de la lista"
-                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-white"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {item.status === 'error' && item.error && (
-                  <p className="text-[11px] text-rose-600 font-semibold flex items-center gap-1">
-                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                    {item.error}
-                  </p>
-                )}
-
-                <div className="h-1.5 w-full rounded-full bg-[#EAE4F7] overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-200 ${
-                      item.status === 'done'
-                        ? 'bg-emerald-500'
-                        : item.status === 'error'
-                        ? 'bg-rose-500'
-                        : 'bg-[#8E0E75]'
-                    }`}
-                    style={{ width: `${item.status === 'done' ? 100 : item.progress}%` }}
-                  />
-                </div>
+        <div className="p-6 flex-1 flex flex-col min-h-0">
+          {/* Barra de progreso total del lote */}
+          {items.length > 0 && (
+            <div className="mb-4 shrink-0">
+              <div className="flex items-center justify-between text-sm font-extrabold mb-1.5">
+                <span className="text-[#191654]">Progreso total del lote</span>
+                <span className="text-[#8E0E75] tabular-nums">{totalProgress}%</span>
               </div>
-            ))
+              <div className="h-2.5 w-full rounded-full bg-[#EAE4F7] overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-[#191654] to-[#8E0E75] transition-all duration-300"
+                  style={{ width: `${totalProgress}%` }}
+                />
+              </div>
+            </div>
           )}
+
+          {/* Confirmación clara cuando ya se enviaron archivos */}
+          {doneCount > 0 && pendingCount === 0 && !isUploadingBatch && (
+            <div className="mb-4 p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-300 flex items-start gap-3 shrink-0">
+              <CheckCircle2 className="h-6 w-6 text-[#3BB54A] shrink-0 mt-0.5" />
+              <div className="text-sm text-emerald-950">
+                <p className="font-extrabold text-base">Enviado a la cola privada de Project Manager</p>
+                <p className="text-sm text-emerald-800 mt-0.5 font-medium">
+                  Project Manager revisará los archivos, añadirá su descripción y decidirá cuándo publicarlos al cliente.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+            {items.length === 0 ? (
+              <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center px-6 space-y-3">
+                <div className="w-16 h-16 rounded-2xl bg-[#F3EEFA] border-2 border-[#D8CFF0] flex items-center justify-center">
+                  <ShieldCheck className="h-9 w-9 text-[#8E0E75]" />
+                </div>
+                <p className="text-xl font-extrabold text-[#191654]">Sin archivos seleccionados todavía</p>
+                <p className="text-sm sm:text-base font-medium text-slate-600 max-w-sm leading-relaxed">
+                  Esta vista es de solo carga privada: por confidencialidad no se muestran entregas anteriores ni datos de clientes.
+                </p>
+              </div>
+            ) : (
+              items.map((item) => (
+                <div
+                  key={item.localId}
+                  className="p-4 rounded-xl border-2 border-[#EAE4F7] bg-[#FAF8FE] space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <p className="text-base font-extrabold text-[#191654] truncate" title={item.relativePath || item.file.name}>
+                        {item.relativePath || item.file.name}
+                      </p>
+                      <p className="text-xs sm:text-sm font-semibold text-slate-600 tabular-nums mt-0.5">
+                        {formatFileSize(item.file.size)}
+                        {item.status === 'done' && (
+                          <span className="ml-2 text-emerald-700 font-extrabold">Recibido en cola Project Manager</span>
+                        )}
+                        {item.status === 'uploading' && (
+                          <span className="ml-2 text-[#8E0E75] font-extrabold">Subiendo {item.progress}%</span>
+                        )}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {(item.status === 'error' || item.status === 'cancelled') && (
+                        <button
+                          type="button"
+                          onClick={() => uploadSingleItem(item, `retry_${Date.now().toString(36)}`)}
+                          title="Reintentar archivo"
+                          className="p-1.5 rounded-lg bg-white border border-[#D8CFF0] text-[#8E0E75] hover:bg-[#F8F6FC]"
+                        >
+                          <RefreshCw className="h-4 w-4" />
+                        </button>
+                      )}
+                      {item.status === 'uploading' ? (
+                        <button
+                          type="button"
+                          onClick={() => handleCancelItem(item.localId)}
+                          title="Cancelar"
+                          className="p-1.5 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveItem(item.localId)}
+                          title="Quitar de la lista"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-white"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {item.status === 'error' && item.error && (
+                    <p className="text-sm text-rose-700 font-bold flex items-center gap-1.5">
+                      <AlertCircle className="h-4 w-4 shrink-0" />
+                      {item.error}
+                    </p>
+                  )}
+
+                  <div className="h-2 w-full rounded-full bg-[#EAE4F7] overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-200 ${
+                        item.status === 'done'
+                          ? 'bg-[#3BB54A]'
+                          : item.status === 'error'
+                          ? 'bg-rose-600'
+                          : 'bg-[#8E0E75]'
+                      }`}
+                      style={{ width: `${item.status === 'done' ? 100 : item.progress}%` }}
+                    />
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       </div>
     </div>

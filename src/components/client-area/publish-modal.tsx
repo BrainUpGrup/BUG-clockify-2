@@ -217,7 +217,7 @@ export function PublishModal({
         <div className="bg-gradient-to-r from-[#191654] to-[#8E0E75] px-5 py-3 flex items-center justify-between text-white">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-purple-200">
-              {company.client_code} · Publicación controlada PM
+              {company.client_code} · Publicación controlada Project Manager
             </p>
             <h2 className="text-base font-extrabold">
               Publicar para {company.name} ({queueItems.length}{' '}

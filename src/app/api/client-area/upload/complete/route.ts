@@ -239,14 +239,14 @@ export async function POST(req: NextRequest) {
       actorRole,
       party: 'brainup',
       fileName: validation.sanitizedName,
-      folderPath: 'Cola privada PM',
+      folderPath: 'Cola privada Project Manager',
       queueUploadId: queueUpload.id,
       batchId,
       details: {
         summary:
           targetScope === 'pm_direct'
-            ? 'Archivo cargado directamente por la PM en cola privada'
-            : 'Archivo enviado a la cola privada de la PM',
+            ? 'Archivo cargado directamente por Project Manager en cola privada'
+            : 'Archivo enviado a la cola privada de Project Manager',
         relative_path: validation.sanitizedRelativePath,
       },
     });

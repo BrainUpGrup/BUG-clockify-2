@@ -488,7 +488,8 @@ export function Navbar() {
           </div>
         </Link>
 
-        {/* Widget Izquierdo: Empresa Fijada y Temporizador (Compacto en portátiles, extendido en 2xl) */}
+        {/* Widget Izquierdo: Empresa Fijada y Temporizador (oculto para rol Coordinador y vista /dashboard/coordinator) */}
+        {user?.role !== 'coordinator' && !isCoordinatorActive && (
         <div
           style={
             activeCompanyTheme
@@ -622,6 +623,7 @@ export function Navbar() {
             </button>
           </div>
         </div>
+        )}
 
         {/* Navigation Links con Pastilla Morada Deslizante y Contención Responsive (no desborda a la derecha) */}
         <nav 

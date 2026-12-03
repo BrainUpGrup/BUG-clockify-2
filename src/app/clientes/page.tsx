@@ -8,6 +8,7 @@ import {
   CalendarClock,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
   ChevronRight,
   Clock,
   CloudUpload,
@@ -29,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatedDownloadIcon } from '@/components/ui/animated-download-icon';
+import { AppSlideTabs } from '@/components/ui/app-slide-tabs';
 import { CompanyLogo } from '@/components/ui/company-logo';
 import { notify } from '@/lib/feedback';
 import { uploadFileResumableV3 } from '@/lib/client-area/resumable-uploader';
@@ -78,7 +80,7 @@ interface PortalUploadRow {
 
 export default function ClientAreaPortalPage() {
   const router = useRouter();
-  const [section, setSection] = useState<'inicio' | 'archivos' | 'material' | 'empresa'>('inicio');
+  const [section, setSection] = useState<'inicio' | 'empresa'>('inicio');
 
   const [loading, setLoading] = useState(true);
   const [account, setAccount] = useState<PublicClientAccount | null>(null);
@@ -92,9 +94,8 @@ export default function ClientAreaPortalPage() {
     clientMaterialCount: 0,
   });
 
-  // Navegación Mis archivos
-  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
-  const [fileFilter, setFileFilter] = useState<'all' | 'new' | 'pending'>('all');
+  // Filtros y selección múltiple en Archivos recibidos por Brain Up
+  const [trafficFilter, setTrafficFilter] = useState<'all' | 'red' | 'amber' | 'green'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectMode, setSelectMode] = useState(false);
   const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(new Set());
@@ -111,6 +112,7 @@ export default function ClientAreaPortalPage() {
   const [uploadQueue, setUploadQueue] = useState<PortalUploadRow[]>([]);
   const [isUploadingMaterial, setIsUploadingMaterial] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [showSentAccordion, setShowSentAccordion] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
 
@@ -220,44 +222,6 @@ export default function ClientAreaPortalPage() {
     }
   };
 
-  // Breadcrumb actual en Mis archivos
-  const breadcrumb = useMemo(() => {
-    const byId = new Map(folders.map((f) => [f.id, f]));
-    const chain: PortalFolder[] = [];
-    let curr = currentFolderId ? byId.get(currentFolderId) : undefined;
-    let guard = 0;
-    while (curr && guard < 10) {
-      chain.unshift(curr);
-      curr = curr.parent_id ? byId.get(curr.parent_id) : undefined;
-      guard++;
-    }
-    return chain;
-  }, [folders, currentFolderId]);
-
-  const childFolders = useMemo(
-    () => folders.filter((f) => (currentFolderId ? f.parent_id === currentFolderId : !f.parent_id)),
-    [folders, currentFolderId]
-  );
-
-  // Archivos visibles en Mis archivos
-  const visibleFiles = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return files.filter((f) => {
-      if (fileFilter === 'new' && !f.is_new_for_account) return false;
-      if (fileFilter === 'pending' && !f.is_pending_download) return false;
-      if (q) {
-        const hay = `${f.file_name} ${f.description} ${f.folder_path || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      } else if (currentFolderId) {
-        if (f.folder_id !== currentFolderId) return false;
-      } else if (fileFilter === 'all') {
-        // En raíz con filtro Todos, mostrar archivos recientes de cualquier carpeta
-        return true;
-      }
-      return true;
-    });
-  }, [files, fileFilter, searchQuery, currentFolderId]);
-
   // Carpetas de Material del cliente
   const clientMaterialFolders = useMemo(
     () => folders.filter((f) => f.folder_kind === 'client_material'),
@@ -276,6 +240,55 @@ export default function ClientAreaPortalPage() {
       ),
     [files, activeMaterialFolderId]
   );
+
+  // Archivos recibidos desde Brain Up con lógica de semáforo:
+  // ROJO = caduca pronto (<= 3 días / < 24h)
+  // AMARILLO = aún pendiente de descargar
+  // VERDE = descargado y sin caducidad próxima
+  const receivedFromBrainUp = useMemo(() => {
+    const rank = (tone: 'red' | 'amber' | 'green') => (tone === 'red' ? 0 : tone === 'amber' ? 1 : 2);
+    return files
+      .filter((f) => f.source_origin !== 'client')
+      .map((f) => {
+        const exp = describeRemainingExpiry(f.expires_at);
+        const isExpiringSoon =
+          exp.urgency === 'critical' || exp.urgency === 'warning' || exp.urgency === 'expired';
+        const tone: 'red' | 'amber' | 'green' = isExpiringSoon
+          ? 'red'
+          : f.is_pending_download
+          ? 'amber'
+          : 'green';
+        return { file: f, exp, tone };
+      })
+      .sort((a, b) => {
+        if (rank(a.tone) !== rank(b.tone)) return rank(a.tone) - rank(b.tone);
+        return Date.parse(b.file.published_at) - Date.parse(a.file.published_at);
+      });
+  }, [files]);
+
+  const trafficCounts = useMemo(() => {
+    let red = 0;
+    let amber = 0;
+    let green = 0;
+    for (const item of receivedFromBrainUp) {
+      if (item.tone === 'red') red++;
+      else if (item.tone === 'amber') amber++;
+      else green++;
+    }
+    return { red, amber, green };
+  }, [receivedFromBrainUp]);
+
+  const visibleReceivedFromBrainUp = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return receivedFromBrainUp.filter(({ file, tone }) => {
+      if (trafficFilter !== 'all' && tone !== trafficFilter) return false;
+      if (q) {
+        const hay = `${file.file_name} ${file.description} ${file.folder_path || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [receivedFromBrainUp, trafficFilter, searchQuery]);
 
   // Subida de archivos/carpetas del cliente con recuperación individual por archivo fallido
   const enqueueClientFiles = (list: FileList | File[]) => {
@@ -408,643 +421,139 @@ export default function ClientAreaPortalPage() {
 
   if (loading || !company || !account) {
     return (
-      <div className="min-h-screen bg-[#F8F6FC] flex items-center justify-center">
-        <p className="text-sm font-bold text-[#191654]">Cargando tu Área de Clientes...</p>
+      <div className="h-screen max-h-screen overflow-hidden bg-[#F8F6FC] flex items-center justify-center">
+        <p className="text-base font-bold text-[#191654]">Cargando tu Área de Clientes...</p>
       </div>
     );
   }
 
-  const proyectosFolder = folders.find((f) => f.folder_kind === 'project' && !f.parent_id);
-  const documentacionFolder = folders.find((f) => f.folder_kind === 'documentation' && !f.parent_id);
-  const materialFolder = folders.find((f) => f.folder_kind === 'client_material' && !f.parent_id);
-
-  const openFolderInFiles = (folderId: string | null, filter: 'all' | 'new' | 'pending' = 'all') => {
-    setCurrentFolderId(folderId);
-    setFileFilter(filter);
-    setSection('archivos');
-  };
-
   return (
-    <div className="min-h-screen bg-[#F8F6FC] text-[#191654] flex flex-col">
-      {/* Cabecera limpia y clara del Área de Clientes */}
-      <header className="w-full bg-white border-b border-[#D8CFF0] sticky top-0 z-30">
-        <div className="w-full px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <CompanyLogo
-              companyId={company.id}
-              name={company.name}
-              logoUrl={company.logo_url}
-              size="md"
-              interactive
-              welcomeTrigger
-            />
+    <div className="h-screen max-h-screen overflow-hidden bg-[#F5F2FB] text-[#191654] flex flex-col">
+      {/* Cabecera GRANDE en Blanco Puro (DM-13 + DM-17) */}
+      <header className="w-full bg-white border-b-2 border-[#D8CFF0] shadow-xs shrink-0 z-30">
+        <div className="w-full px-5 sm:px-8 lg:px-10 py-4 sm:py-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white border-2 border-[#D8CFF0] p-2 flex items-center justify-center shrink-0 shadow-xs">
+              <CompanyLogo
+                companyId={company.id}
+                name={company.name}
+                logoUrl={company.logo_url}
+                size="lg"
+                interactive
+                welcomeTrigger
+              />
+            </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-base font-extrabold text-[#191654] truncate">{company.name}</span>
-                <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#F8F6FC] border border-[#D8CFF0] text-[#8E0E75] tabular-nums">
-                  {company.client_code}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 truncate">
+              <span className="block text-2xl sm:text-3xl font-extrabold text-[#191654] leading-tight truncate">
+                {company.name}
+              </span>
+              <p className="text-sm sm:text-base font-semibold text-slate-600 truncate mt-0.5">
                 Área de Clientes Brain Up Grup · {account.full_name}
               </p>
             </div>
           </div>
 
-          {/* 4 Secciones exactas V3 (sin chat, sin aprobaciones ni tareas) */}
-          <nav aria-label="Navegación principal" className="flex flex-wrap items-center gap-1 bg-[#F8F6FC] p-1 rounded-2xl border border-[#D8CFF0]">
-            {(
-              [
-                { id: 'inicio', label: 'Inicio', icon: Home },
+          {/* 2 Pestañas extra anchas con selector deslizante */}
+          <nav aria-label="Navegación principal" className="flex-1 flex justify-center min-w-[320px] max-w-xl">
+            <AppSlideTabs
+              value={section}
+              onChange={(next) => setSection(next)}
+              variant="gradient"
+              size="lg"
+              surface="lilac"
+              className="!flex w-full shadow-xs"
+              itemClassName="flex-1 min-w-[160px]"
+              options={[
                 {
-                  id: 'archivos',
-                  label: 'Mis archivos',
-                  icon: FolderOpen,
-                  newDot: summary.newCount > 0,
-                  badge: summary.newCount || undefined,
+                  value: 'inicio',
+                  label: 'Inicio',
+                  icon: <Home className="h-5 w-5" />,
+                  badge:
+                    trafficCounts.red + trafficCounts.amber > 0
+                      ? trafficCounts.red + trafficCounts.amber
+                      : undefined,
+                  badgeTone: trafficCounts.red > 0 ? 'rose' : 'green',
                 },
-                { id: 'material', label: 'Material del cliente', icon: Upload },
-                { id: 'empresa', label: 'Mi empresa', icon: Building2 },
-              ] as const
-            ).map((nav) => {
-              const Icon = nav.icon;
-              const active = section === nav.id;
-              return (
-                <button
-                  key={nav.id}
-                  type="button"
-                  onClick={() => setSection(nav.id)}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-colors focus:outline-none focus:ring-2 focus:ring-[#8E0E75] ${
-                    active
-                      ? 'bg-gradient-to-r from-[#191654] to-[#8E0E75] text-white shadow-sm'
-                      : 'text-[#191654] hover:bg-white'
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                  <span>{nav.label}</span>
-                  {'newDot' in nav && nav.newDot && (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-600 text-white tabular-nums">
-                      <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                      {nav.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+                {
+                  value: 'empresa',
+                  label: 'Mi empresa',
+                  icon: <Building2 className="h-5 w-5" />,
+                },
+              ]}
+            />
           </nav>
 
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-white border border-[#D8CFF0] text-[#191654] hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 transition-colors"
-          >
-            <LogOut className="h-4 w-4" />
-            Salir
-          </button>
+          {/* Resumen rápido (Recibidos / Enviados) + Actualizar + Salir (misma altura y tamaño exacto) */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="hidden xl:flex items-center gap-2.5 h-12 bg-[#F8F6FC] border-2 border-[#D8CFF0] rounded-xl px-4 text-[#191654] tabular-nums">
+              <span className="inline-flex items-center gap-2 text-base font-extrabold">
+                <FolderOpen className="h-5 w-5 text-[#8E0E75]" />
+                Recibidos:
+                <span className="px-2.5 py-0.5 rounded-lg bg-[#8E0E75] text-white text-base font-extrabold leading-tight">
+                  {receivedFromBrainUp.length}
+                </span>
+              </span>
+              <span className="text-[#D8CFF0]">|</span>
+              <span className="inline-flex items-center gap-2 text-base font-extrabold">
+                <Upload className="h-5 w-5 text-[#8E0E75]" />
+                Enviados:
+                <span className="px-2.5 py-0.5 rounded-lg bg-[#191654] text-white text-base font-extrabold leading-tight">
+                  {summary.clientMaterialCount}
+                </span>
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                loadPortal();
+                notify('Datos actualizados.', { type: 'info' });
+              }}
+              title="Actualizar archivos y estado"
+              className="inline-flex items-center gap-2 h-12 px-4 rounded-xl text-base font-extrabold bg-[#F8F6FC] border-2 border-[#D8CFF0] text-[#191654] hover:border-[#8E0E75] hover:bg-[#EFE6FB] shadow-xs transition-colors"
+            >
+              <RefreshCw className="h-5 w-5 text-[#8E0E75]" />
+              <span className="hidden sm:inline">Actualizar</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-2 h-12 px-5 rounded-xl text-base font-extrabold bg-white border-2 border-[#8E0E75] text-[#8E0E75] hover:bg-rose-600 hover:text-white hover:border-rose-600 shadow-xs transition-colors"
+            >
+              <LogOut className="h-5 w-5" />
+              Salir
+            </button>
+          </div>
         </div>
       </header>
 
-      <main className="w-full max-w-none px-4 sm:px-6 lg:px-8 py-5 flex-1 space-y-5">
+      <main className="w-full max-w-none px-5 sm:px-8 lg:px-10 py-5 flex-1 min-h-0 overflow-hidden flex flex-col">
         {/* ================================================================= */}
-        {/* SECCIÓN 1: INICIO                                                 */}
+        {/* SECCIÓN 1: INICIO (2 COLUMNAS GRANDES + SEMÁFORO, CERO SCROLL)    */}
         {/* ================================================================= */}
         {section === 'inicio' && (
-          <div className="space-y-5">
-            {/* Banner superior separado: Nuevo vs Pendiente de descarga */}
-            <div className="bg-white border border-[#D8CFF0] rounded-2xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
-              <div className="space-y-1">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#8E0E75]">
-                  Resumen de tu espacio
-                </p>
-                <div className="flex flex-wrap items-center gap-3 text-base font-extrabold text-[#191654]">
-                  <span className="inline-flex items-center gap-2">
-                    <span className={`w-2.5 h-2.5 rounded-full ${summary.newCount > 0 ? 'bg-rose-600' : 'bg-slate-300'}`} />
-                    Tienes <span className="text-[#8E0E75] tabular-nums">{summary.newCount}</span>{' '}
-                    {summary.newCount === 1 ? 'archivo nuevo' : 'archivos nuevos'}
-                  </span>
-                  <span className="text-slate-300">·</span>
-                  <span className="inline-flex items-center gap-2">
-                    <Clock className="h-4 w-4 text-amber-600" />
-                    También hay{' '}
-                    <span className="text-amber-700 tabular-nums">{summary.pendingDownloadCount}</span>{' '}
-                    {summary.pendingDownloadCount === 1
-                      ? 'archivo pendiente de descargar'
-                      : 'archivos pendientes de descargar'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {summary.pendingDownloadCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => openFolderInFiles(null, 'pending')}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C] transition-colors"
-                  >
-                    Ver pendientes de descargar
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setSection('material')}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold bg-[#F8F6FC] border border-[#D8CFF0] text-[#191654] hover:bg-[#EAE4F7]"
-                >
-                  <Upload className="h-4 w-4 text-[#8E0E75]" />
-                  Subir material a Brain Up
-                </button>
-              </div>
-            </div>
-
-            {/* 4 Tarjetas principales: Pendientes de descargar en 1.ª posición con fondo lila abuela cuando hay pendientes */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                {
-                  title: 'Pendientes de descargar',
-                  desc: 'Entregables recientes que todavía no has descargado.',
-                  countLabel: `${summary.pendingDownloadCount} ${summary.pendingDownloadCount === 1 ? 'pendiente' : 'pendientes'}`,
-                  newCount: summary.newCount,
-                  pendingCount: summary.pendingDownloadCount,
-                  highlightLilac: summary.pendingDownloadCount > 0,
-                  onClick: () => openFolderInFiles(null, 'pending'),
-                  icon: Clock,
-                },
-                {
-                  title: 'Proyectos',
-                  desc: 'Entregables y materiales organizados por proyecto.',
-                  countLabel: `${proyectosFolder?.fileCount || 0} ${(proyectosFolder?.fileCount || 0) === 1 ? 'archivo' : 'archivos'}`,
-                  newCount: proyectosFolder?.newCount || 0,
-                  pendingCount: proyectosFolder?.pendingCount || 0,
-                  highlightLilac: false,
-                  onClick: () => openFolderInFiles(proyectosFolder?.id || null, 'all'),
-                  icon: Folder,
-                },
-                {
-                  title: 'Documentación',
-                  desc: 'Presupuestos, facturas y contratos de tu cuenta.',
-                  countLabel: `${documentacionFolder?.fileCount || 0} ${(documentacionFolder?.fileCount || 0) === 1 ? 'archivo' : 'archivos'}`,
-                  newCount: documentacionFolder?.newCount || 0,
-                  pendingCount: documentacionFolder?.pendingCount || 0,
-                  highlightLilac: false,
-                  onClick: () => openFolderInFiles(documentacionFolder?.id || null, 'all'),
-                  icon: FileText,
-                },
-                {
-                  title: 'Material que has enviado',
-                  desc: 'Tus archivos y carpetas compartidos con el equipo.',
-                  countLabel: `${summary.clientMaterialCount} ${summary.clientMaterialCount === 1 ? 'archivo' : 'archivos'}`,
-                  newCount: 0,
-                  pendingCount: 0,
-                  highlightLilac: false,
-                  onClick: () => setSection('material'),
-                  icon: CloudUpload,
-                },
-              ].map((card) => {
-                const Icon = card.icon;
-                return (
-                  <button
-                    key={card.title}
-                    type="button"
-                    onClick={card.onClick}
-                    className={`text-left rounded-2xl p-5 transition-all flex flex-col justify-between gap-4 focus:outline-none focus:ring-2 focus:ring-[#8E0E75] ${
-                      card.highlightLilac
-                        ? 'bg-gradient-to-br from-[#F4ECFC] via-[#EDE0FA] to-[#E4D1F7] border-2 border-[#8E0E75] shadow-md hover:shadow-lg'
-                        : 'bg-white border border-[#D8CFF0] hover:border-[#8E0E75] shadow-sm hover:shadow-md'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div
-                        className={`w-11 h-11 rounded-2xl flex items-center justify-center ${
-                          card.highlightLilac
-                            ? 'bg-[#8E0E75] text-white shadow-sm'
-                            : 'bg-[#F8F6FC] border border-[#D8CFF0] text-[#8E0E75]'
-                        }`}
-                      >
-                        <Icon className="h-5 w-5" />
-                      </div>
-                      {card.newCount > 0 && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold bg-rose-50 text-rose-700 border border-rose-200 tabular-nums">
-                          <span className="w-2 h-2 rounded-full bg-rose-600" />
-                          {card.newCount} Nuevo{card.newCount === 1 ? '' : 's'}
-                        </span>
-                      )}
-                    </div>
-
-                    <div>
-                      <h2 className="text-base font-extrabold text-[#191654]">{card.title}</h2>
-                      <p
-                        className={`text-xs mt-1 leading-relaxed ${
-                          card.highlightLilac ? 'text-[#191654]/80 font-medium' : 'text-slate-600'
-                        }`}
-                      >
-                        {card.desc}
-                      </p>
-                    </div>
-
-                    <div
-                      className={`flex items-center justify-between pt-2 border-t text-xs font-bold ${
-                        card.highlightLilac ? 'border-[#8E0E75]/25' : 'border-[#F1ECFA]'
-                      }`}
-                    >
-                      <span className="text-[#8E0E75] tabular-nums">{card.countLabel}</span>
-                      {card.pendingCount > 0 && (
-                        <span className="text-amber-800 tabular-nums">{card.pendingCount} sin descargar</span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================= */}
-        {/* SECCIÓN 2: MIS ARCHIVOS                                           */}
-        {/* ================================================================= */}
-        {section === 'archivos' && (
-          <div className="space-y-4">
-            {/* Breadcrumb + Buscador + Filtros + Descarga ZIP */}
-            <div className="bg-white border border-[#D8CFF0] rounded-2xl p-4 shadow-sm space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                {/* Breadcrumb completo */}
-                <nav aria-label="Ruta de carpetas" className="flex flex-wrap items-center gap-1.5 text-sm font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setCurrentFolderId(null)}
-                    className={`px-2.5 py-1 rounded-lg transition-colors ${
-                      !currentFolderId ? 'bg-[#191654] text-white' : 'text-[#191654] hover:bg-[#F8F6FC]'
-                    }`}
-                  >
-                    Mis archivos
-                  </button>
-                  {breadcrumb.map((b) => (
-                    <React.Fragment key={b.id}>
-                      <ChevronRight className="h-4 w-4 text-slate-400" />
-                      <button
-                        type="button"
-                        onClick={() => setCurrentFolderId(b.id)}
-                        className={`px-2.5 py-1 rounded-lg transition-colors ${
-                          currentFolderId === b.id
-                            ? 'bg-[#8E0E75] text-white'
-                            : 'text-[#191654] hover:bg-[#F8F6FC]'
-                        }`}
-                      >
-                        {b.name}
-                      </button>
-                    </React.Fragment>
-                  ))}
-                </nav>
-
-                {/* Acciones múltiples y carpeta en ZIP */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectMode((v) => !v);
-                      setSelectedFileIds(new Set());
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors ${
-                      selectMode
-                        ? 'bg-[#191654] text-white border-[#191654]'
-                        : 'bg-white text-[#191654] border-[#D8CFF0] hover:bg-[#F8F6FC]'
-                    }`}
-                  >
-                    <CheckSquare className="h-4 w-4" />
-                    {selectMode ? 'Cancelar selección' : 'Seleccionar varios'}
-                  </button>
-
-                  {selectMode && selectedFileIds.size > 0 && (
-                    <button
-                      type="button"
-                      disabled={downloadingZip}
-                      onClick={() =>
-                        handleDownloadZip(
-                          { versionIds: Array.from(selectedFileIds) },
-                          `${company.client_code}_seleccion`
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C] disabled:opacity-50"
-                    >
-                      <FileArchive className="h-4 w-4" />
-                      {downloadingZip ? 'Preparando ZIP...' : `Descargar seleccionados (${selectedFileIds.size})`}
-                    </button>
-                  )}
-
-                  {currentFolderId && (
-                    <button
-                      type="button"
-                      disabled={downloadingZip}
-                      onClick={() => {
-                        const curr = folders.find((f) => f.id === currentFolderId);
-                        handleDownloadZip({ folderId: currentFolderId }, `${company.client_code}_${curr?.name || 'carpeta'}`);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-[#F8F6FC] border border-[#D8CFF0] text-[#8E0E75] hover:bg-[#EAE4F7] disabled:opacity-50"
-                    >
-                      <FileArchive className="h-4 w-4" />
-                      Descargar carpeta
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Filtros Todos / Nuevos / Pendientes + Búsqueda */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#EAE4F7]">
-                <div className="flex items-center gap-1.5">
-                  {(
-                    [
-                      { id: 'all', label: 'Todos' },
-                      { id: 'new', label: `Nuevos (${summary.newCount})` },
-                      { id: 'pending', label: `Pendientes (${summary.pendingDownloadCount})` },
-                    ] as const
-                  ).map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setFileFilter(f.id)}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors ${
-                        fileFilter === f.id
-                          ? 'bg-[#8E0E75] text-white'
-                          : 'bg-[#F8F6FC] text-[#191654] hover:bg-[#EAE4F7]'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="relative flex-1 max-w-sm">
-                  <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Buscar por nombre o descripción..."
-                    className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#D8CFF0] bg-white text-[#191654] focus:outline-none focus:ring-2 focus:ring-[#8E0E75]"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Subcarpetas del nivel actual con propagación de punto rojo + contador */}
-            {!searchQuery.trim() && childFolders.length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {childFolders.map((folder) => (
-                  <button
-                    key={folder.id}
-                    type="button"
-                    onClick={() => setCurrentFolderId(folder.id)}
-                    className="text-left bg-white border border-[#D8CFF0] hover:border-[#8E0E75] rounded-2xl p-3.5 shadow-sm transition-all flex items-center justify-between gap-2 focus:outline-none focus:ring-2 focus:ring-[#8E0E75]"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Folder className="h-5 w-5 text-[#8E0E75] shrink-0" />
-                      <div className="min-w-0">
-                        <p className="text-sm font-extrabold text-[#191654] truncate">{folder.name}</p>
-                        <p className="text-xs text-slate-500 tabular-nums">
-                          {folder.fileCount} {folder.fileCount === 1 ? 'archivo' : 'archivos'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {folder.newCount > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200 tabular-nums">
-                          <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
-                          {folder.newCount}
-                        </span>
-                      )}
-                      <ChevronRight className="h-4 w-4 text-slate-400" />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Listado de archivos con botón Descargar siempre visible */}
-            <div className="space-y-2.5">
-              {visibleFiles.length === 0 ? (
-                <div className="bg-white border border-[#D8CFF0] rounded-2xl p-10 text-center text-sm text-slate-500">
-                  No hay archivos vigentes para mostrar con los filtros actuales.
-                </div>
-              ) : (
-                visibleFiles.map((file) => {
-                  const exp = describeRemainingExpiry(file.expires_at);
-                  const checked = selectedFileIds.has(file.id);
-                  return (
-                    <div
-                      key={file.id}
-                      className={`bg-white border rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-4 transition-colors ${
-                        checked ? 'border-[#8E0E75] bg-[#FAF8FE]' : 'border-[#D8CFF0]'
-                      }`}
-                    >
-                      <div className="flex items-start gap-3 min-w-0 flex-1">
-                        {selectMode && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const next = new Set(selectedFileIds);
-                              if (next.has(file.id)) next.delete(file.id);
-                              else next.add(file.id);
-                              setSelectedFileIds(next);
-                            }}
-                            className="mt-1 text-[#8E0E75]"
-                            aria-label={`Seleccionar ${file.file_name}`}
-                          >
-                            {checked ? <CheckSquare className="h-5 w-5" /> : <Square className="h-5 w-5 text-slate-400" />}
-                          </button>
-                        )}
-
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-extrabold text-[#191654] break-all">
-                              {file.file_name}
-                            </span>
-
-                            {/* Doble codificación V3: Nuevo (rojo) separado de Pendiente de descarga (ámbar) */}
-                            {file.is_new_for_account && (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
-                                <span className="w-2 h-2 rounded-full bg-rose-600" />
-                                Nuevo
-                              </span>
-                            )}
-                            {file.source_origin !== 'client' && file.is_pending_download && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-50 text-amber-800 border border-amber-200">
-                                <Clock className="h-3.5 w-3.5" />
-                                Pendiente de descarga
-                              </span>
-                            )}
-                            {file.source_origin !== 'client' && !file.is_pending_download && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                Descargado
-                              </span>
-                            )}
-                            {file.source_origin === 'client' && (
-                              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                                Enviado por ti
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Descripción literal de la PM */}
-                          <p className="text-sm text-slate-700 leading-snug">{file.description}</p>
-
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-                            <span>{file.folder_path || 'Mis archivos'}</span>
-                            <span>·</span>
-                            <span className="tabular-nums">{formatFileSize(file.size_bytes)}</span>
-                            <span>·</span>
-                            <span className="tabular-nums">{formatMadridCompact(file.published_at)}</span>
-                            {file.source_origin !== 'client' && (
-                              <>
-                                <span>·</span>
-                                <span
-                                  className={`font-bold ${
-                                    exp.urgency === 'critical'
-                                      ? 'text-rose-600'
-                                      : exp.urgency === 'warning'
-                                      ? 'text-amber-700'
-                                      : 'text-[#8E0E75]'
-                                  }`}
-                                >
-                                  {exp.label}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Botones siempre visibles y cómodos */}
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenPreview(file)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-[#F8F6FC] border border-[#D8CFF0] text-[#191654] hover:bg-[#EAE4F7] focus:outline-none focus:ring-2 focus:ring-[#8E0E75]"
-                        >
-                          <Eye className="h-4 w-4" />
-                          Vista previa
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadSingle(file)}
-                          className="group/download inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C] shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-[#8E0E75]"
-                        >
-                          <AnimatedDownloadIcon className="h-4 w-4" />
-                          Descargar
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================= */}
-        {/* SECCIÓN 3: MATERIAL DEL CLIENTE                                   */}
-        {/* ================================================================= */}
-        {section === 'material' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Izquierda: Subcarpetas propias + Subida archivos/carpetas */}
-            <div className="lg:col-span-7 space-y-4">
-              <div className="bg-white border border-[#D8CFF0] rounded-2xl p-5 shadow-sm space-y-4">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#8E0E75]">
-                    Material que envías a Brain Up Grup
-                  </p>
-                  <h2 className="text-lg font-extrabold text-[#191654]">
-                    Subir archivos o carpetas completas
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    Si subes una carpeta entera, conservaremos exactamente su estructura de subcarpetas.
-                  </p>
-                </div>
-
-                {/* Subcarpetas propias con crear y renombrar */}
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {clientMaterialFolders.map((cf) => {
-                      const active = activeMaterialFolderId === cf.id;
-                      const isRoot = !cf.parent_id;
-                      return (
-                        <div
-                          key={cf.id}
-                          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold border ${
-                            active
-                              ? 'bg-[#191654] text-white border-[#191654]'
-                              : 'bg-[#F8F6FC] text-[#191654] border-[#D8CFF0]'
-                          }`}
-                        >
-                          {renamingId === cf.id ? (
-                            <div className="flex items-center gap-1">
-                              <input
-                                type="text"
-                                value={renamingName}
-                                onChange={(e) => setRenamingName(e.target.value)}
-                                className="px-2 py-0.5 text-xs rounded bg-white text-[#191654] w-32"
-                                autoFocus
-                              />
-                              <button
-                                type="button"
-                                onClick={() => handleRenameClientSubfolder(cf.id)}
-                                className="px-2 py-0.5 rounded bg-[#8E0E75] text-white text-[10px]"
-                              >
-                                OK
-                              </button>
-                              <button type="button" onClick={() => setRenamingId(null)} className="text-slate-300">
-                                <X className="h-3 w-3" />
-                              </button>
-                            </div>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => setActiveMaterialFolderId(cf.id)}
-                                className="inline-flex items-center gap-1.5"
-                              >
-                                <Folder className="h-3.5 w-3.5" />
-                                {cf.name}
-                              </button>
-                              {!isRoot && (
-                                <button
-                                  type="button"
-                                  title="Renombrar subcarpeta"
-                                  onClick={() => {
-                                    setRenamingId(cf.id);
-                                    setRenamingName(cf.name);
-                                  }}
-                                  className="ml-1 opacity-75 hover:opacity-100"
-                                >
-                                  <Pencil className="h-3 w-3" />
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      );
-                    })}
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch overflow-hidden">
+            {/* COLUMNA 1: SUBIR ARCHIVO PARA BRAIN UP (LILA FUERTE DE ABUELA #8E0E75) */}
+            <section className="lg:col-span-5 h-full min-h-0 bg-white border-2 border-[#8E0E75] rounded-2xl overflow-hidden shadow-md flex flex-col">
+              <div className="bg-[#8E0E75] px-6 py-4 text-white shrink-0">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                    <CloudUpload className="h-7 w-7 text-white" />
                   </div>
-
-                  <form onSubmit={handleCreateClientSubfolder} className="flex items-center gap-2 max-w-md">
-                    <input
-                      type="text"
-                      value={newSubfolderName}
-                      onChange={(e) => setNewSubfolderName(e.target.value)}
-                      placeholder="Nueva subcarpeta propia (ej. Fotos producto 2026)..."
-                      className="flex-1 px-3 py-2 text-xs rounded-xl border border-[#D8CFF0] bg-white text-[#191654] focus:outline-none focus:border-[#8E0E75]"
-                    />
-                    <button
-                      type="submit"
-                      disabled={!newSubfolderName.trim()}
-                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-extrabold bg-[#F8F6FC] border border-[#D8CFF0] text-[#8E0E75] hover:bg-[#EAE4F7] disabled:opacity-40"
-                    >
-                      <FolderPlus className="h-3.5 w-3.5" />
-                      Crear
-                    </button>
-                  </form>
+                  <div>
+                    <h1 className="text-xl sm:text-2xl font-extrabold leading-tight">
+                      Subir archivo para Brain Up
+                    </h1>
+                    <p className="text-sm text-purple-100 mt-0.5">
+                      Envía archivos o carpetas completas directamente al equipo
+                    </p>
+                  </div>
                 </div>
+              </div>
 
-                {/* Zona de arrastre */}
+              <div className="p-5 flex-1 min-h-0 overflow-y-auto space-y-5">
+                {/* Zona grande de arrastre y selección */}
                 <div
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -1056,29 +565,37 @@ export default function ClientAreaPortalPage() {
                     setIsDragging(false);
                     if (e.dataTransfer.files?.length) enqueueClientFiles(e.dataTransfer.files);
                   }}
-                  className={`rounded-2xl border-2 border-dashed p-6 text-center transition-colors ${
-                    isDragging ? 'border-[#8E0E75] bg-[#F4EFFA]' : 'border-[#D8CFF0] bg-[#FAF8FE]'
+                  className={`rounded-2xl border-2 border-dashed p-8 text-center transition-all ${
+                    isDragging
+                      ? 'border-[#8E0E75] bg-[#EFE6FB] scale-[1.01]'
+                      : 'border-[#BFA8E8] bg-[#F7F2FD] hover:border-[#8E0E75]'
                   }`}
                 >
-                  <CloudUpload className="h-8 w-8 text-[#8E0E75] mx-auto mb-2" />
-                  <p className="text-sm font-extrabold text-[#191654]">
+                  <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#191654] to-[#8E0E75] text-white flex items-center justify-center mx-auto mb-4 shadow-md">
+                    <Upload className="h-8 w-8" />
+                  </div>
+                  <p className="text-xl font-extrabold text-[#191654]">
                     Arrastra aquí tus archivos o carpetas
                   </p>
-                  <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2.5">
+                  <p className="text-base text-slate-700 font-medium mt-1.5">
+                    o pulsa uno de los botones para seleccionarlos desde tu ordenador
+                  </p>
+
+                  <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C]"
+                      className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl text-base font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C] shadow-md transition-colors"
                     >
-                      <FileUp className="h-4 w-4" />
+                      <FileUp className="h-5 w-5" />
                       Seleccionar archivos
                     </button>
                     <button
                       type="button"
                       onClick={() => folderInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold bg-white border border-[#D8CFF0] text-[#191654] hover:bg-[#F8F6FC]"
+                      className="inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl text-base font-extrabold bg-white border-2 border-[#8E0E75] text-[#191654] hover:bg-[#EFE6FB] transition-colors"
                     >
-                      <FolderUp className="h-4 w-4 text-[#8E0E75]" />
+                      <FolderUp className="h-5 w-5 text-[#8E0E75]" />
                       Seleccionar carpeta
                     </button>
                   </div>
@@ -1108,63 +625,58 @@ export default function ClientAreaPortalPage() {
                   />
                 </div>
 
-                {/* Cola de subida con recuperación individual por archivo fallido */}
+                {/* Cola activa si el cliente acaba de añadir archivos desde Inicio */}
                 {uploadQueue.length > 0 && (
-                  <div className="space-y-2.5 pt-2 border-t border-[#EAE4F7]">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-[#191654]">
-                        Archivos preparados ({uploadQueue.length})
+                  <div className="space-y-3 p-4 rounded-2xl bg-[#F8F6FC] border-2 border-[#D8CFF0]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-base font-extrabold text-[#191654]">
+                        Archivos listos para enviar ({uploadQueue.length})
                       </span>
                       <button
                         type="button"
                         disabled={isUploadingMaterial || uploadQueue.every((u) => u.status === 'done')}
                         onClick={handleStartClientUpload}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold bg-[#191654] text-white hover:bg-[#26217A] disabled:opacity-40"
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-base font-extrabold bg-[#3BB54A] text-white hover:bg-[#2F9E3D] shadow-sm disabled:opacity-40"
                       >
-                        <CloudUpload className="h-4 w-4" />
-                        {isUploadingMaterial ? 'Enviando...' : 'Enviar archivos'}
+                        <CloudUpload className="h-5 w-5" />
+                        {isUploadingMaterial ? 'Enviando...' : 'Enviar ahora'}
                       </button>
                     </div>
 
-                    <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+                    <div className="max-h-52 overflow-y-auto space-y-2 pr-1">
                       {uploadQueue.map((row) => (
-                        <div key={row.localId} className="p-2.5 rounded-xl border border-[#EAE4F7] bg-[#FAF8FE] space-y-1">
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-bold text-[#191654] truncate">
+                        <div key={row.localId} className="p-3 rounded-xl border border-[#D8CFF0] bg-white space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-sm">
+                            <span className="font-extrabold text-[#191654] truncate">
                               {row.relativePath || row.file.name}
                             </span>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="text-[11px] text-slate-500 tabular-nums">
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-sm font-semibold text-slate-600 tabular-nums">
                                 {formatFileSize(row.file.size)}
                               </span>
                               {row.status === 'error' && (
                                 <button
                                   type="button"
                                   onClick={() => uploadOneClientItem(row, `retry_${Date.now().toString(36)}`)}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white border border-rose-200 text-rose-700 text-[11px] font-bold"
+                                  className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-xs font-extrabold"
                                 >
-                                  <RefreshCw className="h-3 w-3" />
                                   Reintentar
                                 </button>
                               )}
                               {row.status === 'done' && (
-                                <span className="text-[11px] font-extrabold text-emerald-700">Recibido</span>
+                                <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold">
+                                  Enviado
+                                </span>
                               )}
                             </div>
                           </div>
-                          {row.error && (
-                            <p className="text-[11px] text-rose-600 font-semibold flex items-center gap-1">
-                              <AlertCircle className="h-3.5 w-3.5" />
-                              {row.error}
-                            </p>
-                          )}
-                          <div className="h-1.5 w-full rounded-full bg-[#EAE4F7] overflow-hidden">
+                          <div className="h-2 w-full rounded-full bg-[#EAE4F7] overflow-hidden">
                             <div
                               className={`h-full ${
                                 row.status === 'done'
-                                  ? 'bg-emerald-500'
+                                  ? 'bg-[#3BB54A]'
                                   : row.status === 'error'
-                                  ? 'bg-rose-500'
+                                  ? 'bg-rose-600'
                                   : 'bg-[#8E0E75]'
                               }`}
                               style={{ width: `${row.status === 'done' ? 100 : row.progress}%` }}
@@ -1175,44 +687,370 @@ export default function ClientAreaPortalPage() {
                     </div>
                   </div>
                 )}
-              </div>
-            </div>
 
-            {/* Derecha: Material ya enviado en esta carpeta */}
-            <div className="lg:col-span-5 bg-white border border-[#D8CFF0] rounded-2xl p-5 shadow-sm space-y-3">
-              <h3 className="text-sm font-extrabold text-[#191654]">
-                Archivos enviados en esta carpeta ({clientUploadedFiles.length})
-              </h3>
-              <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
-                {clientUploadedFiles.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-8 text-center">
-                    Todavía no has subido archivos en esta carpeta.
-                  </p>
-                ) : (
-                  clientUploadedFiles.map((f) => (
-                    <div
-                      key={f.id}
-                      className="p-3 rounded-xl border border-[#EAE4F7] bg-[#FAF8FE] flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-[#191654] truncate">{f.file_name}</p>
-                        <p className="text-[11px] text-slate-500 tabular-nums">
-                          {formatFileSize(f.size_bytes)} · {formatMadridCompact(f.published_at)}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadSingle(f)}
-                        className="group/download px-2.5 py-1.5 rounded-lg bg-white border border-[#D8CFF0] text-xs font-bold text-[#191654] hover:bg-[#F8F6FC] inline-flex items-center gap-1 shrink-0"
-                      >
-                        <AnimatedDownloadIcon className="h-3.5 w-3.5 text-[#8E0E75]" />
-                        Bajar
-                      </button>
+                {/* Desplegable sin scroll interno: Subcarpetas propias + Archivos enviados por el cliente */}
+                <div className="pt-4 border-t-2 border-[#EAE4F7]">
+                  <button
+                    type="button"
+                    onClick={() => setShowSentAccordion((v) => !v)}
+                    aria-expanded={showSentAccordion}
+                    className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#F7F2FD] border-2 border-[#D8CFF0] hover:border-[#8E0E75] text-left transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Folder className="h-5 w-5 text-[#8E0E75] shrink-0" />
+                      <span className="text-base font-extrabold text-[#191654]">
+                        Archivos enviados por ti
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full text-sm font-extrabold bg-[#8E0E75] text-white tabular-nums">
+                        {clientUploadedFiles.length}
+                      </span>
                     </div>
-                  ))
+                    <ChevronDown
+                      className={`h-5 w-5 text-[#8E0E75] shrink-0 transition-transform duration-200 ${
+                        showSentAccordion ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {showSentAccordion && (
+                    <div className="mt-3 space-y-3">
+                      {/* Selector de subcarpeta propia */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {clientMaterialFolders.map((cf) => {
+                          const active = activeMaterialFolderId === cf.id;
+                          const isRoot = !cf.parent_id;
+                          return (
+                            <div
+                              key={cf.id}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-extrabold border-2 ${
+                                active
+                                  ? 'bg-[#191654] text-white border-[#191654]'
+                                  : 'bg-[#F8F6FC] text-[#191654] border-[#D8CFF0]'
+                              }`}
+                            >
+                              {renamingId === cf.id ? (
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    value={renamingName}
+                                    onChange={(e) => setRenamingName(e.target.value)}
+                                    className="px-2 py-0.5 text-sm rounded bg-white text-[#191654] w-32"
+                                    autoFocus
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRenameClientSubfolder(cf.id)}
+                                    className="px-2 py-0.5 rounded bg-[#8E0E75] text-white text-xs font-extrabold"
+                                  >
+                                    OK
+                                  </button>
+                                  <button type="button" onClick={() => setRenamingId(null)} className="text-slate-300">
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveMaterialFolderId(cf.id)}
+                                    className="inline-flex items-center gap-1.5"
+                                  >
+                                    <Folder className="h-4 w-4" />
+                                    {cf.name}
+                                  </button>
+                                  {!isRoot && (
+                                    <button
+                                      type="button"
+                                      title="Renombrar subcarpeta"
+                                      onClick={() => {
+                                        setRenamingId(cf.id);
+                                        setRenamingName(cf.name);
+                                      }}
+                                      className="ml-0.5 opacity-80 hover:opacity-100"
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Crear nueva subcarpeta */}
+                      <form onSubmit={handleCreateClientSubfolder} className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={newSubfolderName}
+                          onChange={(e) => setNewSubfolderName(e.target.value)}
+                          placeholder="Crear subcarpeta (ej. Fotos producto 2026)..."
+                          className="flex-1 px-3.5 py-2 text-sm rounded-xl border-2 border-[#D8CFF0] bg-white text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!newSubfolderName.trim()}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-extrabold bg-[#EFE6FB] border-2 border-[#CBB5EC] text-[#8E0E75] hover:bg-[#8E0E75] hover:text-white disabled:opacity-40 transition-colors"
+                        >
+                          <FolderPlus className="h-4 w-4" />
+                          Crear
+                        </button>
+                      </form>
+
+                      {/* Listado completo sin scroll interno */}
+                      <div className="space-y-2">
+                        {clientUploadedFiles.length === 0 ? (
+                          <p className="text-sm font-medium text-slate-500 py-4 text-center bg-[#FAF8FE] rounded-xl border border-[#EAE4F7]">
+                            Todavía no has subido archivos en esta carpeta.
+                          </p>
+                        ) : (
+                          clientUploadedFiles.map((f) => (
+                            <div
+                              key={f.id}
+                              className="p-3 rounded-xl border-2 border-[#EAE4F7] bg-[#FAF8FE] flex items-center justify-between gap-3"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-sm font-extrabold text-[#191654] truncate">{f.file_name}</p>
+                                <p className="text-xs font-semibold text-slate-600 tabular-nums">
+                                  {formatFileSize(f.size_bytes)} · {formatMadridCompact(f.published_at)}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadSingle(f)}
+                                className="group/download px-3 py-1.5 rounded-xl bg-white border-2 border-[#D8CFF0] text-xs font-extrabold text-[#191654] hover:border-[#8E0E75] hover:text-[#8E0E75] inline-flex items-center gap-1.5 shrink-0"
+                              >
+                                <AnimatedDownloadIcon className="h-3.5 w-3.5 text-[#8E0E75]" />
+                                Bajar
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* COLUMNA 2: ARCHIVOS RECIBIDOS POR BRAIN UP (LILA CLARO + SEMÁFORO + BUSCADOR + ZIP + SCROLL INTERNO) */}
+            <section className="lg:col-span-7 h-full min-h-0 bg-white border-2 border-[#CBB5EC] rounded-2xl overflow-hidden shadow-md flex flex-col">
+              <div className="bg-[#E6D9FA] border-b-2 border-[#CBB5EC] px-6 py-4 text-[#191654] flex flex-wrap items-center justify-between gap-4 shrink-0">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-white border-2 border-[#CBB5EC] flex items-center justify-center shrink-0 shadow-xs">
+                    <FolderOpen className="h-7 w-7 text-[#8E0E75]" />
+                  </div>
+                  <div>
+                    <h2 className="text-xl sm:text-2xl font-extrabold text-[#191654] leading-tight">
+                      Archivos recibidos
+                    </h2>
+                    <p className="text-sm font-semibold text-[#5A2D7A] mt-0.5">
+                      Rojo caduca pronto · Amarillo por descargar · Verde descargado
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectMode((v) => !v);
+                      setSelectedFileIds(new Set());
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-extrabold transition-colors ${
+                      selectMode
+                        ? 'bg-[#8E0E75] text-white border-2 border-[#8E0E75]'
+                        : 'bg-white border-2 border-[#CBB5EC] text-[#191654] hover:border-[#8E0E75] hover:text-[#8E0E75]'
+                    }`}
+                  >
+                    <CheckSquare className="h-4 w-4" />
+                    {selectMode ? 'Cancelar selección' : 'Seleccionar varios'}
+                  </button>
+
+                  {selectMode && selectedFileIds.size > 0 && (
+                    <button
+                      type="button"
+                      disabled={downloadingZip}
+                      onClick={() =>
+                        handleDownloadZip(
+                          { versionIds: Array.from(selectedFileIds) },
+                          `${company.client_code}_seleccion`
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-extrabold bg-[#3BB54A] text-white hover:bg-[#2F9E3D] shadow-sm disabled:opacity-50"
+                    >
+                      <FileArchive className="h-4 w-4" />
+                      {downloadingZip ? 'Preparando ZIP...' : `Descargar ZIP (${selectedFileIds.size})`}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Barra de filtros deslizantes del Semáforo + Buscador */}
+              <div className="px-6 py-3.5 bg-[#F7F2FD] border-b-2 border-[#D8CFF0] flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <AppSlideTabs
+                  value={trafficFilter}
+                  onChange={(next) => setTrafficFilter(next)}
+                  variant="plum"
+                  size="sm"
+                  surface="white"
+                  options={[
+                    { value: 'all', label: `Todos (${receivedFromBrainUp.length})` },
+                    {
+                      value: 'red',
+                      label: 'Caducan pronto',
+                      badge: trafficCounts.red,
+                      badgeTone: trafficCounts.red > 0 ? 'rose' : 'neutral',
+                    },
+                    {
+                      value: 'amber',
+                      label: 'Por descargar',
+                      badge: trafficCounts.amber,
+                      badgeTone: trafficCounts.amber > 0 ? 'plum' : 'neutral',
+                    },
+                    {
+                      value: 'green',
+                      label: 'Descargados',
+                      badge: trafficCounts.green,
+                      badgeTone: trafficCounts.green > 0 ? 'green' : 'neutral',
+                    },
+                  ]}
+                />
+
+                <div className="relative flex-1 min-w-[200px] max-w-xs">
+                  <Search className="h-4 w-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Buscar archivo..."
+                    className="w-full pl-9 pr-3 py-2 text-sm font-medium rounded-xl border-2 border-[#D8CFF0] bg-white text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                  />
+                </div>
+              </div>
+
+              {/* Listado de archivos con fondo semáforo (ROJO / AMARILLO / VERDE) con scroll interno */}
+              <div className="p-5 flex-1 min-h-0 overflow-y-auto space-y-4">
+                {visibleReceivedFromBrainUp.length === 0 ? (
+                  <div className="py-14 text-center space-y-2">
+                    <FolderOpen className="h-12 w-12 text-[#8E0E75]/40 mx-auto" />
+                    <p className="text-lg font-extrabold text-[#191654]">
+                      No hay archivos que coincidan con este filtro
+                    </p>
+                    <p className="text-base text-slate-600">
+                      Cuando tu Project Manager publique entregables aparecerán aquí clasificados por color.
+                    </p>
+                  </div>
+                ) : (
+                  visibleReceivedFromBrainUp.map(({ file, exp, tone }) => {
+                    const checked = selectedFileIds.has(file.id);
+                    const cardToneClass =
+                      tone === 'red'
+                        ? 'bg-rose-50 border-2 border-rose-400 shadow-sm'
+                        : tone === 'amber'
+                        ? 'bg-amber-50 border-2 border-amber-400 shadow-sm'
+                        : 'bg-emerald-50 border-2 border-emerald-400 shadow-sm';
+
+                    const badgeToneClass =
+                      tone === 'red'
+                        ? 'bg-rose-600 text-white'
+                        : tone === 'amber'
+                        ? 'bg-amber-500 text-white'
+                        : 'bg-[#3BB54A] text-white';
+
+                    const badgeText =
+                      tone === 'red'
+                        ? `Caduca pronto · ${exp.label}`
+                        : tone === 'amber'
+                        ? 'Pendiente de descargar'
+                        : 'Descargado';
+
+                    const downloadBtnClass =
+                      tone === 'red'
+                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                        : tone === 'amber'
+                        ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                        : 'bg-[#3BB54A] hover:bg-[#2F9E3D] text-white';
+
+                    return (
+                      <div
+                        key={file.id}
+                        className={`rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4 transition-all ${cardToneClass}`}
+                      >
+                        <div className="flex items-start gap-3 min-w-0 flex-1">
+                          {selectMode && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = new Set(selectedFileIds);
+                                if (next.has(file.id)) next.delete(file.id);
+                                else next.add(file.id);
+                                setSelectedFileIds(next);
+                              }}
+                              className="mt-1 text-[#8E0E75]"
+                              aria-label={`Seleccionar ${file.file_name}`}
+                            >
+                              {checked ? <CheckSquare className="h-6 w-6" /> : <Square className="h-6 w-6 text-slate-500" />}
+                            </button>
+                          )}
+
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <span className="text-lg sm:text-xl font-extrabold text-[#191654] break-all leading-snug">
+                                {file.file_name}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-sm font-extrabold shadow-xs ${badgeToneClass}`}
+                              >
+                                {tone === 'red' ? (
+                                  <AlertCircle className="h-4 w-4" />
+                                ) : tone === 'amber' ? (
+                                  <Clock className="h-4 w-4" />
+                                ) : (
+                                  <CheckCircle2 className="h-4 w-4" />
+                                )}
+                                {badgeText}
+                              </span>
+                            </div>
+
+                            <p className="text-base font-semibold text-slate-800 leading-snug">
+                              {file.description}
+                            </p>
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-bold text-slate-700">
+                              <span>{file.folder_path || 'Mis archivos'}</span>
+                              <span>·</span>
+                              <span className="tabular-nums">{formatFileSize(file.size_bytes)}</span>
+                              <span>·</span>
+                              <span className="tabular-nums">{exp.label}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPreview(file)}
+                            className="inline-flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-extrabold bg-white border-2 border-[#191654]/20 text-[#191654] hover:border-[#8E0E75] hover:text-[#8E0E75] shadow-xs transition-colors"
+                          >
+                            <Eye className="h-4 w-4" />
+                            Vista previa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadSingle(file)}
+                            className={`group/download inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-extrabold shadow-sm transition-colors ${downloadBtnClass}`}
+                          >
+                            <AnimatedDownloadIcon className="h-4 w-4" />
+                            Descargar
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
-            </div>
+            </section>
           </div>
         )}
 
@@ -1220,19 +1058,18 @@ export default function ClientAreaPortalPage() {
         {/* SECCIÓN 4: MI EMPRESA (Fiscal solo lectura + Teléfono/Cargo)      */}
         {/* ================================================================= */}
         {section === 'empresa' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-            <div className="bg-white border border-[#D8CFF0] rounded-2xl p-5 shadow-sm space-y-3">
-              <div className="pb-3 border-b border-[#EAE4F7]">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#8E0E75]">
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch overflow-hidden">
+            <div className="h-full min-h-0 bg-white border-2 border-[#D4C7EE] rounded-2xl p-6 shadow-sm flex flex-col gap-4 overflow-y-auto">
+              <div className="pb-3.5 border-b border-[#EAE4F7]">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-[#8E0E75]">
                   Solo lectura · Gestionado por Brain Up Grup
                 </p>
-                <h2 className="text-base font-extrabold text-[#191654]">Datos de empresa y avisos</h2>
+                <h2 className="text-xl font-extrabold text-[#191654] mt-0.5">Datos de empresa y avisos</h2>
               </div>
 
-              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {[
                   { label: 'Razón social', value: company.legal_name || company.name },
-                  { label: 'Código de cliente', value: company.client_code },
                   { label: 'NIF / CIF', value: company.cif || 'No especificado' },
                   {
                     label: 'Dirección fiscal',
@@ -1246,9 +1083,9 @@ export default function ClientAreaPortalPage() {
                   { label: 'Correo de facturación', value: company.billing_email || 'No especificado' },
                   { label: 'Project Manager', value: company.account_manager },
                 ].map((item) => (
-                  <div key={item.label} className="p-3 rounded-xl bg-[#F8F6FC] border border-[#EAE4F7]">
-                    <dt className="text-[11px] font-bold uppercase text-slate-500">{item.label}</dt>
-                    <dd className="text-sm font-bold text-[#191654] mt-0.5 break-words">{item.value}</dd>
+                  <div key={item.label} className="p-3.5 rounded-xl bg-[#F8F6FC] border border-[#D8CFF0]">
+                    <dt className="text-xs font-extrabold uppercase text-slate-600">{item.label}</dt>
+                    <dd className="text-base font-extrabold text-[#191654] mt-1 break-words">{item.value}</dd>
                   </div>
                 ))}
               </dl>
@@ -1256,30 +1093,30 @@ export default function ClientAreaPortalPage() {
 
             <form
               onSubmit={handleSaveContact}
-              className="bg-white border border-[#D8CFF0] rounded-2xl p-5 shadow-sm space-y-4"
+              className="h-full min-h-0 bg-white border-2 border-[#D4C7EE] rounded-2xl p-6 shadow-sm space-y-4 overflow-y-auto"
             >
-              <div className="pb-3 border-b border-[#EAE4F7]">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#8E0E75]">
+              <div className="pb-3.5 border-b border-[#EAE4F7]">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-[#8E0E75]">
                   Datos editables de contacto
                 </p>
-                <h2 className="text-base font-extrabold text-[#191654]">Tu perfil de interlocutor</h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <h2 className="text-xl font-extrabold text-[#191654] mt-0.5">Tu perfil de interlocutor</h2>
+                <p className="text-sm font-medium text-slate-600 mt-1">
                   Si necesitas modificar el correo de acceso o los datos fiscales, contacta con tu Project Manager.
                 </p>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-500 mb-1">Nombre completo (solo lectura)</label>
+                <label className="block text-sm font-extrabold text-slate-600 mb-1.5">Nombre completo (solo lectura)</label>
                 <input
                   type="text"
                   value={account.full_name}
                   disabled
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#EAE4F7] bg-[#F8F6FC] text-slate-600"
+                  className="w-full px-4 py-3 text-base font-semibold rounded-xl border-2 border-[#EAE4F7] bg-[#F8F6FC] text-slate-600"
                 />
               </div>
 
               <div>
-                <label htmlFor="cli-job" className="block text-sm font-bold text-[#191654] mb-1.5">
+                <label htmlFor="cli-job" className="block text-base font-extrabold text-[#191654] mb-1.5">
                   Cargo
                 </label>
                 <input
@@ -1288,12 +1125,12 @@ export default function ClientAreaPortalPage() {
                   value={jobTitleInput}
                   onChange={(e) => setJobTitleInput(e.target.value)}
                   placeholder="Ej. Responsable de Marketing"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#D8CFF0] bg-white text-[#191654] focus:outline-none focus:ring-2 focus:ring-[#8E0E75]"
+                  className="w-full px-4 py-3 text-base rounded-xl border-2 border-[#D8CFF0] bg-white text-[#191654] focus:outline-none focus:border-[#8E0E75]"
                 />
               </div>
 
               <div>
-                <label htmlFor="cli-phone" className="block text-sm font-bold text-[#191654] mb-1.5">
+                <label htmlFor="cli-phone" className="block text-base font-extrabold text-[#191654] mb-1.5">
                   Teléfono
                 </label>
                 <input
@@ -1302,14 +1139,14 @@ export default function ClientAreaPortalPage() {
                   value={phoneInput}
                   onChange={(e) => setPhoneInput(e.target.value)}
                   placeholder="+34 600 000 000"
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#D8CFF0] bg-white text-[#191654] focus:outline-none focus:ring-2 focus:ring-[#8E0E75]"
+                  className="w-full px-4 py-3 text-base rounded-xl border-2 border-[#D8CFF0] bg-white text-[#191654] focus:outline-none focus:border-[#8E0E75]"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={savingContact}
-                className="px-5 py-3 rounded-xl text-sm font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C] transition-colors disabled:opacity-50"
+                className="px-6 py-3 rounded-xl text-base font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C] transition-colors disabled:opacity-50"
               >
                 {savingContact ? 'Guardando...' : 'Guardar contacto'}
               </button>
@@ -1319,41 +1156,41 @@ export default function ClientAreaPortalPage() {
       </main>
 
       {/* =================================================================== */}
-      {/* MODAL DE VISTA PREVIA: muestra descripción PM + caducidad + Descargar */}
+      {/* MODAL DE VISTA PREVIA: descripción Project Manager + caducidad      */}
       {/* =================================================================== */}
       {previewFile && (
-        <div className="fixed inset-0 z-50 bg-[#191654]/50 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="w-full max-w-4xl bg-white rounded-2xl border border-[#D8CFF0] shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
-            <div className="bg-gradient-to-r from-[#191654] to-[#8E0E75] px-5 py-3.5 flex items-center justify-between text-white">
+        <div className="fixed inset-0 z-50 bg-[#191654]/55 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div className="w-full max-w-4xl bg-white rounded-2xl border-2 border-[#D8CFF0] shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="bg-gradient-to-r from-[#191654] to-[#8E0E75] px-6 py-4 flex items-center justify-between text-white">
               <div className="min-w-0">
-                <h2 className="text-base font-extrabold truncate">{previewFile.file_name}</h2>
-                <p className="text-xs text-purple-100">
+                <h2 className="text-lg font-extrabold truncate">{previewFile.file_name}</h2>
+                <p className="text-sm text-purple-100">
                   {previewFile.folder_path || 'Mis archivos'} · {formatFileSize(previewFile.size_bytes)}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setPreviewFile(null)}
-                className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white"
+                className="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            {/* Descripción literal de la PM + Caducidad exacta junto al botón Descargar */}
-            <div className="px-5 py-3.5 bg-[#F8F6FC] border-b border-[#D8CFF0] flex flex-wrap items-center justify-between gap-4">
-              <div className="space-y-1 max-w-2xl">
-                <p className="text-sm font-bold text-[#191654]">{previewFile.description}</p>
-                <div className="flex flex-wrap items-center gap-3 text-xs">
-                  <span className="inline-flex items-center gap-1 font-bold text-[#8E0E75]">
-                    <CalendarClock className="h-3.5 w-3.5" />
+            {/* Descripción literal de Project Manager + Caducidad exacta junto al botón Descargar */}
+            <div className="px-6 py-4 bg-[#F8F6FC] border-b-2 border-[#D8CFF0] flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1.5 max-w-2xl">
+                <p className="text-base font-extrabold text-[#191654]">{previewFile.description}</p>
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <span className="inline-flex items-center gap-1.5 font-extrabold text-[#8E0E75]">
+                    <CalendarClock className="h-4 w-4" />
                     Disponible hasta:{' '}
                     {previewFile.expires_at
                       ? formatMadridDateTime(previewFile.expires_at)
                       : 'Sin caducidad (Indefinido)'}
                   </span>
                   {previewFile.source_origin !== 'client' && previewFile.is_pending_download && (
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-100 text-amber-800">
+                    <span className="px-3 py-0.5 rounded-full text-xs font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
                       Pendiente de descarga
                     </span>
                   )}
@@ -1363,9 +1200,9 @@ export default function ClientAreaPortalPage() {
               <button
                 type="button"
                 onClick={() => handleDownloadSingle(previewFile)}
-                className="group/download inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C] shadow-sm shrink-0"
+                className="group/download inline-flex items-center gap-2 px-5 py-3 rounded-xl text-base font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C] shadow-sm shrink-0"
               >
-                <AnimatedDownloadIcon className="h-4 w-4" />
+                <AnimatedDownloadIcon className="h-5 w-5" />
                 Descargar archivo
               </button>
             </div>

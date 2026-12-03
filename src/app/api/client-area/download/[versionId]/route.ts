@@ -77,7 +77,7 @@ export async function GET(
     const internal = await requireActiveUser(req);
     if (internal.errorResponse || !internal.profile || !isManagerRole(internal.profile.role)) {
       return NextResponse.json(
-        { error: 'Solo Coordinación o Dirección puede descargar con vista PM.' },
+        { error: 'Solo Coordinación o Dirección puede descargar con vista Project Manager.' },
         { status: 403 }
       );
     }

@@ -8,6 +8,7 @@ import {
   Building2,
   CalendarClock,
   CheckCircle2,
+  ChevronRight,
   Clock,
   CloudUpload,
   Copy,
@@ -17,10 +18,14 @@ import {
   FileSpreadsheet,
   FileText,
   Folder,
+  FolderCheck,
   FolderPlus,
   HardDrive,
   History,
   Inbox,
+  KeyRound,
+  LayoutGrid,
+  List,
   Mail,
   Pencil,
   RefreshCw,
@@ -28,16 +33,24 @@ import {
   Search,
   Send,
   ShieldAlert,
+  ShieldBan,
+  Sparkles,
   Trash2,
   UserCheck,
   UserX,
   X,
 } from 'lucide-react';
 import { AppSelect, SelectOption } from '@/components/ui/app-select';
-import { CompanyLogo } from '@/components/ui/company-logo';
+import { AppSlideTabs } from '@/components/ui/app-slide-tabs';
+import { CompanyLogo, useResolvedCompanyLogoSrc } from '@/components/ui/company-logo';
 import { AnimatedDownloadIcon } from '@/components/ui/animated-download-icon';
 import { FilePreviewModal } from '@/components/files-hub/file-preview-modal';
 import { PublishModal } from '@/components/client-area/publish-modal';
+import {
+  AccessPortfolioItem,
+  ClientAccessManager,
+  generateStrongClientPassword,
+} from '@/components/client-area/client-access-manager';
 import { notify } from '@/lib/feedback';
 import { uploadFileResumableV3 } from '@/lib/client-area/resumable-uploader';
 import {
@@ -63,14 +76,52 @@ import {
   MOVEMENT_EVENT_LABELS,
 } from '@/lib/client-area/exports';
 
-interface PortfolioCompany extends ClientAreaCompany {
-  queueCount: number;
-  publishedCount: number;
-  pendingDownloadCount: number;
-  clientUploadsCount: number;
-  accountStatus: 'none' | 'invited' | 'active' | 'suspended' | 'revoked';
-  accountEmail: string | null;
-  accountName: string | null;
+type PortfolioCompany = AccessPortfolioItem;
+
+function getCompanyMonogram(name: string): string {
+  const words = (name || 'EM').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 1) return words[0].slice(0, 1).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+function CompanyAvatarTile({
+  companyId,
+  name,
+  logoUrl,
+  variant = 'card',
+}: {
+  companyId: string;
+  name: string;
+  logoUrl?: string | null;
+  variant?: 'card' | 'row';
+}) {
+  const { src, hasError } = useResolvedCompanyLogoSrc({ companyId, name, logoUrl });
+  const boxCls = variant === 'card' ? 'w-16 h-16 rounded-2xl' : 'w-11 h-11 rounded-xl';
+  const textCls = variant === 'card' ? 'text-xl' : 'text-sm';
+
+  if (src && !hasError) {
+    return (
+      <div
+        className={`${boxCls} bg-white border border-[#EAE4F7] p-2 flex items-center justify-center shrink-0 shadow-xs overflow-hidden`}
+      >
+        <CompanyLogo
+          companyId={companyId}
+          name={name}
+          logoUrl={logoUrl}
+          size="lg"
+          interactive
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`${boxCls} bg-gradient-to-br from-[#191654] to-[#8E0E75] text-white ${textCls} font-extrabold flex items-center justify-center shrink-0 shadow-xs select-none`}
+    >
+      {getCompanyMonogram(name)}
+    </div>
+  );
 }
 
 interface EnrichedQueueItem extends ClientQueueUpload {
@@ -116,17 +167,17 @@ const EXPIRY_CHANGE_OPTIONS: SelectOption[] = [
 ];
 
 export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps) {
-  const [topView, setTopView] = useState<'clients' | 'queue'>('clients');
+  const [topView, setTopView] = useState<'clients' | 'pending' | 'access'>('clients');
+  const [clientsViewMode, setClientsViewMode] = useState<'cards' | 'list'>('cards');
   const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
   const [clientTab, setClientTab] = useState<'archivos' | 'movimientos' | 'ficha'>('archivos');
 
   // Datos globales
   const [diagnostics, setDiagnostics] = useState<ClientAreaDiagnostics | null>(null);
   const [portfolio, setPortfolio] = useState<PortfolioCompany[]>([]);
-  const [globalQueue, setGlobalQueue] = useState<EnrichedQueueItem[]>([]);
+  const [, setGlobalQueue] = useState<EnrichedQueueItem[]>([]);
   const [loadingGlobal, setLoadingGlobal] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [queueCompanyFilter, setQueueCompanyFilter] = useState<string>('all');
 
   // Datos del cliente abierto
   const [detailCompany, setDetailCompany] = useState<ClientAreaCompany | null>(null);
@@ -197,6 +248,12 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
     job_title: '',
     phone: '',
   });
+  const [directPasswordInput, setDirectPasswordInput] = useState<string>('');
+  const [lastDirectCredentials, setLastDirectCredentials] = useState<{
+    email: string;
+    password: string;
+    loginUrl: string;
+  } | null>(null);
   const [savingFicha, setSavingFicha] = useState<boolean>(false);
   const [lastInviteUrl, setLastInviteUrl] = useState<string | null>(null);
 
@@ -265,20 +322,49 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
 
   useEffect(() => {
     loadGlobalOverview();
+    try {
+      const saved = localStorage.getItem('iaiahub_client_area_view_mode');
+      if (saved === 'list' || saved === 'cards') {
+        setClientsViewMode(saved);
+      }
+    } catch {
+      // ignore
+    }
   }, [loadGlobalOverview]);
+
+  const handleChangeClientsViewMode = (mode: 'cards' | 'list') => {
+    setClientsViewMode(mode);
+    try {
+      localStorage.setItem('iaiahub_client_area_view_mode', mode);
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     if (selectedCompanyId) {
       setLastInviteUrl(null);
+      setDirectPasswordInput('');
+      setLastDirectCredentials(null);
       loadCompanyDetail(selectedCompanyId);
     }
   }, [selectedCompanyId, loadCompanyDetail]);
 
+  const pendingCompaniesCount = useMemo(
+    () => portfolio.filter((c) => c.queueCount > 0 || c.pendingDownloadCount > 0).length,
+    [portfolio]
+  );
+
   const filteredPortfolio = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const base =
+      topView === 'pending'
+        ? portfolio.filter((c) => c.queueCount > 0 || c.pendingDownloadCount > 0)
+        : portfolio;
+
     const list = !q
-      ? [...portfolio]
-      : portfolio.filter(
+      ? [...base]
+      : base.filter(
           (c) =>
             c.name.toLowerCase().includes(q) ||
             c.client_code.toLowerCase().includes(q) ||
@@ -301,25 +387,7 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
 
       return a.name.localeCompare(b.name, 'es');
     });
-  }, [portfolio, searchQuery]);
-
-  const filteredGlobalQueue = useMemo(() => {
-    if (queueCompanyFilter === 'all') return globalQueue;
-    return globalQueue.filter((q) => q.company_id === queueCompanyFilter);
-  }, [globalQueue, queueCompanyFilter]);
-
-  const queueFilterOptions: SelectOption[] = useMemo(() => {
-    const opts: SelectOption[] = [{ value: 'all', label: `Todos los clientes (${globalQueue.length})` }];
-    const counts = new Map<string, number>();
-    globalQueue.forEach((q) => counts.set(q.company_id, (counts.get(q.company_id) || 0) + 1));
-    portfolio.forEach((c) => {
-      const cnt = counts.get(c.id) || 0;
-      if (cnt > 0) {
-        opts.push({ value: c.id, label: `${c.client_code} · ${c.name} (${cnt})` });
-      }
-    });
-    return opts;
-  }, [portfolio, globalQueue]);
+  }, [portfolio, searchQuery, topView]);
 
   // Subida directa PM a la cola del cliente abierto
   const handleDirectPmUpload = async (files: FileList | File[]) => {
@@ -470,9 +538,20 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
     }
   };
 
-  // Guardar Ficha o invitar/cambiar interlocutor
-  const handleSaveFicha = async (includeInterlocutor: boolean, sendInvite = false) => {
+  // Guardar Ficha, asignar contraseña directa o invitar interlocutor
+  const handleSaveFicha = async (
+    includeInterlocutor: boolean,
+    sendInvite = false,
+    useDirectPassword = false
+  ) => {
     if (!detailCompany) return;
+    if (useDirectPassword && directPasswordInput.trim().length < 8) {
+      notify('Introduce o genera una contraseña de al menos 8 caracteres (letras y números).', {
+        type: 'error',
+      });
+      return;
+    }
+
     setSavingFicha(true);
     try {
       const body: Record<string, unknown> = {
@@ -482,6 +561,7 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
         body.interlocutor = {
           ...interlocutorForm,
           sendInvite,
+          ...(useDirectPassword ? { password: directPasswordInput.trim() } : {}),
         };
       }
       const res = await fetch(`/api/client-area/pm/company/${encodeURIComponent(detailCompany.id)}`, {
@@ -497,8 +577,21 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
       if (data.inviteUrl) {
         setLastInviteUrl(data.inviteUrl);
       }
+      if (useDirectPassword) {
+        const loginUrl =
+          data.portalLoginUrl ||
+          (typeof window !== 'undefined' ? `${window.location.origin}/clientes/login` : '/clientes/login');
+        setLastDirectCredentials({
+          email: interlocutorForm.email.trim().toLowerCase(),
+          password: directPasswordInput.trim(),
+          loginUrl,
+        });
+        setDirectPasswordInput('');
+      }
       notify(
-        sendInvite
+        useDirectPassword
+          ? 'Clave guardada y acceso activado al instante para el cliente.'
+          : sendInvite
           ? 'Interlocutor guardado e invitación generada y enviada.'
           : 'Ficha de empresa actualizada correctamente.',
         { type: 'success' }
@@ -599,41 +692,38 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
     const selectedQueueItems = detailQueue.filter((q) => selectedQueueIds.has(q.id));
 
     return (
-      <div className="w-full space-y-4">
-        {/* Cabecera fija del cliente seleccionado */}
-        <div className="bg-white border border-[#D8CFF0] rounded-2xl px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="w-full flex-1 min-h-0 h-full flex flex-col gap-3.5 overflow-hidden">
+        {/* Cabecera fija del cliente seleccionado con degradado corporativo (DM-13 + DM-17) */}
+        <div className="bg-gradient-to-r from-[#191654] via-[#3D1260] to-[#8E0E75] border-2 border-[#700B5C] rounded-2xl px-5 py-3 shadow-md flex flex-wrap items-center justify-between gap-4 text-white shrink-0">
+          <div className="flex items-center gap-3.5 min-w-0">
             <button
               type="button"
               onClick={() => {
                 setSelectedCompanyId(null);
                 setClientTab('archivos');
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#F8F6FC] text-[#191654] border border-[#D8CFF0] hover:bg-[#EAE4F7] transition-colors shrink-0"
+              className="inline-flex items-center gap-2 h-11 px-4 rounded-xl text-sm font-extrabold bg-white text-[#191654] border-2 border-white hover:bg-[#EFE6FB] shadow-xs transition-colors shrink-0"
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
+              <ArrowLeft className="h-4 w-4 text-[#8E0E75]" />
               Cambiar cliente
             </button>
 
-            <CompanyLogo
-              companyId={detailCompany.id}
-              name={detailCompany.name}
-              logoUrl={detailCompany.logo_url}
-              size="md"
-              interactive
-              welcomeTrigger
-            />
+            <div className="w-12 h-12 rounded-xl bg-white border-2 border-white/80 p-1.5 flex items-center justify-center shrink-0 shadow-sm">
+              <CompanyLogo
+                companyId={detailCompany.id}
+                name={detailCompany.name}
+                logoUrl={detailCompany.logo_url}
+                size="lg"
+                interactive
+                welcomeTrigger
+              />
+            </div>
 
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-[#191654] text-white tabular-nums">
-                  {detailCompany.client_code}
-                </span>
-                <h2 className="text-base font-extrabold text-[#191654] truncate">
-                  {detailCompany.name}
-                </h2>
-              </div>
-              <p className="text-[11px] text-slate-500 truncate">
+              <h2 className="text-3xl sm:text-4xl font-extrabold text-white leading-tight truncate">
+                {detailCompany.name}
+              </h2>
+              <p className="text-sm font-semibold text-purple-100 truncate">
                 {detailAccount
                   ? `Interlocutor: ${detailAccount.full_name} (${detailAccount.email}) · ${
                       detailAccount.status === 'active'
@@ -647,239 +737,254 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
             </div>
           </div>
 
-          {/* 3 Pestañas exactas V3 */}
-          <div className="flex items-center gap-1 bg-[#F8F6FC] p-1 rounded-xl border border-[#D8CFF0]">
-            {(
-              [
-                { id: 'archivos', label: 'Archivos', icon: Folder, badge: detailQueue.length || undefined },
-                { id: 'movimientos', label: 'Movimientos', icon: History },
-                { id: 'ficha', label: 'Ficha', icon: UserCheck },
-              ] as const
-            ).map((t) => {
-              const Icon = t.icon;
-              const active = clientTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setClientTab(t.id)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                    active
-                      ? 'bg-gradient-to-r from-[#191654] to-[#8E0E75] text-white shadow-sm'
-                      : 'text-[#191654] hover:bg-white'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {t.label}
-                  {'badge' in t && t.badge ? (
-                    <span
-                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold tabular-nums ${
-                        active ? 'bg-white/25 text-white' : 'bg-[#8E0E75] text-white'
-                      }`}
-                    >
-                      {t.badge}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
+          {/* 3 Pestañas exactas V3 (formato deslizante grande sobre blanco) */}
+          <AppSlideTabs
+            value={clientTab}
+            onChange={(next) => setClientTab(next)}
+            size="md"
+            variant="gradient"
+            surface="white"
+            className="border-white/80 shadow-sm"
+            options={[
+              {
+                value: 'archivos',
+                label: 'Archivos',
+                icon: <Folder className="h-4 w-4" />,
+                badge: detailQueue.length > 0 ? detailQueue.length : undefined,
+                badgeTone: 'plum',
+              },
+              {
+                value: 'movimientos',
+                label: 'Movimientos',
+                icon: <History className="h-4 w-4" />,
+              },
+              {
+                value: 'ficha',
+                label: 'Ficha',
+                icon: <UserCheck className="h-4 w-4" />,
+              },
+            ]}
+          />
         </div>
 
         {loadingDetail ? (
-          <div className="bg-white border border-[#D8CFF0] rounded-2xl p-10 text-center text-xs font-bold text-slate-500">
+          <div className="bg-white border-2 border-[#D8CFF0] rounded-2xl p-12 text-center text-base font-bold text-slate-500">
             Cargando espacio de {detailCompany.name}...
           </div>
         ) : (
           <>
-            {/* PESTAÑA 1: ARCHIVOS (2 columnas compactas DM-15) */}
+            {/* PESTAÑA 1: ARCHIVOS (DM-15 Zero-Scroll: 3 recuadros con scroll interno, página 100% estática) */}
             {clientTab === 'archivos' && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                {/* Columna Izquierda: Pendientes en la cola */}
-                <div className="lg:col-span-5 bg-white border border-[#D8CFF0] rounded-2xl p-4 shadow-sm flex flex-col max-h-[calc(100vh-220px)]">
-                  <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#EAE4F7]">
-                    <div>
-                      <h3 className="text-sm font-extrabold text-[#191654] flex items-center gap-1.5">
-                        <Inbox className="h-4 w-4 text-[#8E0E75]" />
-                        Pendientes en la cola ({detailQueue.length})
-                      </h3>
-                      <p className="text-[11px] text-slate-500">
-                        Solo visibles para Brain Up hasta que los publiques.
-                      </p>
-                    </div>
-                    {selectedQueueItems.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => openPublishForItems(detailCompany.id, selectedQueueItems)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C]"
-                      >
-                        <Send className="h-3.5 w-3.5" />
-                        Publicar ({selectedQueueItems.length})
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Mini-zona de carga directa PM */}
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setIsDraggingDirect(true);
-                    }}
-                    onDragLeave={() => setIsDraggingDirect(false)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setIsDraggingDirect(false);
-                      if (e.dataTransfer.files?.length) handleDirectPmUpload(e.dataTransfer.files);
-                    }}
-                    className={`mt-3 p-3 rounded-xl border-2 border-dashed flex items-center justify-between gap-2 transition-colors ${
-                      isDraggingDirect
-                        ? 'border-[#8E0E75] bg-[#F4EFFA]'
-                        : 'border-[#D8CFF0] bg-[#FAF8FE]'
-                    }`}
-                  >
-                    <div className="text-[11px] text-slate-600">
-                      <span className="font-bold text-[#191654]">Carga directa PM:</span> arrastra archivos aquí
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isUploadingDirect}
-                      onClick={() => directFileRef.current?.click()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-[#D8CFF0] text-[#8E0E75] hover:bg-[#F8F6FC] shrink-0"
-                    >
-                      <CloudUpload className="h-3.5 w-3.5" />
-                      {isUploadingDirect ? 'Subiendo...' : 'Subir'}
-                    </button>
-                    <input
-                      ref={directFileRef}
-                      type="file"
-                      multiple
-                      className="hidden"
-                      onChange={(e) => {
-                        if (e.target.files) handleDirectPmUpload(e.target.files);
-                        e.target.value = '';
-                      }}
-                    />
-                  </div>
-
-                  {/* Lista de pendientes en cola */}
-                  <div className="mt-3 flex-1 overflow-y-auto space-y-2 pr-1">
-                    {detailQueue.length === 0 ? (
-                      <div className="py-8 text-center text-xs text-slate-400">
-                        No hay archivos pendientes en la cola privada de este cliente.
+              <div className="flex-1 min-h-0 flex flex-col gap-3.5 overflow-hidden">
+                {/* FILA SUPERIOR: 2 recuadros paralelos con altura equilibrada */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch shrink-0">
+                  {/* RECUADRO 1 (Arriba Izquierda): Archivos pendientes de confirmar */}
+                  <div className="lg:col-span-7 bg-amber-50/75 border-2 border-amber-400 rounded-2xl overflow-hidden shadow-md flex flex-col lg:h-[265px]">
+                    <div className="bg-gradient-to-r from-amber-600 to-amber-500 px-5 py-3.5 text-white flex items-center justify-between gap-3 shrink-0">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0">
+                          <Inbox className="h-5 w-5 text-white" />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-xl sm:text-2xl font-extrabold leading-tight flex items-center gap-2.5">
+                            <span>Archivos pendientes de confirmar</span>
+                            <span className="px-3 py-0.5 rounded-full text-base font-extrabold bg-white text-amber-700 tabular-nums">
+                              {detailQueue.length}
+                            </span>
+                          </h3>
+                          <p className="text-xs sm:text-sm text-amber-50 font-medium">
+                            Solo visibles para Brain Up hasta que los confirmes y publiques.
+                          </p>
+                        </div>
                       </div>
-                    ) : (
-                      detailQueue.map((item) => {
-                        const checked = selectedQueueIds.has(item.id);
-                        return (
-                          <div
-                            key={item.id}
-                            className={`p-2.5 rounded-xl border transition-colors ${
-                              checked
-                                ? 'border-[#8E0E75] bg-[#F8F6FC]'
-                                : 'border-[#EAE4F7] bg-white hover:border-[#D8CFF0]'
-                            }`}
-                          >
-                            <div className="flex items-start gap-2">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) => {
-                                  const next = new Set(selectedQueueIds);
-                                  if (e.target.checked) next.add(item.id);
-                                  else next.delete(item.id);
-                                  setSelectedQueueIds(next);
-                                }}
-                                className="mt-0.5 rounded border-[#D8CFF0] text-[#8E0E75] focus:ring-[#8E0E75]"
-                              />
-                              <div className="min-w-0 flex-1">
-                                <p className="text-xs font-extrabold text-[#191654] truncate" title={item.file_name}>
-                                  {item.file_name}
-                                </p>
-                                <p className="text-[10px] text-slate-500">
-                                  {formatFileSize(item.size_bytes)} · {item.uploaded_by_name} ·{' '}
-                                  {formatMadridCompact(item.created_at)}
-                                </p>
-                                {item.internal_note && (
-                                  <p className="mt-1 text-[10px] text-[#8E0E75] bg-[#F8F6FC] px-2 py-0.5 rounded">
-                                    Nota interna: {item.internal_note}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
+                      {selectedQueueItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => openPublishForItems(detailCompany.id, selectedQueueItems)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-white text-amber-700 hover:bg-amber-50 shadow-sm shrink-0"
+                        >
+                          <Send className="h-4 w-4" />
+                          Publicar ({selectedQueueItems.length})
+                        </button>
+                      )}
+                    </div>
 
-                            <div className="mt-2 flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setPreviewTarget({
-                                    title: item.file_name,
-                                    fileName: item.file_name,
-                                    mimeType: item.mime_type,
-                                    sizeBytes: item.size_bytes,
-                                    contentUrl: `/api/client-area/download/${item.id}?source=queue&disposition=inline`,
-                                    folderPath: 'Cola privada PM',
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-[#F8F6FC] text-[#191654] hover:bg-[#EAE4F7]"
-                              >
-                                <Eye className="h-3 w-3" />
-                                Ver
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDiscardQueueItem(item.id)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-50 text-rose-700 hover:bg-rose-100"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                                Descartar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openPublishForItems(detailCompany.id, [item])}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C]"
-                              >
-                                <Send className="h-3 w-3" />
-                                Preparar publicación
-                              </button>
-                            </div>
+                    <div className="p-4 flex-1 flex flex-col min-h-0">
+                      <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+                        {detailQueue.length === 0 ? (
+                          <div className="py-7 px-4 text-center rounded-xl bg-white/85 border-2 border-amber-200 text-sm font-semibold text-amber-900/75">
+                            No hay archivos pendientes de confirmar para este cliente.
                           </div>
-                        );
-                      })
-                    )}
+                        ) : (
+                          detailQueue.map((item) => {
+                            const checked = selectedQueueIds.has(item.id);
+                            return (
+                              <div
+                                key={item.id}
+                                className={`p-3 rounded-xl border-2 transition-colors ${
+                                  checked
+                                    ? 'border-[#8E0E75] bg-white shadow-sm'
+                                    : 'border-amber-300 bg-white hover:border-amber-500'
+                                }`}
+                              >
+                                <div className="flex items-start gap-2.5">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) => {
+                                      const next = new Set(selectedQueueIds);
+                                      if (e.target.checked) next.add(item.id);
+                                      else next.delete(item.id);
+                                      setSelectedQueueIds(next);
+                                    }}
+                                    className="mt-1 h-4 w-4 rounded border-amber-400 text-[#8E0E75] focus:ring-[#8E0E75]"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-sm sm:text-base font-extrabold text-[#191654] truncate" title={item.file_name}>
+                                      {item.file_name}
+                                    </p>
+                                    <p className="text-xs font-semibold text-slate-600 mt-0.5">
+                                      {formatFileSize(item.size_bytes)} · {item.uploaded_by_name} ·{' '}
+                                      {formatMadridCompact(item.created_at)}
+                                    </p>
+                                    {item.internal_note && (
+                                      <p className="mt-1 text-xs font-semibold text-[#8E0E75] bg-[#F8F6FC] border border-[#D8CFF0] px-2.5 py-0.5 rounded-lg truncate">
+                                        Nota interna: {item.internal_note}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="mt-2.5 flex items-center justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewTarget({
+                                        title: item.file_name,
+                                        fileName: item.file_name,
+                                        mimeType: item.mime_type,
+                                        sizeBytes: item.size_bytes,
+                                        contentUrl: `/api/client-area/download/${item.id}?source=queue&disposition=inline`,
+                                        folderPath: 'Cola privada Project Manager',
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#F8F6FC] border border-[#D8CFF0] text-[#191654] hover:bg-[#EAE4F7]"
+                                  >
+                                    <Eye className="h-3.5 w-3.5" />
+                                    Ver
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDiscardQueueItem(item.id)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    Descartar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openPublishForItems(detailCompany.id, [item])}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C] shadow-xs"
+                                  >
+                                    <Send className="h-3.5 w-3.5" />
+                                    Preparar publicación
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* RECUADRO 2 (Arriba Derecha): Subir archivos */}
+                  <div className="lg:col-span-5 bg-[#FAF5FF] border-2 border-[#8E0E75]/55 rounded-2xl overflow-hidden shadow-md flex flex-col lg:h-[265px]">
+                    <div className="bg-gradient-to-r from-[#8E0E75] to-[#6B106A] px-5 py-3.5 text-white flex items-center gap-3 shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0">
+                        <CloudUpload className="h-5 w-5 text-white" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-xl sm:text-2xl font-extrabold leading-tight">Subir archivos</h3>
+                        <p className="text-xs sm:text-sm text-purple-100 font-medium">
+                          Carga directa Project Manager a la cola de {detailCompany.name}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="p-4 flex-1 flex flex-col justify-center min-h-0">
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setIsDraggingDirect(true);
+                        }}
+                        onDragLeave={() => setIsDraggingDirect(false)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          setIsDraggingDirect(false);
+                          if (e.dataTransfer.files?.length) handleDirectPmUpload(e.dataTransfer.files);
+                        }}
+                        className={`p-5 rounded-2xl border-2 border-dashed text-center flex flex-col items-center justify-center gap-3 transition-colors h-full min-h-[190px] ${
+                          isDraggingDirect
+                            ? 'border-[#8E0E75] bg-[#EFE6FB]'
+                            : 'border-[#CBB5EC] bg-white hover:border-[#8E0E75]'
+                        }`}
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-[#EFE6FB] text-[#8E0E75] flex items-center justify-center">
+                          <CloudUpload className="h-6 w-6" />
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-lg font-extrabold text-[#191654]">
+                            Arrastra aquí tus archivos
+                          </p>
+                          <p className="text-sm font-medium text-slate-600">
+                            Se añadirán a pendientes de confirmar antes de publicarse
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isUploadingDirect}
+                          onClick={() => directFileRef.current?.click()}
+                          className="mt-1 inline-flex items-center gap-2 px-6 py-3 rounded-xl text-base font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C] shadow-sm transition-colors disabled:opacity-50"
+                        >
+                          <CloudUpload className="h-5 w-5" />
+                          {isUploadingDirect ? 'Subiendo archivos...' : 'Seleccionar archivos'}
+                        </button>
+                        <input
+                          ref={directFileRef}
+                          type="file"
+                          multiple
+                          className="hidden"
+                          onChange={(e) => {
+                            if (e.target.files) handleDirectPmUpload(e.target.files);
+                            e.target.value = '';
+                          }}
+                        />
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                {/* Columna Derecha: Carpetas compartidas y Archivos publicados */}
-                <div className="lg:col-span-7 bg-white border border-[#D8CFF0] rounded-2xl p-4 shadow-sm flex flex-col max-h-[calc(100vh-220px)]">
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#EAE4F7]">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRightSubView('published');
-                          setSelectedFolderId(null);
-                        }}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-colors ${
-                          rightSubView === 'published'
-                            ? 'bg-[#191654] text-white'
-                            : 'bg-[#F8F6FC] text-[#191654] hover:bg-[#EAE4F7]'
-                        }`}
-                      >
-                        Archivos publicados ({detailVersions.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRightSubView('folders')}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-colors ${
-                          rightSubView === 'folders'
-                            ? 'bg-[#191654] text-white'
-                            : 'bg-[#F8F6FC] text-[#191654] hover:bg-[#EAE4F7]'
-                        }`}
-                      >
-                        Carpetas compartidas ({detailFolders.length})
-                      </button>
-                    </div>
+                {/* RECUADRO 3 (Parte baja de punta a punta con SCROLL INTERNO DM-15): Archivos publicados y Carpetas compartidas */}
+                <div className="w-full flex-1 min-h-0 bg-white border-2 border-[#191654]/35 rounded-2xl overflow-hidden shadow-md flex flex-col">
+                  <div className="bg-gradient-to-r from-[#191654] to-[#2B2580] px-5 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                    <AppSlideTabs
+                      value={rightSubView}
+                      onChange={(next) => {
+                        setRightSubView(next);
+                        if (next === 'published') setSelectedFolderId(null);
+                      }}
+                      size="lg"
+                      variant="indigo"
+                      surface="white"
+                      options={[
+                        { value: 'published', label: `Archivos publicados (${detailVersions.length})` },
+                        { value: 'folders', label: `Carpetas compartidas (${detailFolders.length})` },
+                      ]}
+                    />
                   </div>
+
+                  <div className="p-4 flex-1 min-h-0 flex flex-col overflow-hidden">
 
                   {/* Gestor compacto de carpetas cuando rightSubView === 'folders' */}
                   {rightSubView === 'folders' && (
@@ -1097,7 +1202,7 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
                                       <Mail className="h-3 w-3" />
                                       Reenviar aviso
                                     </button>
-                                    <div className="w-28">
+                                    <div className="w-36">
                                       <AppSelect
                                         value={ver.expiry_preset}
                                         onChange={(nextPreset) =>
@@ -1148,14 +1253,15 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
                       })
                     )}
                   </div>
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* PESTAÑA 2: MOVIMIENTOS (Filtros AppSelect + Tabla Europe/Madrid + Excel/PDF) */}
+            {/* PESTAÑA 2: MOVIMIENTOS (Filtros AppSelect + Tabla Europe/Madrid + Excel/PDF con scroll interno) */}
             {clientTab === 'movimientos' && (
-              <div className="bg-white border border-[#D8CFF0] rounded-2xl p-4 shadow-sm space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EAE4F7]">
+              <div className="flex-1 min-h-0 bg-white border-2 border-[#D8CFF0] rounded-2xl p-4 shadow-sm flex flex-col gap-3 overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EAE4F7] shrink-0">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 flex-1 min-w-[260px] max-w-3xl">
                     <AppSelect
                       value={periodFilter}
@@ -1211,7 +1317,7 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
                   </div>
                 </div>
 
-                <div className="overflow-x-auto max-h-[calc(100vh-300px)] overflow-y-auto rounded-xl border border-[#EAE4F7]">
+                <div className="flex-1 min-h-0 overflow-auto rounded-xl border border-[#EAE4F7]">
                   <table className="w-full text-left border-collapse">
                     <thead className="bg-[#191654] text-white sticky top-0 z-10">
                       <tr className="text-[11px] font-extrabold uppercase tracking-wide">
@@ -1260,24 +1366,24 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
               </div>
             )}
 
-            {/* PESTAÑA 3: FICHA (2 tarjetas paralelas DM-15) */}
+            {/* PESTAÑA 3: FICHA (2 tarjetas paralelas a pantalla estática DM-15 + DM-17) */}
             {clientTab === 'ficha' && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+              <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch overflow-hidden">
                 {/* Tarjeta 1: Empresa e Interlocutor */}
-                <div className="bg-white border border-[#D8CFF0] rounded-2xl p-4 shadow-sm space-y-3">
-                  <div className="flex items-center justify-between pb-2.5 border-b border-[#EAE4F7]">
-                    <h3 className="text-sm font-extrabold text-[#191654] flex items-center gap-1.5">
-                      <Building2 className="h-4 w-4 text-[#8E0E75]" />
+                <div className="h-full min-h-0 bg-white border-2 border-[#CBB5EC] rounded-2xl overflow-hidden shadow-md flex flex-col">
+                  <div className="bg-gradient-to-r from-[#191654] to-[#2B2580] px-6 py-3.5 text-white flex items-center justify-between gap-3 shrink-0">
+                    <h3 className="text-xl font-extrabold flex items-center gap-2.5">
+                      <Building2 className="h-6 w-6 text-purple-200" />
                       Empresa e interlocutor único
                     </h3>
                     {detailAccount && (
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        className={`px-3.5 py-1 rounded-full text-sm font-extrabold ${
                           detailAccount.status === 'active'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            ? 'bg-[#3BB54A] text-white'
                             : detailAccount.status === 'invited'
-                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                            : 'bg-rose-50 text-rose-700 border border-rose-200'
+                            ? 'bg-amber-400 text-[#191654]'
+                            : 'bg-rose-600 text-white'
                         }`}
                       >
                         {detailAccount.status === 'active'
@@ -1289,289 +1395,374 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                    <div className="sm:col-span-4">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase">Código cliente</label>
-                      <input
-                        type="text"
-                        value={fichaForm.client_code}
-                        onChange={(e) => setFichaForm({ ...fichaForm, client_code: e.target.value })}
-                        className="mt-0.5 w-full px-2.5 py-1.5 text-xs font-bold rounded-xl border border-[#D8CFF0] text-[#191654]"
-                      />
-                    </div>
-                    <div className="sm:col-span-5">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase">Razón social</label>
-                      <input
-                        type="text"
-                        value={fichaForm.legal_name}
-                        onChange={(e) => setFichaForm({ ...fichaForm, legal_name: e.target.value })}
-                        className="mt-0.5 w-full px-2.5 py-1.5 text-xs rounded-xl border border-[#D8CFF0] text-[#191654]"
-                      />
-                    </div>
-                    <div className="sm:col-span-3">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase">NIF / CIF</label>
-                      <input
-                        type="text"
-                        value={fichaForm.cif}
-                        onChange={(e) => setFichaForm({ ...fichaForm, cif: e.target.value })}
-                        className="mt-0.5 w-full px-2.5 py-1.5 text-xs rounded-xl border border-[#D8CFF0] text-[#191654]"
-                      />
-                    </div>
-                    <div className="sm:col-span-6">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase">Dirección fiscal</label>
-                      <input
-                        type="text"
-                        value={fichaForm.fiscal_address}
-                        onChange={(e) => setFichaForm({ ...fichaForm, fiscal_address: e.target.value })}
-                        className="mt-0.5 w-full px-2.5 py-1.5 text-xs rounded-xl border border-[#D8CFF0] text-[#191654]"
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase">CP</label>
-                      <input
-                        type="text"
-                        value={fichaForm.postal_code}
-                        onChange={(e) => setFichaForm({ ...fichaForm, postal_code: e.target.value })}
-                        className="mt-0.5 w-full px-2.5 py-1.5 text-xs rounded-xl border border-[#D8CFF0] text-[#191654]"
-                      />
-                    </div>
-                    <div className="sm:col-span-4">
-                      <label className="text-[10px] font-bold text-slate-500 uppercase">Ciudad / Prov.</label>
-                      <input
-                        type="text"
-                        value={fichaForm.city}
-                        onChange={(e) => setFichaForm({ ...fichaForm, city: e.target.value })}
-                        className="mt-0.5 w-full px-2.5 py-1.5 text-xs rounded-xl border border-[#D8CFF0] text-[#191654]"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Bloque Interlocutor */}
-                  <div className="pt-2.5 border-t border-[#EAE4F7] space-y-2.5">
-                    <p className="text-[11px] font-extrabold text-[#8E0E75] uppercase">
-                      Interlocutor con acceso al portal (/clientes)
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="text-[10px] font-bold text-slate-500 uppercase">Nombre completo</label>
+                  <div className="p-5 flex-1 min-h-0 overflow-y-auto flex flex-col justify-between gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                      <div className="sm:col-span-4">
+                        <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">
+                          Código cliente
+                        </label>
                         <input
                           type="text"
-                          value={interlocutorForm.full_name}
-                          onChange={(e) => setInterlocutorForm({ ...interlocutorForm, full_name: e.target.value })}
-                          placeholder="Ej. Laura Domènech"
-                          className="mt-0.5 w-full px-2.5 py-1.5 text-xs rounded-xl border border-[#D8CFF0] text-[#191654]"
+                          value={fichaForm.client_code}
+                          onChange={(e) => setFichaForm({ ...fichaForm, client_code: e.target.value })}
+                          className="mt-1 w-full px-3.5 py-2.5 text-base font-extrabold rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75]"
                         />
                       </div>
-                      <div>
-                        <label className="text-[10px] font-bold text-slate-500 uppercase">Correo de acceso (login)</label>
-                        <input
-                          type="email"
-                          value={interlocutorForm.email}
-                          onChange={(e) => setInterlocutorForm({ ...interlocutorForm, email: e.target.value })}
-                          placeholder="cliente@empresa.com"
-                          className="mt-0.5 w-full px-2.5 py-1.5 text-xs rounded-xl border border-[#D8CFF0] text-[#191654]"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] font-bold text-slate-500 uppercase">Cargo</label>
+                      <div className="sm:col-span-5">
+                        <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">
+                          Razón social
+                        </label>
                         <input
                           type="text"
-                          value={interlocutorForm.job_title}
-                          onChange={(e) => setInterlocutorForm({ ...interlocutorForm, job_title: e.target.value })}
-                          placeholder="Dirección / Marketing"
-                          className="mt-0.5 w-full px-2.5 py-1.5 text-xs rounded-xl border border-[#D8CFF0] text-[#191654]"
+                          value={fichaForm.legal_name}
+                          onChange={(e) => setFichaForm({ ...fichaForm, legal_name: e.target.value })}
+                          className="mt-1 w-full px-3.5 py-2.5 text-base font-semibold rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75]"
                         />
                       </div>
-                      <div>
-                        <label className="text-[10px] font-bold text-slate-500 uppercase">Teléfono</label>
+                      <div className="sm:col-span-3">
+                        <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">
+                          NIF / CIF
+                        </label>
                         <input
                           type="text"
-                          value={interlocutorForm.phone}
-                          onChange={(e) => setInterlocutorForm({ ...interlocutorForm, phone: e.target.value })}
-                          placeholder="+34 600 000 000"
-                          className="mt-0.5 w-full px-2.5 py-1.5 text-xs rounded-xl border border-[#D8CFF0] text-[#191654]"
+                          value={fichaForm.cif}
+                          onChange={(e) => setFichaForm({ ...fichaForm, cif: e.target.value })}
+                          className="mt-1 w-full px-3.5 py-2.5 text-base font-semibold rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                        />
+                      </div>
+                      <div className="sm:col-span-6">
+                        <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">
+                          Dirección fiscal
+                        </label>
+                        <input
+                          type="text"
+                          value={fichaForm.fiscal_address}
+                          onChange={(e) => setFichaForm({ ...fichaForm, fiscal_address: e.target.value })}
+                          className="mt-1 w-full px-3.5 py-2.5 text-base font-semibold rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">CP</label>
+                        <input
+                          type="text"
+                          value={fichaForm.postal_code}
+                          onChange={(e) => setFichaForm({ ...fichaForm, postal_code: e.target.value })}
+                          className="mt-1 w-full px-3.5 py-2.5 text-base font-semibold rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                        />
+                      </div>
+                      <div className="sm:col-span-4">
+                        <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">
+                          Ciudad / Prov.
+                        </label>
+                        <input
+                          type="text"
+                          value={fichaForm.city}
+                          onChange={(e) => setFichaForm({ ...fichaForm, city: e.target.value })}
+                          className="mt-1 w-full px-3.5 py-2.5 text-base font-semibold rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75]"
                         />
                       </div>
                     </div>
 
-                    <p className="text-[10px] text-slate-500">
-                      Si cambias el correo de acceso, la sesión del interlocutor anterior se revoca al instante.
-                    </p>
+                    {/* Bloque Interlocutor */}
+                    <div className="pt-5 border-t-2 border-[#EAE4F7] space-y-4">
+                      <p className="text-sm font-extrabold text-[#8E0E75] uppercase tracking-wide">
+                        Interlocutor con acceso al portal (/clientes)
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">
+                            Nombre completo
+                          </label>
+                          <input
+                            type="text"
+                            value={interlocutorForm.full_name}
+                            onChange={(e) => setInterlocutorForm({ ...interlocutorForm, full_name: e.target.value })}
+                            placeholder="Ej. Laura Domènech"
+                            className="mt-1 w-full px-3.5 py-2.5 text-base font-semibold rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">
+                            Correo de acceso (login)
+                          </label>
+                          <input
+                            type="email"
+                            value={interlocutorForm.email}
+                            onChange={(e) => setInterlocutorForm({ ...interlocutorForm, email: e.target.value })}
+                            placeholder="cliente@empresa.com"
+                            className="mt-1 w-full px-3.5 py-2.5 text-base font-semibold rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">Cargo</label>
+                          <input
+                            type="text"
+                            value={interlocutorForm.job_title}
+                            onChange={(e) => setInterlocutorForm({ ...interlocutorForm, job_title: e.target.value })}
+                            placeholder="Dirección / Marketing"
+                            className="mt-1 w-full px-3.5 py-2.5 text-base font-semibold rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">
+                            Teléfono
+                          </label>
+                          <input
+                            type="text"
+                            value={interlocutorForm.phone}
+                            onChange={(e) => setInterlocutorForm({ ...interlocutorForm, phone: e.target.value })}
+                            placeholder="+34 600 000 000"
+                            className="mt-1 w-full px-3.5 py-2.5 text-base font-semibold rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                          />
+                        </div>
+                      </div>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={savingFicha}
-                        onClick={() => handleSaveFicha(true, true)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C] disabled:opacity-40"
-                      >
-                        <Mail className="h-3.5 w-3.5" />
-                        Guardar y enviar invitación
-                      </button>
-
-                      {detailAccount && detailAccount.status !== 'suspended' && (
-                        <button
-                          type="button"
-                          disabled={savingFicha}
-                          onClick={() => handleAccountToggleStatus('suspend')}
-                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
-                        >
-                          <UserX className="h-3.5 w-3.5" />
-                          Suspender acceso
-                        </button>
-                      )}
-                      {detailAccount && detailAccount.status === 'suspended' && (
-                        <button
-                          type="button"
-                          disabled={savingFicha}
-                          onClick={() => handleAccountToggleStatus('reactivate')}
-                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
-                        >
-                          <UserCheck className="h-3.5 w-3.5" />
-                          Reactivar acceso
-                        </button>
-                      )}
-                    </div>
-
-                    {lastInviteUrl && (
-                      <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1">
-                        <p className="text-[11px] font-extrabold text-emerald-900">
-                          Enlace de activación listo (también enviado por correo):
-                        </p>
-                        <div className="flex items-center gap-2">
-                          <code className="text-[10px] text-emerald-800 break-all flex-1 bg-white px-2 py-1 rounded border border-emerald-200">
-                            {lastInviteUrl}
-                          </code>
+                      {/* Asignación directa de contraseña por Coordinación */}
+                      <div className="p-4 rounded-2xl bg-[#F7F2FD] border-2 border-[#CBB5EC] space-y-2.5">
+                        <label className="text-xs font-extrabold text-[#191654] uppercase tracking-wide block">
+                          Contraseña directa asignada al cliente
+                        </label>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <input
+                            type="text"
+                            value={directPasswordInput}
+                            onChange={(e) => setDirectPasswordInput(e.target.value)}
+                            placeholder="Escribe o genera una clave (ej. BU-4829Kxyz)"
+                            className="flex-1 min-w-[200px] px-3.5 py-2.5 text-base font-mono font-bold rounded-xl border-2 border-[#D8CFF0] bg-white text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                          />
                           <button
                             type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(lastInviteUrl);
-                              notify('Enlace de invitación copiado.', { type: 'success' });
-                            }}
-                            className="p-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 shrink-0"
+                            onClick={() => setDirectPasswordInput(generateStrongClientPassword())}
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-extrabold bg-white border-2 border-[#D8CFF0] text-[#8E0E75] hover:bg-[#EFE6FB]"
                           >
-                            <Copy className="h-3.5 w-3.5" />
+                            <Sparkles className="h-4 w-4" />
+                            Generar clave
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingFicha || directPasswordInput.trim().length < 8}
+                            onClick={() => handleSaveFicha(true, false, true)}
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-extrabold bg-[#8E0E75] text-white hover:bg-[#700B5C] disabled:opacity-40 shadow-sm"
+                          >
+                            <KeyRound className="h-4 w-4" />
+                            Activar con esta clave
                           </button>
                         </div>
                       </div>
-                    )}
+
+                      {lastDirectCredentials && (
+                        <div className="p-3.5 rounded-xl bg-emerald-50 border-2 border-emerald-300 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-extrabold text-emerald-900">
+                              Clave activada al instante (lista para entregar al cliente):
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const msg = [
+                                  `Acceso Área de Clientes Brain Up Grup (${detailCompany.name})`,
+                                  `Enlace: ${lastDirectCredentials.loginUrl}`,
+                                  `Correo: ${lastDirectCredentials.email}`,
+                                  `Contraseña: ${lastDirectCredentials.password}`,
+                                ].join('\n');
+                                navigator.clipboard.writeText(msg);
+                                notify('Credenciales copiadas al portapapeles.', { type: 'success' });
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold hover:bg-emerald-700"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                              Copiar credenciales
+                            </button>
+                          </div>
+                          <div className="text-sm font-mono text-emerald-900 bg-white px-3 py-2 rounded-lg border border-emerald-200">
+                            {lastDirectCredentials.email} · <strong>{lastDirectCredentials.password}</strong>
+                          </div>
+                        </div>
+                      )}
+
+                      <p className="text-xs font-medium text-slate-600">
+                        Si cambias el correo o retiras el acceso, la sesión del cliente se corta al instante.
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <button
+                          type="button"
+                          disabled={savingFicha}
+                          onClick={() => handleSaveFicha(true, true, false)}
+                          className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-extrabold bg-white border-2 border-[#D8CFF0] text-[#191654] hover:border-[#8E0E75] hover:bg-[#F8F6FC] disabled:opacity-40"
+                        >
+                          <Mail className="h-4 w-4 text-[#8E0E75]" />
+                          Enviar invitación por correo
+                        </button>
+
+                        {detailAccount && detailAccount.status !== 'suspended' && (
+                          <button
+                            type="button"
+                            disabled={savingFicha}
+                            onClick={() => handleAccountToggleStatus('suspend')}
+                            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-extrabold bg-rose-600 text-white hover:bg-rose-700 shadow-sm"
+                          >
+                            <ShieldBan className="h-4 w-4" />
+                            Retirar acceso al instante
+                          </button>
+                        )}
+                        {detailAccount && detailAccount.status === 'suspended' && (
+                          <button
+                            type="button"
+                            disabled={savingFicha}
+                            onClick={() => handleAccountToggleStatus('reactivate')}
+                            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-extrabold bg-[#3BB54A] text-white hover:bg-[#2F9E3D] shadow-sm"
+                          >
+                            <UserCheck className="h-4 w-4" />
+                            Reactivar acceso
+                          </button>
+                        )}
+                      </div>
+
+                      {lastInviteUrl && (
+                        <div className="p-3.5 rounded-xl bg-emerald-50 border-2 border-emerald-300 space-y-1.5">
+                          <p className="text-sm font-extrabold text-emerald-900">
+                            Enlace de activación listo (también enviado por correo):
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <code className="text-xs text-emerald-800 break-all flex-1 bg-white px-2.5 py-1.5 rounded-lg border border-emerald-200">
+                              {lastInviteUrl}
+                            </code>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(lastInviteUrl);
+                                notify('Enlace de invitación copiado.', { type: 'success' });
+                              }}
+                              className="p-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 shrink-0"
+                            >
+                              <Copy className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
                 {/* Tarjeta 2: Avisos por correo + Notas privadas + Auditoría correos */}
-                <div className="bg-white border border-[#D8CFF0] rounded-2xl p-4 shadow-sm space-y-3">
-                  <div className="flex items-center justify-between pb-2.5 border-b border-[#EAE4F7]">
-                    <h3 className="text-sm font-extrabold text-[#191654] flex items-center gap-1.5">
-                      <Mail className="h-4 w-4 text-[#8E0E75]" />
+                <div className="h-full min-h-0 bg-white border-2 border-[#CBB5EC] rounded-2xl overflow-hidden shadow-md flex flex-col">
+                  <div className="bg-gradient-to-r from-[#8E0E75] to-[#6B106A] px-6 py-3.5 text-white flex items-center justify-between gap-3 shrink-0">
+                    <h3 className="text-xl font-extrabold flex items-center gap-2.5">
+                      <Mail className="h-6 w-6 text-purple-200" />
                       Avisos por correo y gestión interna
                     </h3>
                     <button
                       type="button"
                       disabled={savingFicha}
                       onClick={() => handleSaveFicha(false, false)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#191654] text-white hover:bg-[#26217A]"
+                      className="inline-flex items-center gap-2 px-5 py-2 rounded-xl text-sm sm:text-base font-extrabold bg-white text-[#191654] hover:bg-[#EFE6FB] shadow-sm transition-colors"
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <CheckCircle2 className="h-5 w-5 text-[#3BB54A]" />
                       Guardar ficha
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="text-[10px] font-bold text-slate-500 uppercase">
-                        Correo de avisos de archivos (cliente)
-                      </label>
-                      <input
-                        type="email"
-                        value={fichaForm.notifications_email}
-                        onChange={(e) => setFichaForm({ ...fichaForm, notifications_email: e.target.value })}
-                        placeholder="Independiente del login si se desea"
-                        className="mt-0.5 w-full px-2.5 py-1.5 text-xs rounded-xl border border-[#D8CFF0] text-[#191654]"
-                      />
+                  <div className="p-5 flex-1 min-h-0 flex flex-col gap-4 overflow-y-auto">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 shrink-0">
+                      <div>
+                        <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">
+                          Correo de avisos de archivos (cliente)
+                        </label>
+                        <input
+                          type="email"
+                          value={fichaForm.notifications_email}
+                          onChange={(e) => setFichaForm({ ...fichaForm, notifications_email: e.target.value })}
+                          placeholder="Independiente del login si se desea"
+                          className="mt-1 w-full px-3.5 py-2.5 text-base font-semibold rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">
+                          Correo de facturación
+                        </label>
+                        <input
+                          type="email"
+                          value={fichaForm.billing_email}
+                          onChange={(e) => setFichaForm({ ...fichaForm, billing_email: e.target.value })}
+                          placeholder="facturacion@empresa.com"
+                          className="mt-1 w-full px-3.5 py-2.5 text-base font-semibold rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">
+                          Buzón interno Brain Up (recibe descargas)
+                        </label>
+                        <input
+                          type="email"
+                          value={fichaForm.internal_inbox_email}
+                          onChange={(e) => setFichaForm({ ...fichaForm, internal_inbox_email: e.target.value })}
+                          placeholder="coordinacion@brainupgrup.com"
+                          className="mt-1 w-full px-3.5 py-2.5 text-base font-semibold rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">
+                          Project Manager asignada
+                        </label>
+                        <input
+                          type="text"
+                          value={fichaForm.account_manager}
+                          onChange={(e) => setFichaForm({ ...fichaForm, account_manager: e.target.value })}
+                          placeholder="Nombre de Project Manager"
+                          className="mt-1 w-full px-3.5 py-2.5 text-base font-semibold rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="text-[10px] font-bold text-slate-500 uppercase">
-                        Correo de facturación
-                      </label>
-                      <input
-                        type="email"
-                        value={fichaForm.billing_email}
-                        onChange={(e) => setFichaForm({ ...fichaForm, billing_email: e.target.value })}
-                        placeholder="facturacion@empresa.com"
-                        className="mt-0.5 w-full px-2.5 py-1.5 text-xs rounded-xl border border-[#D8CFF0] text-[#191654]"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] font-bold text-slate-500 uppercase">
-                        Buzón interno Brain Up (recibe descargas)
-                      </label>
-                      <input
-                        type="email"
-                        value={fichaForm.internal_inbox_email}
-                        onChange={(e) => setFichaForm({ ...fichaForm, internal_inbox_email: e.target.value })}
-                        placeholder="pm@brainupgrup.com"
-                        className="mt-0.5 w-full px-2.5 py-1.5 text-xs rounded-xl border border-[#D8CFF0] text-[#191654]"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] font-bold text-slate-500 uppercase">
-                        Project Manager asignada
-                      </label>
-                      <input
-                        type="text"
-                        value={fichaForm.account_manager}
-                        onChange={(e) => setFichaForm({ ...fichaForm, account_manager: e.target.value })}
-                        placeholder="Nombre de la PM"
-                        className="mt-0.5 w-full px-2.5 py-1.5 text-xs rounded-xl border border-[#D8CFF0] text-[#191654]"
-                      />
-                    </div>
-                  </div>
 
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-500 uppercase">
-                      Notas internas privadas (nunca visibles para el cliente)
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={fichaForm.internal_notes}
-                      onChange={(e) => setFichaForm({ ...fichaForm, internal_notes: e.target.value })}
-                      placeholder="Preferencias de entrega, horarios de contacto, notas de cuenta..."
-                      className="mt-0.5 w-full px-2.5 py-1.5 text-xs rounded-xl border border-[#D8CFF0] text-[#191654] resize-none"
-                    />
-                  </div>
+                    <div className="shrink-0">
+                      <label className="text-xs font-extrabold text-slate-600 uppercase tracking-wide">
+                        Notas internas privadas (nunca visibles para el cliente)
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={fichaForm.internal_notes}
+                        onChange={(e) => setFichaForm({ ...fichaForm, internal_notes: e.target.value })}
+                        placeholder="Preferencias de entrega, horarios de contacto, notas de cuenta..."
+                        className="mt-1 w-full px-4 py-3 text-base font-medium rounded-xl border-2 border-[#D8CFF0] text-[#191654] focus:outline-none focus:border-[#8E0E75] resize-none"
+                      />
+                    </div>
 
-                  {/* Registro reciente de envíos de correo */}
-                  <div className="pt-2 border-t border-[#EAE4F7]">
-                    <p className="text-[10px] font-extrabold uppercase text-slate-500 mb-1.5">
-                      Últimos correos enviados ({detailEmailLogs.length})
-                    </p>
-                    <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
-                      {detailEmailLogs.length === 0 ? (
-                        <p className="text-[11px] text-slate-400">Sin correos registrados todavía.</p>
-                      ) : (
-                        detailEmailLogs.slice(0, 8).map((log) => (
-                          <div
-                            key={log.id}
-                            className="px-2.5 py-1.5 rounded-lg bg-[#F8F6FC] border border-[#EAE4F7] flex items-center justify-between gap-2 text-[11px]"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-bold text-[#191654] truncate">{log.subject}</p>
-                              <p className="text-[10px] text-slate-500 truncate">
-                                Para: {log.recipient_email} · {formatMadridCompact(log.created_at)}
-                              </p>
-                            </div>
-                            <span
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${
-                                log.status === 'sent'
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-rose-50 text-rose-700'
-                              }`}
-                            >
-                              {log.status === 'sent' ? 'Enviado' : 'Error'}
-                            </span>
+                    {/* Registro reciente de envíos de correo ocupando el espacio restante con scroll interno */}
+                    <div className="pt-4 border-t-2 border-[#EAE4F7] flex-1 flex flex-col min-h-0">
+                      <p className="text-sm font-extrabold uppercase tracking-wide text-[#191654] mb-3 shrink-0">
+                        Últimos correos enviados ({detailEmailLogs.length})
+                      </p>
+                      <div className="flex-1 max-h-[260px] overflow-y-auto space-y-2.5 pr-1">
+                        {detailEmailLogs.length === 0 ? (
+                          <div className="py-8 text-center rounded-xl bg-[#F8F6FC] border border-[#EAE4F7] text-sm font-semibold text-slate-500">
+                            Sin correos registrados todavía.
                           </div>
-                        ))
-                      )}
+                        ) : (
+                          detailEmailLogs.slice(0, 12).map((log) => (
+                            <div
+                              key={log.id}
+                              className="px-4 py-3 rounded-xl bg-[#F8F6FC] border-2 border-[#EAE4F7] flex items-center justify-between gap-3"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-sm font-extrabold text-[#191654] truncate">{log.subject}</p>
+                                <p className="text-xs font-semibold text-slate-600 truncate mt-0.5">
+                                  Para: {log.recipient_email} · {formatMadridCompact(log.created_at)}
+                                </p>
+                              </div>
+                              <span
+                                className={`px-3 py-1 rounded-full text-xs font-extrabold shrink-0 ${
+                                  log.status === 'sent'
+                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                    : 'bg-rose-100 text-rose-800 border border-rose-300'
+                                }`}
+                              >
+                                {log.status === 'sent' ? 'Enviado' : 'Error'}
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1678,303 +1869,388 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
   }
 
   // =========================================================================
-  // VISTA PRINCIPAL PM: 2 VISTAS ("Clientes" y "Cola de archivos")
+  // VISTA PRINCIPAL PM: PANTALLA ESTÁTICA ZERO-SCROLL CON SCROLL INTERNO EN LISTAS
   // =========================================================================
   return (
-    <div className="w-full space-y-4">
-      {/* Barra superior compacta de 2 vistas + estado Google Drive 5 TB */}
-      <div className="bg-white border border-[#D8CFF0] rounded-2xl px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 bg-[#F8F6FC] p-1 rounded-xl border border-[#D8CFF0]">
-          <button
-            type="button"
-            onClick={() => setTopView('clients')}
-            className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-extrabold transition-colors ${
-              topView === 'clients'
-                ? 'bg-gradient-to-r from-[#191654] to-[#8E0E75] text-white shadow-sm'
-                : 'text-[#191654] hover:bg-white'
-            }`}
-          >
-            <Building2 className="h-3.5 w-3.5" />
-            Clientes ({portfolio.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTopView('queue')}
-            className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-extrabold transition-colors ${
-              topView === 'queue'
-                ? 'bg-gradient-to-r from-[#191654] to-[#8E0E75] text-white shadow-sm'
-                : 'text-[#191654] hover:bg-white'
-            }`}
-          >
-            <Inbox className="h-3.5 w-3.5" />
-            Cola de archivos
-            {globalQueue.length > 0 && (
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold tabular-nums ${
-                  topView === 'queue' ? 'bg-white/25 text-white' : 'bg-[#8E0E75] text-white'
-                }`}
-              >
-                {globalQueue.length}
-              </span>
-            )}
-          </button>
-        </div>
+    <div className="w-full flex-1 min-h-0 h-full flex flex-col gap-3.5 overflow-hidden">
+      {/* Cabecera corporativa Área Cliente (DM-17: tipografía y controles grandes y descansados) */}
+      <div className="bg-white border-2 border-[#D8CFF0] rounded-2xl overflow-hidden shadow-md shrink-0">
+        <div className="bg-gradient-to-r from-[#191654] to-[#8E0E75] px-6 py-4 flex flex-wrap items-center justify-between gap-4 text-white">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-2xl bg-white/15 border-2 border-white/25 flex items-center justify-center shrink-0">
+              <FolderCheck className="h-7 w-7 text-white" />
+            </div>
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
+                Área Cliente
+              </h1>
+              <p className="text-sm sm:text-base text-purple-100 mt-0.5 font-medium">
+                Gestión de entregas, cola privada de Project Manager, accesos y almacenamiento Google Drive 5 TB
+              </p>
+            </div>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-              diagnostics?.storageMode === 'google_drive'
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : 'bg-[#F8F6FC] text-[#191654] border-[#D8CFF0]'
-            }`}
-          >
-            <HardDrive className="h-3.5 w-3.5 text-[#8E0E75]" />
-            {diagnostics?.storageMode === 'google_drive' ? 'Google Drive 5 TB Activo' : 'Almacenamiento Local (Pendiente Drive JSON)'}
-          </span>
-          <Link
-            href="/clientes/login"
-            target="_blank"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white border border-[#D8CFF0] text-[#191654] hover:bg-[#F8F6FC]"
-          >
-            <ExternalLink className="h-3.5 w-3.5 text-[#8E0E75]" />
-            Portal Cliente
-          </Link>
-          {onPreviewEmployeeView && (
+          <div className="flex flex-wrap items-center gap-3">
+            <span
+              className={`inline-flex items-center gap-2 h-12 px-4 rounded-xl text-sm sm:text-base font-extrabold border-2 ${
+                diagnostics?.storageMode === 'google_drive'
+                  ? 'bg-emerald-500/20 text-emerald-100 border-emerald-300/50'
+                  : 'bg-white/15 text-purple-100 border-white/30'
+              }`}
+            >
+              <HardDrive className="h-5 w-5" />
+              {diagnostics?.storageMode === 'google_drive'
+                ? 'Google Drive 5 TB Activo'
+                : 'Almacenamiento Local (Pendiente Drive JSON)'}
+            </span>
+            <Link
+              href="/clientes/login"
+              target="_blank"
+              className="inline-flex items-center gap-2 h-12 px-5 rounded-xl text-base font-extrabold bg-white text-[#191654] hover:bg-[#F8F6FC] shadow-sm transition-colors"
+            >
+              <ExternalLink className="h-5 w-5 text-[#8E0E75]" />
+              Portal Cliente
+            </Link>
+            {onPreviewEmployeeView && (
+              <button
+                type="button"
+                onClick={onPreviewEmployeeView}
+                className="inline-flex items-center gap-2 h-12 px-5 rounded-xl text-base font-extrabold bg-white/15 border-2 border-white/30 text-white hover:bg-white/25 transition-colors"
+              >
+                <Eye className="h-5 w-5" />
+                Ver como empleado
+              </button>
+            )}
             <button
               type="button"
-              onClick={onPreviewEmployeeView}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white border border-[#D8CFF0] text-[#191654] hover:bg-[#F8F6FC]"
+              onClick={loadGlobalOverview}
+              title="Actualizar datos"
+              className="h-12 w-12 inline-flex items-center justify-center rounded-xl bg-white/15 border-2 border-white/30 text-white hover:bg-white/25 transition-colors"
             >
-              <Eye className="h-3.5 w-3.5 text-[#8E0E75]" />
-              Ver como empleado
+              <RefreshCw className="h-5 w-5" />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={loadGlobalOverview}
-            title="Actualizar datos"
-            className="p-1.5 rounded-xl bg-white border border-[#D8CFF0] text-[#191654] hover:bg-[#F8F6FC]"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-          </button>
+          </div>
+        </div>
+
+        {/* Pestañas de navegación del módulo Área Cliente (formato deslizante GRANDE) */}
+        <div className="px-6 py-4 bg-white flex flex-wrap items-center justify-between gap-3">
+          <AppSlideTabs
+            value={topView}
+            onChange={(next) => setTopView(next)}
+            variant="gradient"
+            size="lg"
+            options={[
+              {
+                value: 'clients',
+                label: `Clientes (${portfolio.length})`,
+                icon: <Building2 className="h-5 w-5" />,
+              },
+              {
+                value: 'pending',
+                label: 'Pendientes',
+                icon: <Clock className="h-5 w-5" />,
+                badge: pendingCompaniesCount,
+                badgeTone: pendingCompaniesCount > 0 ? 'green' : 'neutral',
+              },
+              {
+                value: 'access',
+                label: 'Accesos clientes',
+                icon: <KeyRound className="h-5 w-5" />,
+                badge: portfolio.filter((p) => p.accountStatus === 'active').length,
+                badgeTone: 'neutral',
+              },
+            ]}
+          />
         </div>
       </div>
 
-      {/* VISTA 1: CARTERA DE CLIENTES */}
-      {topView === 'clients' && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="relative flex-1 max-w-md">
-              <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+      {/* VISTA 1 & 2: CARTERA DE CLIENTES (TODOS O FILTRO PENDIENTES) */}
+      {(topView === 'clients' || topView === 'pending') && (
+        <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="relative flex-1 min-w-[260px] max-w-xl">
+              <Search className="h-5 w-5 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar cliente por nombre, código BU-xxx o correo..."
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#D8CFF0] bg-white text-[#191654] focus:outline-none focus:border-[#8E0E75]"
+                placeholder="Buscar cliente por nombre o correo..."
+                className="w-full h-12 pl-12 pr-4 text-base font-medium rounded-xl border-2 border-[#D8CFF0] bg-white text-[#191654] focus:outline-none focus:border-[#8E0E75]"
               />
             </div>
 
-            {globalQueue.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setTopView('queue')}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-[#F4EFFA] text-[#8E0E75] border border-[#D8CFF0] hover:bg-[#EAE4F7]"
-              >
-                <Clock className="h-3.5 w-3.5" />
-                {globalQueue.length} {globalQueue.length === 1 ? 'archivo espera' : 'archivos esperan'} tu publicación
-              </button>
-            )}
+            {/* Selector deslizante de formato GRANDE: Tarjetas / Lista */}
+            <AppSlideTabs
+              value={clientsViewMode}
+              onChange={(next) => handleChangeClientsViewMode(next)}
+              variant="plum"
+              size="lg"
+              surface="white"
+              options={[
+                {
+                  value: 'cards',
+                  label: 'Tarjetas',
+                  icon: <LayoutGrid className="h-5 w-5" />,
+                },
+                {
+                  value: 'list',
+                  label: 'Lista',
+                  icon: <List className="h-5 w-5" />,
+                },
+              ]}
+            />
           </div>
 
           {loadingGlobal ? (
-            <div className="bg-white border border-[#D8CFF0] rounded-2xl p-10 text-center text-xs font-bold text-slate-500">
+            <div className="bg-white border border-[#D8CFF0] rounded-2xl p-12 text-center text-sm font-bold text-slate-500">
               Cargando cartera de empresas...
             </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-3">
-              {filteredPortfolio.map((c) => {
-                const hasAttention = c.queueCount > 0 || c.pendingDownloadCount > 0;
-                return (
+          ) : filteredPortfolio.length === 0 ? (
+            <div className="bg-white border border-[#D8CFF0] rounded-2xl p-12 text-center space-y-2">
+              <p className="text-base font-extrabold text-[#191654]">
+                {topView === 'pending'
+                  ? 'No hay empresas con archivos pendientes ahora mismo.'
+                  : 'No se encontraron empresas con ese criterio de búsqueda.'}
+              </p>
+              {topView === 'pending' && (
                 <button
-                  key={c.id}
                   type="button"
-                  onClick={() => setSelectedCompanyId(c.id)}
-                  className={`text-left border rounded-2xl p-3.5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-3 group ${
-                    hasAttention
-                      ? 'bg-gradient-to-br from-[#FAF5FF] to-[#F3E8FC] border-[#8E0E75]/60 hover:border-[#8E0E75]'
-                      : 'bg-white border-[#D8CFF0] hover:border-[#8E0E75]'
-                  }`}
+                  onClick={() => setTopView('clients')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-extrabold bg-[#F8F6FC] text-[#8E0E75] border border-[#D8CFF0] hover:bg-[#EFE8FA]"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <CompanyLogo
-                        companyId={c.id}
-                        name={c.name}
-                        logoUrl={c.logo_url}
-                        size="sm"
-                        interactive
-                      />
-                      <div className="min-w-0">
-                        <span className="text-[10px] font-extrabold text-[#8E0E75] tabular-nums">
-                          {c.client_code}
-                        </span>
-                        <p className="text-xs font-extrabold text-[#191654] truncate group-hover:text-[#8E0E75] transition-colors">
-                          {c.name}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5 text-[10px] tabular-nums">
-                    <div
-                      className={`px-2 py-1 rounded-lg border ${
-                        c.queueCount > 0
-                          ? 'bg-[#F4EFFA] border-[#8E0E75]/30 text-[#8E0E75] font-extrabold'
-                          : 'bg-[#F8F6FC] border-[#EAE4F7] text-slate-500 font-semibold'
-                      }`}
-                    >
-                      Cola: {c.queueCount}
-                    </div>
-                    <div
-                      className={`px-2 py-1 rounded-lg border ${
-                        c.pendingDownloadCount > 0
-                          ? 'bg-amber-50 border-amber-200 text-amber-800 font-extrabold'
-                          : 'bg-[#F8F6FC] border-[#EAE4F7] text-slate-500 font-semibold'
-                      }`}
-                    >
-                      Pend.: {c.pendingDownloadCount}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[10px] pt-1.5 border-t border-[#F1ECFA]">
-                    <span className="text-slate-500 truncate">
-                      {c.accountEmail ? c.accountEmail : 'Sin interlocutor'}
-                    </span>
-                    <span
-                      className={`h-2 w-2 rounded-full shrink-0 ${
-                        c.accountStatus === 'active'
-                          ? 'bg-emerald-500'
-                          : c.accountStatus === 'invited'
-                          ? 'bg-amber-400'
-                          : 'bg-slate-300'
-                      }`}
-                    />
-                  </div>
+                  Ver todos los clientes ({portfolio.length})
                 </button>
-                );
-              })}
+              )}
+            </div>
+          ) : clientsViewMode === 'list' ? (
+            /* FORMATO LISTA AMPLIA Y LEGIBLE CON SCROLL INTERNO (DM-15 + DM-17) */
+            <div className="flex-1 min-h-0 bg-white border-2 border-[#D8CFF0] rounded-2xl overflow-hidden shadow-sm flex flex-col">
+              <div className="flex-1 min-h-0 overflow-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead className="bg-[#191654] text-white sticky top-0 z-10">
+                    <tr className="text-xs font-extrabold uppercase tracking-wide border-b-2 border-[#8E0E75]">
+                      <th className="px-4 py-3">Empresa</th>
+                      <th className="px-3 py-3 text-center">En cola</th>
+                      <th className="px-3 py-3 text-center">Pend. descarga</th>
+                      <th className="px-3 py-3 text-center">Publicados</th>
+                      <th className="px-3 py-3">Interlocutor / Acceso</th>
+                      <th className="px-4 py-3 text-right">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EAE4F7]">
+                    {filteredPortfolio.map((c) => {
+                      const pendingTotal = c.queueCount + c.pendingDownloadCount;
+                      const hasAttention = pendingTotal > 0;
+                      return (
+                        <tr
+                          key={c.id}
+                          onClick={() => setSelectedCompanyId(c.id)}
+                          className={`cursor-pointer transition-colors ${
+                            hasAttention
+                              ? 'bg-[#FAF5FF] hover:bg-[#F3E8FC]'
+                              : 'bg-white hover:bg-[#F8F6FC]'
+                          }`}
+                        >
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-3.5">
+                              <CompanyAvatarTile
+                                companyId={c.id}
+                                name={c.name}
+                                logoUrl={c.logo_url}
+                                variant="row"
+                              />
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="text-xl font-extrabold text-[#191654] leading-tight">
+                                  {c.name}
+                                </span>
+                                {pendingTotal > 0 && (
+                                  <span
+                                    title={`${pendingTotal} pendientes`}
+                                    className="w-6 h-6 rounded-full bg-[#3BB54A] text-white text-xs font-extrabold inline-flex items-center justify-center shadow-xs tabular-nums shrink-0"
+                                  >
+                                    {pendingTotal}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-3 py-3 text-center tabular-nums">
+                            <span
+                              className={`inline-block min-w-[40px] px-2.5 py-1 rounded-full text-sm font-extrabold ${
+                                c.queueCount > 0
+                                  ? 'bg-[#8E0E75] text-white'
+                                  : 'bg-[#F8F6FC] text-slate-400 border border-[#EAE4F7]'
+                              }`}
+                            >
+                              {c.queueCount}
+                            </span>
+                          </td>
+                          <td className="px-3 py-3 text-center tabular-nums">
+                            <span
+                              className={`inline-block min-w-[40px] px-2.5 py-1 rounded-full text-sm font-extrabold ${
+                                c.pendingDownloadCount > 0
+                                  ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                  : 'bg-[#F8F6FC] text-slate-400 border border-[#EAE4F7]'
+                              }`}
+                            >
+                              {c.pendingDownloadCount}
+                            </span>
+                          </td>
+                          <td className="px-3 py-3 text-center text-base font-extrabold text-emerald-700 tabular-nums">
+                            {c.publishedCount}
+                          </td>
+                          <td className="px-3 py-3">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                                  c.accountStatus === 'active'
+                                    ? 'bg-[#3BB54A]'
+                                    : c.accountStatus === 'suspended'
+                                    ? 'bg-rose-500'
+                                    : c.accountStatus === 'invited'
+                                    ? 'bg-amber-400'
+                                    : 'bg-slate-300'
+                                }`}
+                              />
+                              <span className="text-sm text-slate-600 truncate max-w-[230px]">
+                                {c.accountEmail || 'Sin interlocutor'}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#F8F6FC] text-[#8E0E75] border border-[#D8CFF0]">
+                              Abrir
+                              <ChevronRight className="h-4 w-4" />
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            /* FORMATO TARJETAS GRANDES DE 5 COLUMNAS CON SCROLL INTERNO (DM-15 + DM-17) */
+            <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-sm shrink-0">
+                <span className="text-slate-600">
+                  Mostrando <strong className="text-[#191654]">{filteredPortfolio.length}</strong> empresas
+                </span>
+                <span className="text-xs font-bold text-[#8E0E75]">
+                  5 tarjetas grandes por fila para máxima legibilidad
+                </span>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto pr-1 pt-3 pb-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
+                {filteredPortfolio.map((c) => {
+                  const pendingTotal = c.queueCount + c.pendingDownloadCount;
+                  const hasAttention = pendingTotal > 0;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setSelectedCompanyId(c.id)}
+                      className={`relative text-left rounded-2xl p-4 shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4 group ${
+                        hasAttention
+                          ? 'bg-gradient-to-br from-[#F7F0FD] to-[#EFE2FA] border-2 border-[#8E0E75] shadow-md'
+                          : 'bg-white border border-[#D8CFF0] hover:border-[#8E0E75]'
+                      }`}
+                    >
+                      {/* Burbuja roja dentro de la tarjeta arriba a la derecha con márgenes limpios */}
+                      {pendingTotal > 0 && (
+                        <span
+                          title={`${pendingTotal} archivo${pendingTotal === 1 ? '' : 's'} pendiente${pendingTotal === 1 ? '' : 's'}`}
+                          className="absolute top-3 right-3 w-8 h-8 rounded-full bg-rose-600 text-white text-sm font-extrabold flex items-center justify-center shadow-sm ring-2 ring-white tabular-nums"
+                        >
+                          {pendingTotal}
+                        </span>
+                      )}
+
+                      {/* Logo grande (64x64) + Nombre MUY GRANDE sin código BU-xxx */}
+                      <div className={`flex items-center gap-3.5 min-w-0 ${pendingTotal > 0 ? 'pr-10' : ''}`}>
+                        <CompanyAvatarTile
+                          companyId={c.id}
+                          name={c.name}
+                          logoUrl={c.logo_url}
+                          variant="card"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className="text-xl sm:text-2xl font-extrabold text-[#191654] leading-tight line-clamp-2 group-hover:text-[#8E0E75] transition-colors"
+                            title={c.name}
+                          >
+                            {c.name}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* 3 cajones verticales grandes (COLA / PEND. / PUB.) */}
+                      <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
+                        <div
+                          className={`rounded-xl py-2 px-1.5 border ${
+                            c.queueCount > 0
+                              ? 'bg-[#8E0E75] border-[#8E0E75] text-white'
+                              : 'bg-[#F8F6FC] border-[#EAE4F7] text-[#191654]'
+                          }`}
+                        >
+                          <div
+                            className={`text-[11px] font-extrabold uppercase tracking-wider ${
+                              c.queueCount > 0 ? 'text-purple-100' : 'text-slate-500'
+                            }`}
+                          >
+                            COLA
+                          </div>
+                          <div className="text-xl font-extrabold leading-tight mt-0.5">{c.queueCount}</div>
+                        </div>
+
+                        <div
+                          className={`rounded-xl py-2 px-1.5 border ${
+                            c.pendingDownloadCount > 0
+                              ? 'bg-amber-50 border-amber-300 text-amber-800'
+                              : 'bg-[#FAF7FD] border-[#EAE4F7] text-[#8E0E75]'
+                          }`}
+                        >
+                          <div
+                            className={`text-[11px] font-extrabold uppercase tracking-wider ${
+                              c.pendingDownloadCount > 0 ? 'text-amber-700' : 'text-slate-500'
+                            }`}
+                          >
+                            PEND.
+                          </div>
+                          <div className="text-xl font-extrabold leading-tight mt-0.5">
+                            {c.pendingDownloadCount}
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl py-2 px-1.5 border bg-emerald-50/90 border-emerald-200/80 text-emerald-700">
+                          <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
+                            PUB.
+                          </div>
+                          <div className="text-xl font-extrabold leading-tight mt-0.5">{c.publishedCount}</div>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+                </div>
+              </div>
             </div>
           )}
         </div>
       )}
 
-      {/* VISTA 2: COLA GLOBAL DE ARCHIVOS */}
-      {topView === 'queue' && (
-        <div className="bg-white border border-[#D8CFF0] rounded-2xl p-4 shadow-sm space-y-3">
-          {/* Aviso superior literal V3 */}
-          <div className="p-3 rounded-xl bg-[#F8F6FC] border border-[#D8CFF0] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <ShieldAlert className="h-4 w-4 text-[#8E0E75] shrink-0" />
-              <p className="text-xs font-extrabold text-[#191654]">
-                {globalQueue.length}{' '}
-                {globalQueue.length === 1
-                  ? 'archivo espera tu publicación. El cliente aún no lo ve.'
-                  : 'archivos esperan tu publicación. Los clientes aún no los ven.'}
-              </p>
-            </div>
-            <div className="w-64">
-              <AppSelect
-                value={queueCompanyFilter}
-                onChange={setQueueCompanyFilter}
-                options={queueFilterOptions}
-                searchable
-              />
-            </div>
-          </div>
-
-          {filteredGlobalQueue.length === 0 ? (
-            <div className="py-12 text-center text-xs text-slate-400">
-              No hay archivos pendientes en la cola privada.
-            </div>
-          ) : (
-            <div className="overflow-x-auto max-h-[calc(100vh-280px)] overflow-y-auto rounded-xl border border-[#EAE4F7]">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-[#191654] text-white sticky top-0">
-                  <tr className="text-[11px] font-extrabold uppercase">
-                    <th className="px-3 py-2.5">Cliente</th>
-                    <th className="px-3 py-2.5">Archivo</th>
-                    <th className="px-3 py-2.5">Subido por</th>
-                    <th className="px-3 py-2.5">Tamaño</th>
-                    <th className="px-3 py-2.5">Recibido</th>
-                    <th className="px-3 py-2.5 text-right">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EAE4F7]">
-                  {filteredGlobalQueue.map((q) => (
-                    <tr key={q.id} className="hover:bg-[#F8F6FC]">
-                      <td className="px-3 py-2.5">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedCompanyId(q.company_id)}
-                          className="font-extrabold text-[#191654] hover:text-[#8E0E75] text-left"
-                        >
-                          <span className="text-[#8E0E75] mr-1">{q.client_code}</span>
-                          {q.company_name}
-                        </button>
-                      </td>
-                      <td className="px-3 py-2.5 font-bold text-[#191654] max-w-[240px] truncate">
-                        {q.file_name}
-                      </td>
-                      <td className="px-3 py-2.5 text-slate-600">{q.uploaded_by_name}</td>
-                      <td className="px-3 py-2.5 text-slate-600 tabular-nums">
-                        {formatFileSize(q.size_bytes)}
-                      </td>
-                      <td className="px-3 py-2.5 text-slate-500 tabular-nums">
-                        {formatMadridCompact(q.created_at)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewTarget({
-                                title: q.file_name,
-                                fileName: q.file_name,
-                                mimeType: q.mime_type,
-                                sizeBytes: q.size_bytes,
-                                contentUrl: `/api/client-area/download/${q.id}?source=queue&disposition=inline`,
-                                folderPath: 'Cola privada PM',
-                              })
-                            }
-                            className="px-2 py-1 rounded-lg bg-[#F8F6FC] text-[#191654] font-bold text-[11px] hover:bg-[#EAE4F7]"
-                          >
-                            Ver
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDiscardQueueItem(q.id)}
-                            className="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold text-[11px] hover:bg-rose-100"
-                          >
-                            Descartar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openPublishForItems(q.company_id, [q])}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#8E0E75] text-white font-extrabold text-[11px] hover:bg-[#700B5C]"
-                          >
-                            <Send className="h-3 w-3" />
-                            Preparar envío
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+      {/* VISTA 3: ACCESOS Y CLAVES DE CLIENTES (CREAR CLAVES + RETIRADA INSTANTÁNEA) */}
+      {topView === 'access' && (
+        <ClientAccessManager
+          portfolio={portfolio}
+          onRefresh={loadGlobalOverview}
+          onOpenCompany={(companyId) => {
+            setSelectedCompanyId(companyId);
+            setClientTab('ficha');
+          }}
+        />
       )}
 
       {/* Modal de publicación desde vista de Cola */}

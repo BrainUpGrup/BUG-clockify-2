@@ -31,8 +31,11 @@ function AppShellInner({ children }: AppShellProps) {
     isClientPortalRoute;
   const showNavbar = !isExcluded && !!user;
 
-  // En vistas con diseno Zero-Scroll de alta densidad como Taskflow, fijar altura exacta sin scroll global de ventana
-  const isZeroScrollApp = pathname?.startsWith('/apps/taskflow');
+  // En vistas con diseño Zero-Scroll de alta densidad (Taskflow, Área Cliente y Portal Cliente), fijar altura exacta sin scroll global de ventana
+  const isZeroScrollApp =
+    pathname?.startsWith('/apps/taskflow') ||
+    pathname?.startsWith('/apps/archivos') ||
+    pathname === '/clientes';
 
   return (
     <div

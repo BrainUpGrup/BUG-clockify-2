@@ -2991,3 +2991,168 @@
   - [`clientes/page.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/app/clientes/page.tsx): tarjeta **Pendientes de descargar** en 1.ª posición con fondo lila "La Abuela" (`#F4ECFC -> #E4D1F7`), borde ciruela `#8E0E75` e icono ciruela sólido cuando `pendingDownloadCount > 0`.
 - **Validación y Pruebas:**
   - `npx tsc --noEmit`: **0 errores de compilación**.
+
+### [v4.6.3] - 2026-12-02 - Corrección de Cron en `vercel.json` para Compatibilidad con Vercel Hobby
+- **Incidencia Detectada:**
+  El despliegue en Vercel Hobby rechazó la expresión horaria `0 * * * *` en [`vercel.json`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/vercel.json) porque el plan Hobby limita los Vercel Cron Jobs a una ejecución diaria.
+- **Solución Implementada:**
+  - Actualizado [`vercel.json`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/vercel.json) a ejecución diaria `0 8 * * *` (08:00 UTC) totalmente compatible con Vercel Hobby.
+  - Las caducidades de archivos siguen ejecutándose al segundo en tiempo real en cada consulta/descarga (`/api/client-area/portal`, `/download/[versionId]`, `/download/zip`), y el endpoint `/api/client-area/cron` mantiene soporte `CRON_SECRET` por si se desea disparar cada hora gratuitamente vía GitHub Actions.
+- **Validación:**
+  - `vercel.json` validado sintácticamente para Vercel Hobby.
+
+### [v4.6.4] - 2026-12-02 - Panel de Accesos de Clientes (Creación Directa de Claves y Retirada Instantánea)
+- **Solicitud del Usuario:**
+  Disponer de un apartado dedicado donde la coordinadora pueda crear y entregar las claves/contraseñas de acceso de cada cliente usando el correo ya vinculado a su empresa, con capacidad para retirarles el acceso instantáneamente en caso de impagos o baja.
+- **Solución Implementada:**
+  1. **Nuevo Apartado Central `Accesos clientes` ([`client-access-manager.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/client-area/client-access-manager.tsx), [`pm-workspace.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/client-area/pm-workspace.tsx)):**
+     - Tercera pestaña principal en `/apps/archivos` junto a `Clientes` y `Cola de archivos` (más los mismos controles integrados dentro de la pestaña `Ficha` de cada empresa).
+     - Precarga automática del correo vinculado a la empresa (`contact_email` / `notifications_email` / `billing_email`), creación o cambio directo de contraseña con generador `Generar clave` (cifrada con PBKDF2-SHA256 en servidor), copia en 1 clic de credenciales (`Enlace + Correo + Contraseña`) y envío opcional por correo (con contraseña ocultada en `client_email_logs`).
+  2. **Retirada Instantánea de Acceso (Kill-Switch) ([`pm/company/[companyId]/route.ts`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/app/api/client-area/pm/company/%5BcompanyId%5D/route.ts), [`pm/overview/route.ts`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/app/api/client-area/pm/overview/route.ts), [`email.ts`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/lib/client-area/email.ts)):**
+     - Botón `Retirar acceso` con registro de motivo (`Impago / deuda pendiente`, `Baja de servicio`, `Cambio de interlocutor`, `Seguridad`) que cambia `status = 'suspended'` e incrementa `session_version` al instante, cerrando cualquier sesión activa en la siguiente petición o descarga del cliente, y botón `Reactivar` en 1 clic.
+- **Validación y Pruebas:**
+  - `npx tsc --noEmit`: **0 errores de compilación**.
+  - Verificación `DM-01` (cero emojis) y `DM-02` (cero `<select>` nativos).
+
+### [v4.6.5] - 2026-12-02 - Cabecera `Área Cliente` y Alternador de Vista Tarjetas / Lista
+- **Solicitud del Usuario:**
+  Añadir una cabecera identificada como `Área Cliente` en la portada del módulo (sin perseguir dentro de cada cliente) e incorporar un formato de **Lista** manteniendo también el formato de **Tarjetas**.
+- **Solución Implementada:**
+  - [`pm-workspace.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/client-area/pm-workspace.tsx):
+    - Cabecera corporativa degradada (`#191654 -> #8E0E75`) titulada **`Área Cliente`** en la portada del panel PM (con las 3 pestañas `Clientes`, `Cola de archivos`, `Accesos clientes`, sin botón redundante `<- Hub`).
+    - Selector `Tarjetas` / `Lista` con memoria persistente (`localStorage`), añadiendo una tabla compacta con cabecera fija, contadores `En cola` / `Pend. descarga` / `Publicados`, estado del interlocutor y el mismo orden dinámico prioritario + resaltado lila suave.
+- **Validación:**
+  - `npx tsc --noEmit`: **0 errores de compilación**.
+
+### [v4.6.6] - 2026-12-02 - Rediseño de Tarjetas de Clientes en Cuadrícula de 7 Columnas con Logos y Tipografía Grandes
+- **Solicitud del Usuario:**
+  Aplicar el formato visual de tarjetas amplias de 7 columnas con logotipos cuadrados grandes (o monograma degradado corporativo cuando no haya logo), nombres más grandes y 3 cajones verticales de métricas (`COLA`, `PEND.`, `PUB.`), mejorando también tamaño de logo y texto en el formato `Lista`.
+- **Solución Implementada:**
+  - [`pm-workspace.tsx`](file:///c:/Users/Usuario/Desktop/Proyectos/BUG%20clockify/src/components/client-area/pm-workspace.tsx):
+    - Nuevo componente `CompanyAvatarTile` (`w-12 h-12` en tarjetas y `w-9 h-9` en filas de lista) con soporte completo de animaciones de logotipo y monograma degradado `#191654 -> #8E0E75` para empresas sin imagen.
+    - Cuadrícula de hasta **7 columnas** (`2xl:grid-cols-7`) con contador `Mostrando N empresas`, nombre en `13.5px` extrabold, indicador de acceso y 3 bloques verticales (`COLA`, `PEND.`, `PUB.`) manteniendo el salto automático al inicio y resaltado lila "La Abuela" cuando hay actividad pendiente.
+- **Validación:**
+  - `npx tsc --noEmit`: **0 errores de compilación**.
+
+---
+
+### v4.6.7 • Directriz DM-17 (Legibilidad Generosa), Tarjetas XL de 5 Columnas, Burbuja Verde de Pendientes y Navbar Coordinador sin Cronómetro
+- **Fecha:** 2026-12-02
+- **Autor:** Equipo de Agentes (Jefe + Frontend)
+- **Alcance y Cambios Aplicados:**
+  1. **Nueva Directriz Maestra DM-17:** Añadida oficialmente en `README.md` y `AGENTS.md` la directriz **DM-17 • Legibilidad Generosa y Tamaños Grandes ("A Prueba de Vista Cansada")**, priorizando tipografía amplia, logos grandes (`56px–64px`), cifras grandes y rejillas de 5 tarjetas grandes por fila frente a 7 tarjetas diminutas.
+  2. **Área Cliente (`/apps/archivos`) en Formato XL (`src/components/client-area/pm-workspace.tsx`):**
+     - Rejilla principal actualizada a **5 tarjetas grandes por fila** (`2xl:grid-cols-5 gap-4`), con logos/monogramas ampliados a `64x64px` (`w-16 h-16 rounded-2xl`), nombres de empresa en `text-base font-extrabold` y contadores (`COLA`, `PEND.`, `PUB.`) con números `text-xl`.
+     - Eliminado el código/nick `BU-xxx` de las tarjetas de empresa, las filas del modo lista y la cabecera de detalle del cliente.
+     - Añadida **burbuja circular verde (`#3BB54A`)** en la esquina superior derecha de cada empresa con archivos pendientes (`cola + pendientes de descarga`), con el número centrado en blanco (y equivalente en la vista Lista).
+     - Eliminada la pastilla `"1 archivo espera tu publicación"` de la barra superior de pestañas.
+  3. **Navbar Global para Coordinador (`src/components/navbar.tsx`):** Ocultada la pastilla izquierda del temporizador de Clockify (`Cliente en curso | 00:00:00 | Iniciar | Flotante | Pin`) cuando el usuario tiene rol `coordinator` o se encuentra en la vista de coordinación (`/dashboard/coordinator`).
+- **Validación y Pruebas:** Verificación de tipos mediante `npx tsc --noEmit` sin errores.
+
+---
+
+### v4.6.8 • Nombres de Empresa XL y Filtro Unificado "Clientes / Pendientes" en Área Cliente
+- **Fecha:** 2026-12-02
+- **Autor:** Equipo de Agentes (Jefe + Frontend)
+- **Alcance y Cambios Aplicados:**
+  1. **Nombres de Empresa Extra Grandes (`src/components/client-area/pm-workspace.tsx`):** Ampliados específicamente los nombres de las empresas a `text-xl sm:text-2xl font-extrabold` en la vista de tarjetas y `text-xl font-extrabold` en la vista de lista, manteniendo el resto de controles equilibrados.
+  2. **Sustitución de "Cola de archivos" por "Pendientes" (`src/components/client-area/pm-workspace.tsx`):** Eliminada la vista separada de tabla de cola global; la pestaña **Pendientes** actúa ahora como filtro instantáneo sobre la misma vista de tarjetas/lista de empresas, mostrando únicamente las tarjetas con archivos pendientes (`cola + pendientes de descarga`), mientras que **Clientes** muestra la cartera completa.
+- **Validación y Pruebas:** Verificación de tipos mediante `npx tsc --noEmit` sin errores.
+
+---
+
+### v4.6.9 • Tooltips Propios In-App Globales (100% de la Web) y Selectores Deslizantes (`AppSlideTabs`)
+- **Fecha:** 2026-12-02
+- **Autor:** Equipo de Agentes (Jefe + Frontend)
+- **Alcance y Cambios Aplicados:**
+  1. **Sistema Global de Tooltips In-App (`src/components/ui/app-tooltip-provider.tsx` + `src/app/layout.tsx`):**
+     - Montado `AppTooltipProvider` en el layout raíz para cubrir el **100% de la aplicación** (`/hub`, `/dashboard/*`, `/apps/*`, `/clientes/*`, modales y portales).
+     - Intercepta automáticamente mediante `MutationObserver` y eventos en fase de captura todos los atributos `title="..."` existentes (333+ en toda la web) y futuros, convirtiéndolos a `data-app-tooltip` para eliminar por completo los tooltips grises de Windows/navegador.
+     - Renderiza tooltips corporativos estilo "La Abuela" (degradado índigo-ciruela, flecha direccional, posicionamiento inteligente con detección de bordes del viewport y cierre inmediato al hacer clic, scroll o pulsar Escape).
+  2. **Componente Reutilizable `AppSlideTabs` (`src/components/ui/app-slide-tabs.tsx`):**
+     - Selector deslizante con pastilla activa animada que sigue el hover suavemente y se ancla en la pestaña seleccionada (misma física fluida que la barra de navegación y Coordinación).
+  3. **Aplicación del Formato Deslizante en Área Cliente y Portal Cliente:**
+     - `src/components/client-area/pm-workspace.tsx`: pestañas `Clientes / Pendientes / Accesos clientes`, selector `Tarjetas / Lista`, pestañas de detalle `Archivos / Movimientos / Ficha` y sub-pestañas `Archivos publicados / Carpetas compartidas`.
+     - `src/app/clientes/page.tsx`: navegación principal `Inicio / Mis archivos / Material del cliente / Mi empresa` y filtros `Todos / Nuevos / Pendientes`.
+  4. **Directriz DM-02 Actualizada:** Documentado el uso obligatorio de `AppSlideTabs` y `AppTooltipProvider` en `README.md` y `AGENTS.md`.
+- **Validación y Pruebas:** Verificación de tipos mediante `npx tsc --noEmit` sin errores.
+
+---
+
+### v4.6.10 • Accesos Clientes XL, Sustitución Global "PM" -> "Project Manager" y Rediseño de Alto Contraste DM-17 del Portal de Cliente
+- **Fecha:** 2026-12-02
+- **Autor:** Equipo de Agentes (Jefe + Frontend)
+- **Alcance y Cambios Aplicados:**
+  1. **Accesos Clientes en Formato XL (`src/components/client-area/client-access-manager.tsx`):** Ampliada toda la vista (cabecera, KPIs, buscador, tabla con logos `md`, nombres en `text-lg`, correos `text-base`, estados y botones grandes), eliminados los códigos `BU-xxx` y sustituido el filtro desplegable por selector deslizante `AppSlideTabs`.
+  2. **Sustitución Integral `PM` -> `Project Manager`:** Eliminadas todas las abreviaturas visibles `PM` en Área Cliente, vista de empleado, modal de publicación, correos, exportaciones, HUB y mensajes de API, sustituyéndolas por **Project Manager**.
+  3. **Portal de Cliente (`/clientes`, `src/app/clientes/page.tsx`) Adaptado a Alto Contraste y DM-17:**
+     - Cabecera reforzada con logo `lg`, nombre de empresa en `text-xl sm:text-2xl` (sin código `BU-xxx`) y navegación deslizante `AppSlideTabs`.
+     - Banner `Resumen de tu espacio` con degradado corporativo de alto contraste (`from-[#191654] via-[#3A125E] to-[#8E0E75]`), contadores `text-lg sm:text-xl` y botones sólidos de gran legibilidad.
+     - Las 4 tarjetas principales (`Pendientes de descargar`, `Proyectos`, `Documentación`, `Material que has enviado`) ampliadas con bordes `border-2`, iconos `56x56px`, títulos `text-xl sm:text-2xl`, descripciones `text-base` en contraste oscuro y burbuja verde en pendientes.
+     - Secciones `Mis archivos`, `Material del cliente`, `Mi empresa` y modal de vista previa actualizadas a escala tipográfica grande y contrastes definidos.
+- **Validación y Pruebas:** Verificación de tipos mediante `npx tsc --noEmit` sin errores.
+
+---
+
+### v4.6.11 • Portal de Cliente Simplificado a 2 Pestañas (Inicio + Mi Empresa), Cabecera Lila Sólido y Semáforo de Caducidad
+- **Fecha:** 2026-12-02
+- **Autor:** Equipo de Agentes (Jefe + Frontend)
+- **Alcance y Cambios Aplicados:**
+  1. **Cabecera en Lila Sólido (`src/app/clientes/page.tsx`):** Barra superior ampliada en `#8E0E75` con texto blanco puro, logo en caja blanca (`64x64px`), selector deslizante `AppSlideTabs` en `size="lg"` y simplificación a **2 únicas pestañas** (`Inicio` y `Mi empresa`), eliminando las vistas redundantes `Mis archivos` y `Material del cliente`.
+  2. **Inicio Unificado en 2 Grandes Columnas (`src/app/clientes/page.tsx`):**
+     - **Columna Izquierda (`Subir archivo para Brain Up`):** zona de arrastrar y soltar archivos/carpetas, cola de envío en vivo, gestión de subcarpetas propias e historial de archivos enviados por el cliente.
+     - **Columna Derecha (`Archivos recibidos por Brain Up`):** clasificación por **semáforo de colores** (**rojo** caduca pronto, **amarillo** pendiente de descargar, **verde** descargado y sin caducidad próxima), filtros deslizantes `AppSlideTabs`, buscador instantáneo, selección múltiple con descarga en ZIP y botones grandes de `Vista previa` y `Descargar`.
+- **Validación y Pruebas:** Verificación de tipos mediante `npx tsc --noEmit` sin errores.
+
+---
+
+### v4.6.12 • Vista Interior del Cliente en 3 Recuadros con Scroll Interno y Ficha a Pantalla Completa (DM-15 + DM-17)
+- **Fecha:** 2026-12-03
+- **Autor:** Equipo de Agentes (Jefe + Frontend)
+- **Alcance y Cambios Aplicados:**
+  1. **Cabecera del Cliente Abierto (`src/components/client-area/pm-workspace.tsx`):** Rediseñada con degradado corporativo índigo-ciruela (`from-[#191654] via-[#3D1260] to-[#8E0E75]`), título XL (`text-3xl sm:text-4xl`), logo en caja blanca y selector deslizante `AppSlideTabs` sobre blanco.
+  2. **Pestaña `Archivos` en 3 Recuadros con Zero-Scroll (`src/components/client-area/pm-workspace.tsx`):**
+     - Arriba izquierda: **Archivos pendientes de confirmar** en color ámbar distintivo (`lg:h-[310px]`, título `text-xl sm:text-2xl`).
+     - Arriba derecha: **Subir archivos** en ciruela/lila abuela (`lg:h-[310px]`, zona amplia de arrastre y título `text-xl sm:text-2xl`).
+     - Parte baja de punta a punta: **Archivos publicados / Carpetas compartidas** en índigo corporativo con scroll interno confinado y pestañas `size="lg"`.
+  3. **Pestaña `Ficha` a Pantalla Completa (`src/components/client-area/pm-workspace.tsx`):** Ambas tarjetas (`Empresa e interlocutor único` y `Avisos por correo y gestión interna`) estiradas a toda la altura del viewport (`min-h-[calc(100vh-195px)]`) con cabeceras de color diferenciadas, campos `text-base`, botones grandes y registro ampliado de últimos correos enviados con scroll interno.
+- **Validación y Pruebas:** Verificación de tipos mediante `npx tsc --noEmit` sin errores.
+
+---
+
+### v4.6.13 • Endurecimiento de Ciberseguridad en Subida de Archivos (Bloqueo de Macros, Ejecutables, Imágenes de Disco, XML/JSON y Dobles Extensiones)
+- **Fecha:** 2026-12-03
+- **Autor:** Equipo de Agentes (Jefe + Backend + Seguridad)
+- **Alcance y Cambios Aplicados:**
+  1. **Política Estricta en `src/lib/client-area/auth.ts` y `src/lib/files-portal/security.ts`:**
+     - Eliminados `.xml` y `.json` de las listas blancas de subida y añadidos a `BLOCKED_EXTENSIONS`.
+     - Bloqueados explícitamente: ejecutables e instaladores (`.exe`, `.msi`, `.com`, `.scr`, `.pif`, `.dll`, `.so`, `.dylib`, `.jar`, `.war`, `.dmg`, `.pkg`, `.apk`, `.app`, `.deb`, `.rpm`), scripts y accesos directos (`.bat`, `.cmd`, `.ps1`, `.sh`, `.bash`, `.vbs`, `.vbe`, `.wsf`, `.hta`, `.reg`, `.lnk`), código/web (`.html`, `.htm`, `.xhtml`, `.js`, `.mjs`, `.ts`, `.php`, `.asp`, `.aspx`, `.jsp`), Office con macros (`.docm`, `.xlsm`, `.pptm`, `.dotm`, `.xltm`, `.potm`, `.xlam`, `.ppam`, `.sldm`), e imágenes de disco/contenedores (`.iso`, `.img`, `.vhd`, `.vhdx`, `.cab`, `.vmdk`, `.ova`, `.ovf`).
+     - Añadido bloqueo de **dobles extensiones camufladas** (ej. `factura.exe.pdf`), bloqueo ampliado de tipos MIME peligrosos y mantenimiento estricto del rechazo a archivos sin extensión, vacíos (`0 bytes`) o superiores a `2 GB` en Drive (`250 MB` local).
+- **Validación y Pruebas:** Verificación de tipos mediante `npx tsc --noEmit` sin errores.
+
+---
+
+### v4.6.14 • Vista de Empleado Unificada al Sistema Visual Corporativo (Cabeceras de Color, Títulos XL y Pantalla Completa)
+- **Fecha:** 2026-12-03
+- **Autor:** Equipo de Agentes (Jefe + Frontend)
+- **Alcance y Cambios Aplicados:**
+  1. **Banner de Vista Previa (`src/app/apps/archivos/page.tsx`):** Actualizado al degradado corporativo índigo-ciruela (`from-[#191654] via-[#3D1260] to-[#8E0E75]`) con botón blanco grande `Volver al Panel Project Manager`.
+  2. **Vista de Carga de Empleado (`src/components/client-area/employee-uploader-view.tsx`):**
+     - Ambas columnas estiradas a pantalla completa (`min-h-[calc(100vh-195px)]`) con bordes `border-2` y sombras definidas.
+     - Columna izquierda (**Subir archivos de trabajo**): cabecera sólida ciruela (`from-[#8E0E75] to-[#6B106A]`), título `text-2xl sm:text-3xl`, zona de arrastre amplia, botones `text-base px-6 py-3.5` y campos/nota interna en `text-base`.
+     - Columna derecha (**Lista de envío**): cabecera sólida índigo (`from-[#191654] to-[#2B2580]`), título `text-2xl sm:text-3xl` con contador blanco, scroll interno confinado y tarjetas de progreso más legibles.
+- **Validación y Pruebas:** Verificación de tipos mediante `npx tsc --noEmit` sin errores.
+
+---
+
+### v4.6.15 • Bloqueo Estricto Zero-Scroll Global (Página Estática 100vh + Scroll Interno en Cajones) en Todo Área Cliente y Portal Cliente
+- **Fecha:** 2026-12-03
+- **Autor:** Equipo de Agentes (Jefe + Frontend)
+- **Alcance y Cambios Aplicados:**
+  1. **Viewport Lock en `src/components/layout/app-shell.tsx`:** Añadidas las rutas `/apps/archivos` y `/clientes` al modo estricto `isZeroScrollApp` (`h-screen max-h-screen overflow-hidden` + `flex-1 min-h-0 overflow-hidden`) para garantizar que la ventana del navegador nunca genere scroll global.
+  2. **Cadena `flex-1 min-h-0` en Todas las Vistas de Área Cliente y Portal Cliente:**
+     - `src/app/apps/archivos/page.tsx` y `src/components/client-area/employee-uploader-view.tsx`: vista estática a pantalla completa con scroll interno exclusivo dentro de la columna de envío y `Lista de envío`.
+     - `src/components/client-area/pm-workspace.tsx`: cartera de tarjetas (5 por fila), vista lista, interior del cliente (`Archivos`, `Movimientos` y `Ficha`) bloqueados al viewport con scroll confinado exclusivamente dentro de cada cajón/tabla.
+     - `src/components/client-area/client-access-manager.tsx`: tabla de claves y accesos con scroll interno confinado sin desbordar la página.
+     - `src/app/clientes/page.tsx`: Portal de Cliente (`Inicio` y `Mi empresa`) fijado a `h-screen max-h-screen overflow-hidden` con scroll interno independiente en cada columna.
+- **Validación y Pruebas:** Verificación de tipos mediante `npx tsc --noEmit` sin errores.

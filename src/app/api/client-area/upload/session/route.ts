@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
         return internalAuth.errorResponse!;
       }
       if (targetScope === 'pm_direct' && !isManagerRole(internalAuth.profile.role)) {
-        return NextResponse.json({ error: 'Solo Coordinación o Admin puede usar carga directa PM.' }, { status: 403 });
+        return NextResponse.json({ error: 'Solo Coordinación o Admin puede usar carga directa de Project Manager.' }, { status: 403 });
       }
       if (!companyId) {
         return NextResponse.json({ error: 'Selecciona un cliente antes de subir archivos.' }, { status: 400 });

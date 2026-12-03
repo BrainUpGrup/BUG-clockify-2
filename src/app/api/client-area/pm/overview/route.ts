@@ -100,6 +100,10 @@ export async function GET(req: NextRequest) {
           accountStatus: account?.status || 'none',
           accountEmail: account?.email || null,
           accountName: account?.full_name || null,
+          accountJobTitle: account?.job_title || null,
+          accountPhone: account?.phone || null,
+          hasPassword: Boolean(account?.password_hash),
+          lastLoginAt: account?.last_login_at || null,
         };
       })
     );
@@ -127,7 +131,7 @@ export async function GET(req: NextRequest) {
     });
   } catch (err: unknown) {
     console.error('[client-area/pm/overview] Error:', err);
-    return NextResponse.json({ error: 'Error cargando el panel PM del Área de Clientes.' }, { status: 500 });
+    return NextResponse.json({ error: 'Error cargando el panel Project Manager del Área de Clientes.' }, { status: 500 });
   }
 }
 
@@ -164,7 +168,7 @@ export async function DELETE(req: NextRequest) {
     actorRole: auth.profile.role,
     party: 'brainup',
     fileName: item.file_name,
-    folderPath: 'Cola privada PM',
+    folderPath: 'Cola privada Project Manager',
     queueUploadId: item.id,
     details: { summary: 'Archivo descartado de la cola privada antes de su publicación.' },
   });
