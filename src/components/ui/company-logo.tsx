@@ -156,6 +156,8 @@ export function CompanyLogo({
 
   const [isWelcoming, setIsWelcoming] = useState(false);
 
+  const resolvedProfile = resolveLogoAnimationProfile(company, src, targetName);
+
   // Dispara una única animación de bienvenida limpia cuando cambia la empresa/logo
   useEffect(() => {
     if (!welcomeTrigger || !src || hasError) {
@@ -164,19 +166,20 @@ export function CompanyLogo({
     }
 
     setIsWelcoming(false);
+    const durationMs = resolvedProfile.key === 'el-se7-restaurant' ? 2550 : 1450;
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
     const rafId = requestAnimationFrame(() => {
       setIsWelcoming(true);
       timeoutId = setTimeout(() => {
         setIsWelcoming(false);
-      }, 1450);
+      }, durationMs);
     });
 
     return () => {
       cancelAnimationFrame(rafId);
       if (timeoutId) clearTimeout(timeoutId);
     };
-  }, [welcomeTrigger, src, hasError, company?.id, companyId, targetName]);
+  }, [welcomeTrigger, src, hasError, company?.id, companyId, targetName, resolvedProfile.key]);
 
   if (src && !hasError) {
     if (!interactive && !welcomeTrigger) {
@@ -191,15 +194,17 @@ export function CompanyLogo({
       );
     }
 
-    const profile = resolveLogoAnimationProfile(company, src, targetName);
+    const profile = resolvedProfile;
 
     return (
       <span
         data-logo-profile={profile.key}
-        className={`logo-anim-stage relative inline-flex items-center justify-center overflow-hidden rounded-[inherit] shrink-0 ${
+        className={`logo-anim-stage relative inline-flex items-center justify-center ${
+          profile.accent === 'ember-sparks' ? 'overflow-visible hover:z-30' : 'overflow-hidden'
+        } rounded-[inherit] shrink-0 ${
           IMG_SIZES[size]
         } ${interactive ? 'logo-anim-hoverable' : ''} ${
-          isWelcoming ? 'logo-anim-welcome' : ''
+          isWelcoming ? 'logo-anim-welcome z-30' : ''
         } ${className}`.trim()}
       >
         {profile.motion === 'blade-slash' ? (

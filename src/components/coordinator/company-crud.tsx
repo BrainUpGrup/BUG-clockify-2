@@ -475,7 +475,7 @@ export function CompanyCrud({
                     <tr key={company.id} className="group/company-row hover:bg-[#F8F6FC] transition-colors border-b border-[#F0EAF8] last:border-b-0">
                       <td className="px-6 py-3.5">
                         <div className="flex items-center gap-2.5">
-                          <div className="h-8 w-8 rounded-lg bg-white border border-[#D8CFF0] flex items-center justify-center shrink-0 overflow-hidden p-1 shadow-2xs">
+                          <div className="h-8 w-8 rounded-lg bg-white border border-[#D8CFF0] flex items-center justify-center shrink-0 overflow-visible p-1 shadow-2xs">
                             <CompanyLogo company={company} size="md" interactive className="h-full w-full" />
                           </div>
                           <div>

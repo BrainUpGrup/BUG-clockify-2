@@ -102,7 +102,7 @@ function CompanyAvatarTile({
   if (src && !hasError) {
     return (
       <div
-        className={`${boxCls} bg-white border border-[#EAE4F7] p-2 flex items-center justify-center shrink-0 shadow-xs overflow-hidden`}
+        className={`${boxCls} bg-white border border-[#EAE4F7] p-2 flex items-center justify-center shrink-0 shadow-xs overflow-visible`}
       >
         <CompanyLogo
           companyId={companyId}
@@ -2152,7 +2152,7 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
                       key={c.id}
                       type="button"
                       onClick={() => setSelectedCompanyId(c.id)}
-                      className={`relative text-left rounded-2xl p-4 shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4 group ${
+                      className={`relative hover:z-20 text-left rounded-2xl p-4 shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4 group ${
                         hasAttention
                           ? 'bg-gradient-to-br from-[#F7F0FD] to-[#EFE2FA] border-2 border-[#8E0E75] shadow-md'
                           : 'bg-white border border-[#D8CFF0] hover:border-[#8E0E75]'

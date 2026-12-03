@@ -668,7 +668,7 @@ export function MonthlyReports({
                 </span>
                 <Clock className="h-4 w-4 text-[#8E0E75]" />
               </div>
-              <p className="mt-2 text-2xl font-extrabold font-mono text-[#8E0E75] tabular-nums">
+              <p className="mt-2 text-2xl font-bold font-kpi text-[#8E0E75] tabular-nums">
                 {formatMinutes(generalStats.totalMinutes)}
               </p>
               <p className="text-[11px] text-[#4A4A4A] mt-0.5 font-light">
@@ -684,7 +684,7 @@ export function MonthlyReports({
                 </span>
                 <Briefcase className="h-4 w-4 text-[#191654]" />
               </div>
-              <p className="mt-2 text-2xl font-extrabold font-mono text-[#191654] tabular-nums">
+              <p className="mt-2 text-2xl font-bold font-kpi text-[#191654] tabular-nums">
                 {formatMinutes(generalStats.cuotaMinutes)}
               </p>
               <p className="text-[11px] text-[#4A4A4A] mt-0.5 font-light">
@@ -702,7 +702,7 @@ export function MonthlyReports({
                 </span>
                 <TrendingUp className="h-4 w-4 text-[#8E0E75]" />
               </div>
-              <p className="mt-2 text-2xl font-extrabold font-mono text-[#8E0E75] tabular-nums">
+              <p className="mt-2 text-2xl font-bold font-kpi text-[#8E0E75] tabular-nums">
                 {formatMinutes(generalStats.puntualMinutes)}
               </p>
               <p className="text-[11px] text-[#4A4A4A] mt-0.5 font-light">
@@ -721,7 +721,7 @@ export function MonthlyReports({
                 <CheckCircle2 className="h-4 w-4 text-[#10B981]" />
               </div>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-xl font-extrabold text-[#292929]">
+                <span className="text-2xl font-bold font-kpi text-[#292929] tabular-nums">
                   {generalStats.exactoCount}
                 </span>
                 <span className="text-xs text-[#10B981] font-bold">al milímetro</span>

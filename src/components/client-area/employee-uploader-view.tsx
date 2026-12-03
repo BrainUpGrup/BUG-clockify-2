@@ -87,7 +87,7 @@ export function EmployeeUploaderView() {
     () =>
       companies.map((c) => ({
         value: c.id,
-        label: `${c.client_code} · ${c.name}`,
+        label: c.name,
         icon: <CompanyLogo companyId={c.id} name={c.name} logoUrl={c.logo_url} size="xs" />,
       })),
     [companies]

@@ -3156,3 +3156,18 @@
      - `src/components/client-area/client-access-manager.tsx`: tabla de claves y accesos con scroll interno confinado sin desbordar la página.
      - `src/app/clientes/page.tsx`: Portal de Cliente (`Inicio` y `Mi empresa`) fijado a `h-screen max-h-screen overflow-hidden` con scroll interno independiente en cada columna.
 - **Validación y Pruebas:** Verificación de tipos mediante `npx tsc --noEmit` sin errores.
+
+---
+
+### v4.6.16 • Escena Gastronómica Animada para EL SE7 RESTAURANT, Tipografía Space Grotesk en KPIs y Burbuja Roja de Aviso
+- **Fecha:** 2026-12-03
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Revisor Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Animación Cinematográfica Exclusiva para EL SE7 RESTAURANT (`src/components/ui/logo-accent-overlay.tsx`, `src/components/ui/company-logo.tsx`, `src/app/globals.css`):**
+     - Rediseñada la animación interactiva y de bienvenida (`2.45s`) de **EL SE7 RESTAURANT** (`motion: 'ember-glow'`, `accent: 'ember-sparks'`).
+     - Desde el emblema superior del logotipo `(50, 32)` emergen y se agrandan la **copa de vino de cristal** (izquierda) y el **tenedor de tres púas** (derecha) sobre un medallón cálido mientras la base del sello se atenúa suavemente para máxima nitidez.
+     - Una **botella bordelesa de sumiller** se inclina `18°` y vierte un **chorro parabólico de vino tinto** que llena progresivamente el cáliz con oleaje líquido, menisco brillante, gotas rubí de salpicadura y giro final de cata.
+     - En paralelo, el **tenedor** toma impulso, **pincha con fuerza un bocado jugoso de carne a la brasa** (con marcas de parrilla, humo cálido y compresión elástica al impacto), **lo levanta en el aire** enganchado a las púas y finalmente copa y tenedor regresan con fluidez a su posición original en el escudo.
+  2. **Tipografía Numérica Space Grotesk (`.font-kpi`) en Estadísticas (`src/app/layout.tsx`, `src/app/globals.css`, `src/components/coordinator/monthly-reports.tsx`):** Incorporada `Space Grotesk` con `tabular-nums` para los indicadores grandes de horas y métricas de supervisión.
+  3. **Ajustes Visuales en Área Cliente (`src/components/client-area/pm-workspace.tsx`, `src/components/client-area/employee-uploader-view.tsx`, `src/app/clientes/page.tsx`):** Burbuja de notificación en rojo intenso (`bg-rose-600`) integrada dentro de la tarjeta (`top-3 right-3`), título simplificado a `Archivos recibidos` en el portal de cliente y eliminación del código interno en el selector de subida de empleado.
+- **Validación y Pruebas:** Verificación de tipos mediante `npx tsc --noEmit` sin errores y cumplimiento estricto de Cero Emojis (DM-01).
