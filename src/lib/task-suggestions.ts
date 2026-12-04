@@ -1,5 +1,6 @@
 import { Company, TimeEntry } from '@/types/database';
 import { safeGetLocalStorage, safeSetLocalStorage } from '@/lib/utils';
+import { extractEntryHour } from '@/lib/smart-company-predictor';
 
 export type TaskSuggestionSource =
   | 'company_history'
@@ -188,6 +189,7 @@ interface CandidateDraft {
   lastGlobalDate: string;
   originCompanyName?: string;
   quotaHours: number | null;
+  temporalAffinityBonus: number;
 }
 
 function getOrCreateDraft(
@@ -208,6 +210,7 @@ function getOrCreateDraft(
       lastCompanyDate: '',
       lastGlobalDate: '',
       quotaHours: null,
+      temporalAffinityBonus: 0,
     };
     map.set(normKey, draft);
   }
@@ -253,8 +256,11 @@ export function buildTaskSuggestions({
   const companyId = selectedCompany?.id || '';
   const dismissed = dismissedKeys || new Set<string>();
   const drafts = new Map<string, CandidateDraft>();
+  const nowRef = new Date();
+  const nowDay = nowRef.getDay();
+  const nowHour = nowRef.getHours() + nowRef.getMinutes() / 60;
 
-  // 1. Historial real de registros horarios (empresa activa + resto de empresas)
+  // 1. Historial real de registros horarios (empresa activa + resto de empresas + afinidad semanal/horaria)
   for (const entry of entries) {
     const clean = cleanDisplayTitle(entry.description || '');
     const norm = normalizeSuggestionText(clean);
@@ -278,6 +284,24 @@ export function buildTaskSuggestions({
       if (!draft.companyTitle || entryDate >= draft.lastCompanyDate) {
         draft.companyTitle = clean;
         draft.lastCompanyDate = entryDate;
+      }
+
+      // Bonus contextual semanal y horario para las tareas del cliente activo
+      const [ey, em, ed] = entryDate.slice(0, 10).split('-').map(Number);
+      if (ey && em && ed) {
+        const dt = new Date(ey, em - 1, ed);
+        const days = diffDaysYmd(entryDate, todayStr);
+        const decay = Math.exp(-days / 35);
+        if (dt.getDay() === nowDay && days >= 1) {
+          draft.temporalAffinityBonus += Math.round(90 * decay);
+        }
+        const extracted = extractEntryHour(entry);
+        if (extracted) {
+          const dh = Math.min(Math.abs(nowHour - extracted.hour), 24 - Math.abs(nowHour - extracted.hour));
+          if (dh <= 2.2) {
+            draft.temporalAffinityBonus += Math.round(70 * extracted.reliability * decay);
+          }
+        }
       }
     } else {
       draft.sources.add('global_history');
@@ -361,7 +385,8 @@ export function buildTaskSuggestions({
       baseScore +=
         1_000 +
         Math.min(draft.companyUsageCount, 60) * 35 +
-        computeRecencyBonus(draft.lastCompanyDate, todayStr, 1);
+        computeRecencyBonus(draft.lastCompanyDate, todayStr, 1) +
+        Math.min(draft.temporalAffinityBonus, 260);
     }
     if (draft.sources.has('taskflow')) {
       baseScore += 540;

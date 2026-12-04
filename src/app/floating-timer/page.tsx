@@ -21,7 +21,12 @@ import { useTimer, useTimerSeconds } from '@/context/timer-context';
 import { useAuth } from '@/context/auth-context';
 import { formatSecondsToTimer, safeGetLocalStorage, safeSetLocalStorage } from '@/lib/utils';
 import { MOCK_COMPANIES } from '@/lib/mock-data';
-import { Company } from '@/types/database';
+import { Company, Profile, TimeEntry } from '@/types/database';
+import {
+  predictSmartCompanies,
+  loadSmartModePreference,
+  loadCompanyUsageSignals,
+} from '@/lib/smart-company-predictor';
 import { CompanyLogo } from '@/components/ui/company-logo';
 import { useLogoTheme } from '@/lib/logo-color';
 
@@ -68,10 +73,32 @@ export default function FloatingTimerPage() {
           setCompanies(fetched);
           safeSetLocalStorage('bug_clockify_cache_companies', fetched);
 
-          // Si no hay empresa activa seleccionada en la sesión, tomar la última o primera
+          // Si no hay empresa activa seleccionada en la sesión, priorizar predicción inteligente del perfil
           if (!activeCompanyId) {
+            const cachedUser = safeGetLocalStorage<Profile | null>('bug_clockify_current_user', null);
+            const smartEnabled = loadSmartModePreference(cachedUser?.id);
+            let smartTarget: Company | undefined;
+
+            if (smartEnabled && cachedUser?.id) {
+              const cachedEntries = safeGetLocalStorage<TimeEntry[]>(
+                `bug_clockify_cache_entries_${cachedUser.id}`,
+                []
+              );
+              const signals = loadCompanyUsageSignals(cachedUser.id);
+              const predicted = predictSmartCompanies({
+                companies: fetched,
+                entries: cachedEntries,
+                usageSignals: signals,
+                userName: cachedUser.full_name,
+                maxResults: 1,
+              });
+              if (predicted.hasEnoughData && predicted.topPrediction) {
+                smartTarget = predicted.topPrediction.company;
+              }
+            }
+
             const lastSavedId = localStorage.getItem('bug_clockify_last_company_id');
-            const target = fetched.find((c) => c.id === lastSavedId) || fetched[0];
+            const target = smartTarget || fetched.find((c) => c.id === lastSavedId) || fetched[0];
             if (target) {
               setActiveCompanyId(target.id);
               setActiveCompany(target);

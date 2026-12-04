@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { CompanyHeroBanner } from '@/components/employee/company-hero-banner';
@@ -21,6 +21,18 @@ import {
   initOfflineSyncListeners,
   getPendingSyncCount,
 } from '@/lib/services/offline-time-sync';
+import {
+  predictSmartCompanies,
+  loadSmartModePreference,
+  saveSmartModePreference,
+  loadManualCompanyPick,
+  saveManualCompanyPick,
+  clearManualCompanyPick,
+  loadCompanyUsageSignals,
+  recordCompanyUsageSignal,
+  getLocalYmd,
+  CompanyUsageSignal,
+} from '@/lib/smart-company-predictor';
 
 export default function EmployeeDashboardPage() {
   const router = useRouter();
@@ -35,6 +47,38 @@ export default function EmployeeDashboardPage() {
   );
   const [isTimerRunning, setIsTimerRunning] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
+
+  // Estado del Motor Predictivo (Modo Inteligente por perfil)
+  const [smartModeEnabled, setSmartModeEnabled] = useState<boolean>(true);
+  const [usageSignals, setUsageSignals] = useState<CompanyUsageSignal[]>([]);
+  const [selectionSource, setSelectionSource] = useState<'smart' | 'manual'>('manual');
+  const [nowClock, setNowClock] = useState<Date>(() => new Date());
+  const [hasLoadedEntries, setHasLoadedEntries] = useState(false);
+  const smartHydratedKeyRef = useRef<string>('');
+
+  // Inicializar preferencias del Modo Inteligente y señales de uso aisladas por perfil
+  useEffect(() => {
+    if (!user?.id) return;
+    setSmartModeEnabled(loadSmartModePreference(user.id));
+    setUsageSignals(loadCompanyUsageSignals(user.id));
+    smartHydratedKeyRef.current = '';
+
+    // Si el cliente guardado en localStorage pertenecía a otro perfil en el mismo navegador, limpiar
+    try {
+      const ownerId = localStorage.getItem('bug_clockify_active_company_owner');
+      if (ownerId && ownerId !== user.id && !isTimerRunning) {
+        setSelectedCompanyId('');
+        setActiveCompanyId('');
+        setActiveCompany(null);
+      }
+    } catch {}
+  }, [user?.id, isTimerRunning, setActiveCompany, setActiveCompanyId]);
+
+  // Refrescar el reloj de referencia cada 15 minutos para adaptar predicciones de franja horaria
+  useEffect(() => {
+    const interval = setInterval(() => setNowClock(new Date()), 15 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, []);
 
   // Inicializar observadores de sincronización Offline-First (LocalStorage -> Nube)
   useEffect(() => {
@@ -66,7 +110,10 @@ export default function EmployeeDashboardPage() {
       const cachedComp = safeGetLocalStorage<Company[] | null>('bug_clockify_cache_companies', null);
       const cachedEntr = safeGetLocalStorage<TimeEntry[] | null>(`bug_clockify_cache_entries_${currentUserId}`, null);
       if (cachedComp) setCompanies(cachedComp);
-      if (cachedEntr) setEntries(cachedEntr);
+      if (cachedEntr) {
+        setEntries(cachedEntr);
+        setHasLoadedEntries(true);
+      }
       if (cachedComp) setIsLoading(false);
     } catch (e) {
       console.warn('Cache read notice:', e);
@@ -113,6 +160,7 @@ export default function EmployeeDashboardPage() {
         setEntries(userEntries);
       }
       setIsLoading(false);
+      setHasLoadedEntries(true);
     }
 
     fetchData();
@@ -201,12 +249,153 @@ export default function EmployeeDashboardPage() {
     }
   }, [companies, selectedCompanyId, activeCompanyId, setActiveCompany]);
 
-  const handleSelectCompany = (companyId: string) => {
-    setSelectedCompanyId(companyId);
-    setActiveCompanyId(companyId);
-    const comp = companyId ? companies.find((c) => c.id === companyId) || null : null;
-    setActiveCompany(comp);
-  };
+  // Motor predictivo en vivo: analiza tendencias semanales, franja horaria, últimos usos, secuencias y TaskFlow
+  const predictionResult = useMemo(
+    () =>
+      predictSmartCompanies({
+        companies,
+        entries,
+        usageSignals,
+        now: nowClock,
+        userName: user?.full_name,
+        maxResults: 6,
+      }),
+    [companies, entries, usageSignals, nowClock, user?.full_name]
+  );
+
+  // Auto-selección inteligente al iniciar el día / sesión (sin interferir nunca con un cronómetro activo
+  // ni sobrescribir una elección manual hecha hoy por el usuario).
+  useEffect(() => {
+    if (!user?.id || !smartModeEnabled || isTimerRunning || companies.length === 0 || !hasLoadedEntries) {
+      return;
+    }
+
+    const todayStr = getLocalYmd(nowClock);
+    const manualPick = loadManualCompanyPick(user.id);
+    const hasValidTodayManualPick = Boolean(
+      manualPick &&
+        manualPick.workDate === todayStr &&
+        companies.some((c) => c.id === manualPick.companyId && c.is_active)
+    );
+
+    if (hasValidTodayManualPick && manualPick) {
+      if (!selectedCompanyId) {
+        const comp = companies.find((c) => c.id === manualPick.companyId) || null;
+        if (comp) {
+          setSelectedCompanyId(comp.id);
+          setActiveCompanyId(comp.id);
+          setActiveCompany(comp);
+        }
+      }
+      setSelectionSource('manual');
+      return;
+    }
+
+    // Sin elección manual de hoy: aplicar automáticamente el cliente #1 predicho para este perfil
+    if (predictionResult.hasEnoughData && predictionResult.topPrediction) {
+      const topComp = predictionResult.topPrediction.company;
+      const runKey = `${user.id}|${todayStr}|${topComp.id}|${entries.length}`;
+      if (smartHydratedKeyRef.current !== runKey) {
+        smartHydratedKeyRef.current = runKey;
+        if (selectedCompanyId !== topComp.id) {
+          setSelectedCompanyId(topComp.id);
+          setActiveCompanyId(topComp.id);
+          setActiveCompany(topComp);
+        }
+        try {
+          localStorage.setItem('bug_clockify_active_company_owner', user.id);
+        } catch {}
+        setSelectionSource('smart');
+      }
+    }
+  }, [
+    user?.id,
+    smartModeEnabled,
+    isTimerRunning,
+    companies,
+    hasLoadedEntries,
+    nowClock,
+    predictionResult,
+    entries.length,
+    selectedCompanyId,
+    setActiveCompany,
+    setActiveCompanyId,
+  ]);
+
+  const handleSelectCompany = useCallback(
+    (companyId: string) => {
+      setSelectedCompanyId(companyId);
+      setActiveCompanyId(companyId);
+      const comp = companyId ? companies.find((c) => c.id === companyId) || null : null;
+      setActiveCompany(comp);
+
+      if (user?.id) {
+        if (companyId) {
+          saveManualCompanyPick(companyId, user.id);
+          setUsageSignals(recordCompanyUsageSignal(companyId, user.id));
+        } else {
+          clearManualCompanyPick(user.id);
+        }
+      }
+      setSelectionSource('manual');
+    },
+    [companies, setActiveCompany, setActiveCompanyId, user?.id]
+  );
+
+  const handleApplyTopPrediction = useCallback(() => {
+    if (isTimerRunning || !predictionResult.topPrediction) return;
+    const top = predictionResult.topPrediction;
+    setSelectedCompanyId(top.company.id);
+    setActiveCompanyId(top.company.id);
+    setActiveCompany(top.company);
+    if (user?.id) {
+      clearManualCompanyPick(user.id);
+      try {
+        localStorage.setItem('bug_clockify_active_company_owner', user.id);
+      } catch {}
+    }
+    setSelectionSource('smart');
+    notify(
+      `Predicción aplicada: ${top.company.name} (${top.confidencePercent}% · ${top.primaryReason}).`,
+      { type: 'info' }
+    );
+  }, [isTimerRunning, predictionResult.topPrediction, setActiveCompany, setActiveCompanyId, user?.id]);
+
+  const handleToggleSmartMode = useCallback(
+    (nextEnabled: boolean) => {
+      setSmartModeEnabled(nextEnabled);
+      saveSmartModePreference(nextEnabled, user?.id);
+
+      if (nextEnabled) {
+        clearManualCompanyPick(user?.id);
+        smartHydratedKeyRef.current = '';
+        if (!isTimerRunning && predictionResult.hasEnoughData && predictionResult.topPrediction) {
+          const top = predictionResult.topPrediction;
+          setSelectedCompanyId(top.company.id);
+          setActiveCompanyId(top.company.id);
+          setActiveCompany(top.company);
+          setSelectionSource('smart');
+          notify(
+            `Modo Inteligente activado: sugerido ${top.company.name} (${top.confidencePercent}% · ${top.primaryReason}).`,
+            { type: 'success' }
+          );
+        } else {
+          notify('Modo Inteligente activado. Adaptará tus sugerencias según tu historial.', { type: 'info' });
+        }
+      } else {
+        setSelectionSource('manual');
+        notify('Modo Inteligente desactivado. Selección manual clásica activada.', { type: 'info' });
+      }
+    },
+    [
+      user?.id,
+      isTimerRunning,
+      predictionResult.hasEnoughData,
+      predictionResult.topPrediction,
+      setActiveCompany,
+      setActiveCompanyId,
+    ]
+  );
 
   const selectedCompany = companies.find((c) => c.id === selectedCompanyId);
 
@@ -216,6 +405,11 @@ export default function EmployeeDashboardPage() {
     setActiveCompanyId(entry.company_id);
     const comp = companies.find((c) => c.id === entry.company_id) || null;
     setActiveCompany(comp);
+    if (user?.id) {
+      saveManualCompanyPick(entry.company_id, user.id);
+      setUsageSignals(recordCompanyUsageSignal(entry.company_id, user.id));
+    }
+    setSelectionSource('manual');
     startTimerWithEntry(entry.company_id, entry.description || '');
   };
 
@@ -227,7 +421,13 @@ export default function EmployeeDashboardPage() {
     // 1. Guardar primero en LocalStorage e insertar en cola de sincronización
     const localEntry = saveLocalFirstEntry(newEntryData, user, targetCompany);
 
-    // 2. Reflejar al instante en la interfaz
+    // 2. Registrar señal de uso y mantener el cliente en curso fijado para esta sesión
+    if (newEntryData.company_id) {
+      saveManualCompanyPick(newEntryData.company_id, user.id);
+      setUsageSignals(recordCompanyUsageSignal(newEntryData.company_id, user.id));
+    }
+
+    // 3. Reflejar al instante en la interfaz
     setEntries((prev) => [localEntry, ...prev.filter((e) => e.id !== localEntry.id)]);
 
     notify('Registro guardado en tu dispositivo y sincronizándose con la nube.', { type: 'success' });
@@ -319,13 +519,18 @@ export default function EmployeeDashboardPage() {
           )}
         </div>
 
-        {/* 1. Empresa actual fijada (Compacta, con hueco para logo, sin CIF ni Responsable) */}
+        {/* 1. Empresa actual fijada con Modo Inteligente predictivo por perfil */}
         <section aria-label="Cliente en curso de trabajo" className="w-full">
           <CompanyHeroBanner
             companies={companies}
             selectedCompanyId={selectedCompanyId}
             onSelectCompany={handleSelectCompany}
             disabled={isTimerRunning}
+            smartModeEnabled={smartModeEnabled}
+            onToggleSmartMode={handleToggleSmartMode}
+            predictionResult={predictionResult}
+            selectionSource={selectionSource}
+            onApplyTopPrediction={handleApplyTopPrediction}
           />
         </section>
 

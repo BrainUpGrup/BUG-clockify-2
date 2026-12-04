@@ -434,9 +434,22 @@ export function NativeCalendar({
             {/* Botón de Microayudas y Atajos */}
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
                 if (typeof window !== 'undefined') {
-                  window.dispatchEvent(new CustomEvent('bug_open_shortcuts'));
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  window.dispatchEvent(
+                    new CustomEvent('bug_open_shortcuts', {
+                      detail: {
+                        originEl: e.currentTarget,
+                        originRect: {
+                          cx: rect.left + rect.width / 2,
+                          cy: rect.top + rect.height / 2,
+                          width: rect.width,
+                          height: rect.height,
+                        },
+                      },
+                    })
+                  );
                 }
               }}
               className="inline-flex items-center gap-1 px-2.5 py-2 rounded-md border-2 border-[#D8CFF0] bg-[#F8F6FC] hover:border-[#8E0E75] text-[#8E0E75] text-xs font-bold transition-all cursor-pointer shadow-2xs"

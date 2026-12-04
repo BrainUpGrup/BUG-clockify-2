@@ -26,6 +26,7 @@ import { AppCalendar } from '@/components/ui/app-calendar';
 import { CompanyLogo } from '@/components/ui/company-logo';
 import { useTimer, useTimerSeconds } from '@/context/timer-context';
 import { notify } from '@/lib/feedback';
+import { dispatchOriginWindowEvent } from '@/lib/origin-window-motion';
 import { DurationPreview } from '@/components/ui/duration-preview';
 import { TaskAutocompleteInput } from '@/components/employee/task-autocomplete-input';
 import { useSmartTaskSuggestions } from '@/components/employee/use-smart-task-suggestions';
@@ -370,10 +371,8 @@ export function TimeTrackerBar({
           {/* Botón de Microayudas y Atajos in-situ (igualado a h-10) */}
           <button
             type="button"
-            onClick={() => {
-              if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('bug_open_shortcuts'));
-              }
+            onClick={(e) => {
+              dispatchOriginWindowEvent('bug_open_shortcuts', e.currentTarget);
             }}
             className="h-10 inline-flex items-center gap-2 px-3.5 rounded-xl bg-[#F8F6FC] hover:bg-white text-[#8E0E75] border-2 border-[#D8CFF0] hover:border-[#8E0E75] text-xs font-extrabold uppercase tracking-tight transition-all cursor-pointer shadow-2xs shrink-0"
             title="Ver atajos de teclado y trucos de velocidad (Pulsa ?)"

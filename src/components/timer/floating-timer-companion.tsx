@@ -1,8 +1,14 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
+import {
+  animateWindowCloseToOrigin,
+  animateWindowOpenFromOrigin,
+  OriginEventDetail,
+  OriginRectSnapshot,
+} from '@/lib/origin-window-motion';
 import { 
   Clock, 
   Play, 
@@ -65,10 +71,18 @@ export function FloatingTimerCompanion() {
 
   // Estado del widget flotante arrastrable dentro de la aplicación
   const [isWidgetVisible, setIsWidgetVisible] = useState<boolean>(false);
+  const [isWidgetClosing, setIsWidgetClosing] = useState<boolean>(false);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(true); // true = Súper Reducido por defecto
   const [position, setPosition] = useState<{ x: number; y: number }>({ x: 20, y: 120 });
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const dragOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const widgetRef = useRef<HTMLDivElement | null>(null);
+  const originElRef = useRef<HTMLElement | null>(null);
+  const originRectRef = useRef<OriginRectSnapshot | null>(null);
+  const activeAnimRef = useRef<{ cancel: () => void } | null>(null);
+  const isClosingRef = useRef<boolean>(false);
+  const isVisibleRef = useRef<boolean>(false);
+  isVisibleRef.current = isWidgetVisible;
 
   // Comprobar soporte de Document Picture-in-Picture y fijar posición inferior derecha por defecto
   useEffect(() => {
@@ -209,9 +223,66 @@ export function FloatingTimerCompanion() {
     }
   };
 
-  // Escuchar eventos globales del bus de la aplicación para activar el widget
+  const handleCloseWidget = useCallback(() => {
+    if (isClosingRef.current) return;
+
+    const finalizeClose = () => {
+      activeAnimRef.current = null;
+      isClosingRef.current = false;
+      setIsWidgetClosing(false);
+      setIsWidgetVisible(false);
+      const brPos = getBottomRightPosition();
+      setPosition(brPos);
+      setIsCollapsed(true);
+      try {
+        localStorage.removeItem('bug_floating_widget_visible');
+        localStorage.setItem('bug_floating_widget_pos', JSON.stringify(brPos));
+        localStorage.setItem('bug_floating_widget_collapsed', 'true');
+      } catch {}
+    };
+
+    if (!widgetRef.current) {
+      finalizeClose();
+      return;
+    }
+
+    isClosingRef.current = true;
+    setIsWidgetClosing(true);
+    activeAnimRef.current?.cancel();
+    activeAnimRef.current = animateWindowCloseToOrigin(
+      widgetRef.current,
+      {
+        originEl: originElRef.current,
+        fallbackSelector: '[data-floating-widget-origin="navbar"]',
+        savedRect: originRectRef.current,
+        duration: 260,
+      },
+      finalizeClose
+    );
+  }, [getBottomRightPosition]);
+
+  // Escuchar eventos globales del bus de la aplicación para activar/plegar el widget
   useEffect(() => {
-    const handleOpenWidget = () => {
+    const handleOpenWidget = (ev: Event) => {
+      const customEv = ev as CustomEvent<OriginEventDetail>;
+      if (customEv.detail?.originEl) {
+        originElRef.current = customEv.detail.originEl;
+      }
+      if (customEv.detail?.originRect) {
+        originRectRef.current = customEv.detail.originRect;
+      }
+
+      // Si ya está visible y abierto, volver a pulsar el pin lo pliega dentro del botón
+      if (isVisibleRef.current && !isClosingRef.current) {
+        handleCloseWidget();
+        return;
+      }
+
+      activeAnimRef.current?.cancel();
+      activeAnimRef.current = null;
+      isClosingRef.current = false;
+      setIsWidgetClosing(false);
+
       // Siempre que se abra (por primera vez o tras cerrar), colocar en esquina inferior derecha y en modo reducido
       const brPos = getBottomRightPosition();
       setPosition(brPos);
@@ -234,7 +305,23 @@ export function FloatingTimerCompanion() {
       window.removeEventListener('bug_open_floating_widget', handleOpenWidget);
       window.removeEventListener('bug_open_pip_window', handleOpenPip);
     };
-  }, [openExternalPipWindow, getBottomRightPosition]);
+  }, [openExternalPipWindow, getBottomRightPosition, handleCloseWidget]);
+
+  // Despliegue fluido saliendo desde el botón Pin en la barra superior
+  useLayoutEffect(() => {
+    if (!isWidgetVisible || !widgetRef.current) return;
+    activeAnimRef.current?.cancel();
+    activeAnimRef.current = animateWindowOpenFromOrigin(widgetRef.current, {
+      originEl: originElRef.current,
+      fallbackSelector: '[data-floating-widget-origin="navbar"]',
+      savedRect: originRectRef.current,
+      duration: 320,
+    });
+    return () => {
+      activeAnimRef.current?.cancel();
+      activeAnimRef.current = null;
+    };
+  }, [isWidgetVisible]);
 
   // Lógica de arrastre con el ratón (Drag & Drop en cualquier posición de la pantalla)
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -311,19 +398,19 @@ export function FloatingTimerCompanion() {
     try {
       localStorage.setItem('bug_floating_widget_collapsed', collapsed ? 'true' : 'false');
     } catch {}
-  };
 
-  const handleCloseWidget = () => {
-    setIsWidgetVisible(false);
-    // Siempre que se cierre, restablecer a la esquina inferior derecha y en modo reducido para la próxima vez
-    const brPos = getBottomRightPosition();
-    setPosition(brPos);
-    setIsCollapsed(true);
-    try {
-      localStorage.removeItem('bug_floating_widget_visible');
-      localStorage.setItem('bug_floating_widget_pos', JSON.stringify(brPos));
-      localStorage.setItem('bug_floating_widget_collapsed', 'true');
-    } catch {}
+    // Micro-animación suave al cambiar entre modo reducido y modo grande
+    requestAnimationFrame(() => {
+      if (widgetRef.current && !isClosingRef.current) {
+        widgetRef.current.animate(
+          [
+            { transform: 'scale(0.94)', opacity: 0.85 },
+            { transform: 'scale(1)', opacity: 1 },
+          ],
+          { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none' }
+        );
+      }
+    });
   };
 
   // No montar el cronómetro interno en páginas externas de clientes, login o ventana flotante
@@ -492,6 +579,7 @@ export function FloatingTimerCompanion() {
       {/* 2. Widget Flotante Arrastrable dentro del Navegador (Persecución de Páginas) */}
       {isWidgetVisible && (
         <div
+          ref={widgetRef}
           style={{
             position: 'fixed',
             left: `${position.x}px`,
@@ -500,7 +588,7 @@ export function FloatingTimerCompanion() {
           }}
           className={`shadow-2xl rounded-md border-2 border-[#D8CFF0] bg-white transition-shadow duration-150 select-none ${
             isDragging ? 'ring-2 ring-[#8E0E75] opacity-95 scale-[1.02]' : ''
-          }`}
+          } ${isWidgetClosing ? 'pointer-events-none' : ''}`}
         >
           {isCollapsed ? (
             // ==========================================

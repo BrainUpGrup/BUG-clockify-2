@@ -50,6 +50,11 @@ import { UserAvatar } from '@/components/ui/user-avatar';
 import { notify } from '@/lib/feedback';
 import { useLogoTheme } from '@/lib/logo-color';
 import { AnimatedBellIcon } from '@/components/ui/animated-bell-icon';
+import {
+  animateWindowCloseToOrigin,
+  animateWindowOpenFromOrigin,
+  dispatchOriginWindowEvent,
+} from '@/lib/origin-window-motion';
 
 function NavbarTimerDisplay({ isTimerRunning }: { isTimerRunning: boolean }) {
   const seconds = useTimerSeconds();
@@ -315,7 +320,12 @@ export function Navbar() {
   const [bellRinging, setBellRinging] = React.useState(false);
   const prevUnreadAlertsRef = React.useRef(0);
   const [showFileBell, setShowFileBell] = React.useState(false);
+  const [isFileBellClosing, setIsFileBellClosing] = React.useState(false);
   const fileBellRef = React.useRef<HTMLDivElement>(null);
+  const fileBellTriggerRef = React.useRef<HTMLButtonElement>(null);
+  const fileBellPanelRef = React.useRef<HTMLDivElement>(null);
+  const fileBellAnimRef = React.useRef<{ cancel: () => void } | null>(null);
+  const isFileBellClosingRef = React.useRef(false);
 
   React.useEffect(() => {
     if (unreadFileAlerts > prevUnreadAlertsRef.current) {
@@ -378,21 +388,116 @@ export function Navbar() {
 
   // Menú desplegable para perfil de usuario compacto
   const [showProfileMenu, setShowProfileMenu] = React.useState(false);
+  const [isProfileMenuClosing, setIsProfileMenuClosing] = React.useState(false);
   const profileMenuRef = React.useRef<HTMLDivElement>(null);
+  const profileTriggerRef = React.useRef<HTMLButtonElement>(null);
+  const profilePanelRef = React.useRef<HTMLDivElement>(null);
+  const profileAnimRef = React.useRef<{ cancel: () => void } | null>(null);
+  const isProfileClosingRef = React.useRef(false);
+
+  const closeFileBell = React.useCallback(() => {
+    if (!showFileBell || isFileBellClosingRef.current) return;
+    if (!fileBellPanelRef.current) {
+      setShowFileBell(false);
+      return;
+    }
+    isFileBellClosingRef.current = true;
+    setIsFileBellClosing(true);
+    fileBellAnimRef.current?.cancel();
+    fileBellAnimRef.current = animateWindowCloseToOrigin(
+      fileBellPanelRef.current,
+      { originEl: fileBellTriggerRef.current, duration: 210 },
+      () => {
+        fileBellAnimRef.current = null;
+        isFileBellClosingRef.current = false;
+        setIsFileBellClosing(false);
+        setShowFileBell(false);
+      }
+    );
+  }, [showFileBell]);
+
+  const toggleFileBell = React.useCallback(() => {
+    if (showFileBell && !isFileBellClosingRef.current) {
+      closeFileBell();
+    } else {
+      fileBellAnimRef.current?.cancel();
+      isFileBellClosingRef.current = false;
+      setIsFileBellClosing(false);
+      setShowFileBell(true);
+    }
+  }, [showFileBell, closeFileBell]);
+
+  const closeProfileMenu = React.useCallback(() => {
+    if (!showProfileMenu || isProfileClosingRef.current) return;
+    if (!profilePanelRef.current) {
+      setShowProfileMenu(false);
+      return;
+    }
+    isProfileClosingRef.current = true;
+    setIsProfileMenuClosing(true);
+    profileAnimRef.current?.cancel();
+    profileAnimRef.current = animateWindowCloseToOrigin(
+      profilePanelRef.current,
+      { originEl: profileTriggerRef.current, duration: 210 },
+      () => {
+        profileAnimRef.current = null;
+        isProfileClosingRef.current = false;
+        setIsProfileMenuClosing(false);
+        setShowProfileMenu(false);
+      }
+    );
+  }, [showProfileMenu]);
+
+  const toggleProfileMenu = React.useCallback(() => {
+    if (showProfileMenu && !isProfileClosingRef.current) {
+      closeProfileMenu();
+    } else {
+      profileAnimRef.current?.cancel();
+      isProfileClosingRef.current = false;
+      setIsProfileMenuClosing(false);
+      setShowProfileMenu(true);
+    }
+  }, [showProfileMenu, closeProfileMenu]);
+
+  React.useLayoutEffect(() => {
+    if (!showFileBell || !fileBellPanelRef.current) return;
+    fileBellAnimRef.current?.cancel();
+    fileBellAnimRef.current = animateWindowOpenFromOrigin(fileBellPanelRef.current, {
+      originEl: fileBellTriggerRef.current,
+      duration: 260,
+    });
+    return () => {
+      fileBellAnimRef.current?.cancel();
+      fileBellAnimRef.current = null;
+    };
+  }, [showFileBell]);
+
+  React.useLayoutEffect(() => {
+    if (!showProfileMenu || !profilePanelRef.current) return;
+    profileAnimRef.current?.cancel();
+    profileAnimRef.current = animateWindowOpenFromOrigin(profilePanelRef.current, {
+      originEl: profileTriggerRef.current,
+      duration: 260,
+    });
+    return () => {
+      profileAnimRef.current?.cancel();
+      profileAnimRef.current = null;
+    };
+  }, [showProfileMenu]);
 
   React.useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
-        setShowProfileMenu(false);
+        closeProfileMenu();
       }
       if (fileBellRef.current && !fileBellRef.current.contains(e.target as Node)) {
-        setShowFileBell(false);
+        closeFileBell();
       }
     };
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setShowProfileMenu(false);
-        setShowFileBell(false);
+        closeProfileMenu();
+        closeFileBell();
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -401,7 +506,7 @@ export function Navbar() {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleEscape);
     };
-  }, []);
+  }, [closeFileBell, closeProfileMenu]);
 
   const activeLink = navLinks.find((l) => l.isActive);
   const targetHref = hoveredHref || activeLink?.href;
@@ -459,6 +564,7 @@ export function Navbar() {
         {/* Logo Corporativo de Brain Up Grup ("La Abuela") - Solo Logo para Maximizar Espacio */}
         <Link
           href={logoHref}
+          data-transition-source="logo-hub"
           className="flex items-center shrink-0 group select-none relative"
           title={isTimerRunning ? 'Temporizador en curso • Ir al HUB' : 'Ir al HUB de Aplicaciones Brain Up'}
           aria-label="Ir al HUB de Aplicaciones Brain Up"
@@ -610,10 +716,9 @@ export function Navbar() {
             {/* Activar/Fijar Widget Arrastrable dentro del Hub */}
             <button
               type="button"
-              onClick={() => {
-                if (typeof window !== 'undefined') {
-                  window.dispatchEvent(new CustomEvent('bug_open_floating_widget'));
-                }
+              data-floating-widget-origin="navbar"
+              onClick={(e) => {
+                dispatchOriginWindowEvent('bug_open_floating_widget', e.currentTarget);
               }}
               className="hidden 2xl:inline-flex h-9 w-9 items-center justify-center rounded-lg bg-white hover:bg-[#8E0E75] text-[#8E0E75] hover:text-white border-2 border-[#D8CFF0] hover:border-[#8E0E75] shadow-xs transition-colors duration-200 cursor-pointer"
               title="Fijar widget arrastrable en pantalla"
@@ -702,8 +807,10 @@ export function Navbar() {
         {/* Campana de Notificaciones de Brain Drive (Correcciones, Validaciones y Briefings) */}
         <div ref={fileBellRef} className="relative shrink-0">
           <button
+            ref={fileBellTriggerRef}
             type="button"
-            onClick={() => setShowFileBell((prev) => !prev)}
+            data-transition-source="notifications"
+            onClick={toggleFileBell}
             className={`group/bell relative flex items-center justify-center h-9 w-9 xl:h-10 xl:w-10 rounded-full border-2 shadow-2xs hover:shadow-sm transition-all cursor-pointer ${
               unreadFileAlerts > 0
                 ? 'bg-red-50 border-red-300 text-red-600 hover:border-red-500'
@@ -725,7 +832,13 @@ export function Navbar() {
           </button>
 
           {showFileBell && (
-            <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-white rounded-2xl border-2 border-[#D8CFF0] shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div
+              ref={fileBellPanelRef}
+              data-transition-menu="notifications"
+              className={`absolute right-0 top-full mt-2 w-80 sm:w-96 bg-white rounded-2xl border-2 border-[#D8CFF0] shadow-2xl z-50 overflow-hidden ${
+                isFileBellClosing ? 'pointer-events-none' : ''
+              }`}
+            >
               <div className="px-4 py-3 bg-[#F8F6FC] border-b border-[#EAE4F5] flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Bell className="h-4 w-4 text-[#8E0E75]" />
@@ -757,7 +870,7 @@ export function Navbar() {
                       <Link
                         key={n.id}
                         href="/apps/archivos"
-                        onClick={() => setShowFileBell(false)}
+                        onClick={closeFileBell}
                         className={`block px-4 py-3 hover:bg-[#F8F6FC] transition-colors ${
                           !n.is_read ? (isChangeAlert ? 'bg-red-50/70' : 'bg-[#FAF8FD]') : ''
                         }`}
@@ -790,7 +903,7 @@ export function Navbar() {
               <div className="p-2.5 bg-[#F8F6FC] border-t border-[#EAE4F5]">
                 <Link
                   href="/apps/archivos"
-                  onClick={() => setShowFileBell(false)}
+                  onClick={closeFileBell}
                   className="block w-full text-center py-2 rounded-xl bg-[#8E0E75] hover:bg-[#700B5C] text-white text-xs font-black uppercase tracking-wider transition-colors"
                 >
                   Abrir Brain Storage & Entregables
@@ -803,10 +916,9 @@ export function Navbar() {
         {/* Botón Circular Minimalista de Atajos de Teclado */}
         <button
           type="button"
-          onClick={() => {
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('bug_open_shortcuts'));
-            }
+          data-shortcuts-origin="navbar"
+          onClick={(e) => {
+            dispatchOriginWindowEvent('bug_open_shortcuts', e.currentTarget);
           }}
           className="hidden xl:flex items-center justify-center h-9 w-9 xl:h-10 xl:w-10 rounded-full bg-[#FAF8FD] hover:bg-white text-[#8E0E75] hover:text-[#191654] border-2 border-[#D8CFF0] hover:border-[#8E0E75] shadow-2xs hover:shadow-sm transition-all cursor-pointer group hover:scale-105 active:scale-95 shrink-0"
           title="Atajos de teclado y trucos de velocidad (Pulsa ?)"
@@ -819,6 +931,7 @@ export function Navbar() {
         <div ref={profileMenuRef} className="relative flex items-center gap-1 shrink-0">
           <Link
             href="/profile"
+            data-transition-source="profile"
             className="flex items-center rounded-full ring-2 ring-transparent hover:ring-[#8E0E75] hover:scale-105 active:scale-95 transition-all cursor-pointer"
             title={`${user?.full_name || 'Usuario'} · Clic para abrir mi perfil y cambiar foto`}
             aria-label="Ir a mi perfil y cambiar foto"
@@ -835,8 +948,9 @@ export function Navbar() {
 
           {/* Flecha discreta para abrir menú desplegable con opciones rápidas */}
           <button
+            ref={profileTriggerRef}
             type="button"
-            onClick={() => setShowProfileMenu(!showProfileMenu)}
+            onClick={toggleProfileMenu}
             aria-haspopup="menu"
             aria-expanded={showProfileMenu}
             aria-label="Opciones de perfil y sesión"
@@ -848,10 +962,16 @@ export function Navbar() {
 
           {/* Menú Desplegable Compacto del Perfil */}
           {showProfileMenu && (
-            <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-xl border-2 border-[#D8CFF0] shadow-xl p-4 z-50 animate-in fade-in zoom-in-95 duration-150">
+            <div
+              ref={profilePanelRef}
+              data-transition-menu="profile"
+              className={`absolute right-0 top-full mt-2 w-72 bg-white rounded-xl border-2 border-[#D8CFF0] shadow-xl p-4 z-50 ${
+                isProfileMenuClosing ? 'pointer-events-none' : ''
+              }`}
+            >
               <Link
                 href="/profile"
-                onClick={() => setShowProfileMenu(false)}
+                onClick={closeProfileMenu}
                 className="flex items-center gap-3 pb-3 border-b border-[#EAE4F5] hover:bg-[#FAF8FD] p-2 rounded-xl transition-all cursor-pointer group/prof"
                 title="Abrir página de perfil y cambiar fotografía"
               >
@@ -877,7 +997,7 @@ export function Navbar() {
                 {isAdmin && (
                   <Link
                     href="/dashboard/admin"
-                    onClick={() => setShowProfileMenu(false)}
+                    onClick={closeProfileMenu}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-[#8E0E75] text-white hover:bg-[#700B5C] text-xs font-black uppercase tracking-wider transition-colors cursor-pointer shadow-xs"
                     title="Acceso a la Subcapa de Super Administrador (IaiaHub Control, Usuarios y Auditoría)"
                   >
@@ -893,7 +1013,7 @@ export function Navbar() {
                   <>
                     <Link
                       href="/dashboard/employee"
-                      onClick={() => setShowProfileMenu(false)}
+                      onClick={closeProfileMenu}
                       className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-[#FAF8FD] text-[#191654] hover:text-[#8E0E75] text-xs font-bold transition-colors cursor-pointer border border-transparent hover:border-[#D8CFF0]"
                       title="Ir al registro de horas de clientes"
                     >
@@ -906,7 +1026,7 @@ export function Navbar() {
 
                     <Link
                       href="/dashboard/coordinator"
-                      onClick={() => setShowProfileMenu(false)}
+                      onClick={closeProfileMenu}
                       className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-[#FAF8FD] text-[#191654] hover:text-[#8E0E75] text-xs font-bold transition-colors cursor-pointer border border-transparent hover:border-[#D8CFF0]"
                       title="Ir al panel de coordinación de equipo e informes"
                     >
@@ -921,7 +1041,7 @@ export function Navbar() {
 
                 <Link
                   href="/profile"
-                  onClick={() => setShowProfileMenu(false)}
+                  onClick={closeProfileMenu}
                   className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-[#FAF8FD] text-[#191654] hover:text-[#8E0E75] text-xs font-bold transition-colors cursor-pointer border border-transparent hover:border-[#D8CFF0]"
                 >
                   <div className="flex items-center gap-2">
@@ -933,11 +1053,10 @@ export function Navbar() {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setShowProfileMenu(false);
-                    if (typeof window !== 'undefined') {
-                      window.dispatchEvent(new CustomEvent('bug_open_shortcuts'));
-                    }
+                  onClick={(e) => {
+                    const source = e.currentTarget;
+                    closeProfileMenu();
+                    dispatchOriginWindowEvent('bug_open_shortcuts', source);
                   }}
                   className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-[#FAF8FD] text-[#191654] hover:text-[#8E0E75] text-xs font-bold transition-colors cursor-pointer border border-transparent hover:border-[#D8CFF0]"
                 >

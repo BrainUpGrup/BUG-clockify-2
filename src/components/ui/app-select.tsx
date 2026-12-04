@@ -7,6 +7,8 @@ export interface SelectOption {
   value: string;
   label: string;
   icon?: React.ReactNode;
+  badge?: string;
+  badgeHighlight?: boolean;
 }
 
 interface AppSelectProps {
@@ -232,11 +234,26 @@ export function AppSelect({
                         : 'text-[#292929]'
                     } ${isActive && isSelected ? 'ring-2 ring-[#191654]/30' : ''}`}
                   >
-                    <div className="flex items-center gap-2 truncate">
+                    <div className="flex items-center gap-2 truncate min-w-0 flex-1">
                       {option.icon && <span className={`shrink-0 ${isSelected ? 'text-white' : 'text-[#8E0E75]'}`}>{option.icon}</span>}
                       <span className="truncate">{option.label}</span>
                     </div>
-                    {isSelected && <Check className="h-4 w-4 text-white shrink-0" />}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {option.badge && (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-tight tabular-nums whitespace-nowrap ${
+                            isSelected
+                              ? 'bg-white/20 text-white'
+                              : option.badgeHighlight
+                              ? 'bg-[#8E0E75]/12 text-[#8E0E75] border border-[#8E0E75]/25'
+                              : 'bg-[#F8F6FC] text-[#4A4A4A] border border-[#D8CFF0]'
+                          }`}
+                        >
+                          {option.badge}
+                        </span>
+                      )}
+                      {isSelected && <Check className="h-4 w-4 text-white shrink-0" />}
+                    </div>
                   </div>
                 );
               })

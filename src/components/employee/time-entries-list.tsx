@@ -450,9 +450,22 @@ export function TimeEntriesList({
         </div>
         <button
           type="button"
-          onClick={() => {
+          onClick={(e) => {
             if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('bug_open_shortcuts'));
+              const rect = e.currentTarget.getBoundingClientRect();
+              window.dispatchEvent(
+                new CustomEvent('bug_open_shortcuts', {
+                  detail: {
+                    originEl: e.currentTarget,
+                    originRect: {
+                      cx: rect.left + rect.width / 2,
+                      cy: rect.top + rect.height / 2,
+                      width: rect.width,
+                      height: rect.height,
+                    },
+                  },
+                })
+              );
             }
           }}
           className="shrink-0 font-bold text-[#8E0E75] hover:text-[#700B5C] underline cursor-pointer text-xs"

@@ -1,7 +1,14 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
+import { usePathname } from 'next/navigation';
+import { usePageTransition } from '@/context/page-transition-context';
+import {
+  animateWindowCloseToOrigin,
+  animateWindowOpenFromOrigin,
+  OriginEventDetail,
+  OriginRectSnapshot,
+} from '@/lib/origin-window-motion';
 import { 
   Keyboard, 
   X, 
@@ -35,12 +42,58 @@ interface ShortcutCategory {
 
 export function KeyboardShortcutsModal() {
   const [isOpen, setIsOpen] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const router = useRouter();
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const originElRef = useRef<HTMLElement | null>(null);
+  const originRectRef = useRef<OriginRectSnapshot | null>(null);
+  const activeAnimRef = useRef<{ cancel: () => void } | null>(null);
+  const isClosingRef = useRef(false);
+  const { navigateWithTransition } = usePageTransition();
   const pathname = usePathname();
   const isExternalClientRoute = pathname?.startsWith('/clientes') || pathname?.startsWith('/portal');
+
+  const openModal = useCallback((detail?: OriginEventDetail) => {
+    activeAnimRef.current?.cancel();
+    activeAnimRef.current = null;
+    isClosingRef.current = false;
+    setIsClosing(false);
+    originElRef.current = detail?.originEl || null;
+    originRectRef.current = detail?.originRect || null;
+    setIsOpen(true);
+  }, []);
+
+  const closeModal = useCallback(() => {
+    if (isClosingRef.current) return;
+    if (!dialogRef.current) {
+      setIsOpen(false);
+      return;
+    }
+
+    isClosingRef.current = true;
+    setIsClosing(true);
+    activeAnimRef.current?.cancel();
+
+    activeAnimRef.current = animateWindowCloseToOrigin(
+      dialogRef.current,
+      {
+        originEl: originElRef.current,
+        fallbackSelector: '[data-shortcuts-origin="navbar"]',
+        savedRect: originRectRef.current,
+        backdropEl: backdropRef.current,
+        duration: 240,
+      },
+      () => {
+        activeAnimRef.current = null;
+        isClosingRef.current = false;
+        setIsClosing(false);
+        setIsOpen(false);
+      }
+    );
+  }, []);
 
   // Escuchar tecla '?' (Shift + /), 'F1', 'Escape' y eventos personalizados
   useEffect(() => {
@@ -52,17 +105,21 @@ export function KeyboardShortcutsModal() {
 
       // Cerrar modal con Escape
       if (e.key === 'Escape' && isOpen) {
-        setIsOpen(false);
+        closeModal();
         return;
       }
 
       // Si está en un input y el modal no está abierto, ignorar (salvo F1)
       if (isInput && !isOpen && e.key !== 'F1') return;
 
-      // Abrir con '?' (Shift + /) o F1
+      // Abrir / cerrar con '?' (Shift + /) o F1
       if ((e.key === '?' || (e.shiftKey && e.key === '/')) || e.key === 'F1') {
         e.preventDefault();
-        setIsOpen((prev) => !prev);
+        if (isOpen && !isClosingRef.current) {
+          closeModal();
+        } else {
+          openModal();
+        }
         return;
       }
 
@@ -70,25 +127,28 @@ export function KeyboardShortcutsModal() {
       if (e.altKey && !e.ctrlKey && !e.metaKey && !isOpen) {
         if (e.key === '1') {
           e.preventDefault();
-          router.push('/hub');
+          navigateWithTransition('/hub');
         } else if (e.key === '2') {
           e.preventDefault();
-          router.push('/dashboard/employee');
+          navigateWithTransition('/dashboard/employee');
         } else if (e.key === '3') {
           e.preventDefault();
-          router.push('/apps/taskflow');
+          navigateWithTransition('/apps/taskflow');
         } else if (e.key === '4') {
           e.preventDefault();
-          router.push('/apps/chat');
+          navigateWithTransition('/apps/chat');
         } else if (e.key === '5') {
           e.preventDefault();
-          router.push('/apps/subtitulos');
+          navigateWithTransition('/apps/subtitulos');
         }
       }
     };
 
-    const handleCustomOpen = () => setIsOpen(true);
-    const handleCustomClose = () => setIsOpen(false);
+    const handleCustomOpen = (ev: Event) => {
+      const customEv = ev as CustomEvent<OriginEventDetail>;
+      openModal(customEv.detail);
+    };
+    const handleCustomClose = () => closeModal();
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('bug_open_shortcuts', handleCustomOpen);
@@ -99,7 +159,24 @@ export function KeyboardShortcutsModal() {
       window.removeEventListener('bug_open_shortcuts', handleCustomOpen);
       window.removeEventListener('bug_close_shortcuts', handleCustomClose);
     };
-  }, [isOpen, router, isExternalClientRoute]);
+  }, [isOpen, openModal, closeModal, navigateWithTransition, isExternalClientRoute]);
+
+  // Animación de despliegue desde el botón origen justo antes del primer pintado
+  useLayoutEffect(() => {
+    if (!isOpen || !dialogRef.current) return;
+    activeAnimRef.current?.cancel();
+    activeAnimRef.current = animateWindowOpenFromOrigin(dialogRef.current, {
+      originEl: originElRef.current,
+      fallbackSelector: '[data-shortcuts-origin="navbar"]',
+      savedRect: originRectRef.current,
+      backdropEl: backdropRef.current,
+      duration: 310,
+    });
+    return () => {
+      activeAnimRef.current?.cancel();
+      activeAnimRef.current = null;
+    };
+  }, [isOpen]);
 
   // Foco automático en el buscador al abrir
   useEffect(() => {
@@ -291,14 +368,18 @@ export function KeyboardShortcutsModal() {
 
   return (
     <div 
-      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 lg:p-8 bg-[#191654]/50 backdrop-blur-sm animate-in fade-in duration-200"
-      onClick={() => setIsOpen(false)}
+      ref={backdropRef}
+      className={`fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 lg:p-8 bg-[#191654]/50 backdrop-blur-sm ${
+        isClosing ? 'pointer-events-none' : ''
+      }`}
+      onClick={closeModal}
       role="dialog"
       aria-modal="true"
       aria-labelledby="shortcuts-modal-title"
     >
       <div 
-        className="w-full max-w-5xl h-[88vh] max-h-[92vh] bg-white rounded-3xl border-3 border-[#8E0E75] shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
+        ref={dialogRef}
+        className="w-full max-w-5xl h-[88vh] max-h-[92vh] bg-white rounded-3xl border-3 border-[#8E0E75] shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Cabecera Principal con Identidad "La Abuela" y Buscador Integrado */}
@@ -325,7 +406,7 @@ export function KeyboardShortcutsModal() {
 
             <button
               type="button"
-              onClick={() => setIsOpen(false)}
+              onClick={closeModal}
               aria-label="Cerrar modal de atajos"
               className="p-2 rounded-xl bg-white/10 hover:bg-white/25 text-white transition-all hover:scale-105 active:scale-95 cursor-pointer shrink-0"
               title="Cerrar (Esc)"
@@ -548,7 +629,7 @@ export function KeyboardShortcutsModal() {
 
             <button
               type="button"
-              onClick={() => setIsOpen(false)}
+              onClick={closeModal}
               className="px-7 py-2.5 rounded-xl bg-gradient-to-r from-[#191654] to-[#8E0E75] hover:from-[#241F6B] hover:to-[#A31287] text-white font-black text-xs uppercase tracking-wider shadow-md hover:shadow-lg hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
             >
               Entendido

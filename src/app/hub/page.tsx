@@ -17,6 +17,7 @@ import {
 } from '@/lib/hub-apps';
 import { HubPermissionsMatrix } from '@/components/coordinator/hub-permissions-matrix';
 import { useTimer, useTimerSeconds } from '@/context/timer-context';
+import { usePageTransition } from '@/context/page-transition-context';
 import { formatSecondsToTimer } from '@/lib/utils';
 import { 
   LayoutGrid, 
@@ -44,13 +45,16 @@ import {
 
 export default function BrainUpHubPage() {
   const router = useRouter();
+  const { navigateWithTransition } = usePageTransition();
   const { user, isLoading: authLoading, isSupabaseConnected } = useAuth();
   const { isTimerRunning } = useTimer();
   const timerSeconds = useTimerSeconds();
 
   const [activeTab, setActiveTab] = useState<'apps' | 'permissions'>('apps');
   const [allProfiles, setAllProfiles] = useState<Profile[]>([]);
-  const [authorizedApps, setAuthorizedApps] = useState<HubApp[]>([]);
+  const [authorizedApps, setAuthorizedApps] = useState<HubApp[]>(() =>
+    user ? getAuthorizedAppsForUser(user) : []
+  );
 
   // Gestión de Favoritas (vacío por defecto hasta que el usuario elija sus herramientas preferidas)
   const [favoriteAppIds, setFavoriteAppIds] = useState<string[]>([]);
@@ -104,6 +108,21 @@ export default function BrainUpHubPage() {
       window.removeEventListener('storage', updateApps);
     };
   }, [user, activeTab]);
+
+  // Precargar rutas de las viñetas del HUB para despliegue instantáneo sin latencia
+  useEffect(() => {
+    if (!user || authorizedApps.length === 0) return;
+    authorizedApps.forEach((app) => {
+      const route = app.id === 'clockify' ? '/dashboard/employee' : app.route;
+      router.prefetch(route);
+    });
+    if (user.role === 'coordinator' || user.role === 'admin' || isSuperAdminEmail(user.email)) {
+      router.prefetch('/dashboard/coordinator');
+    }
+    if (user.role === 'admin' || isSuperAdminEmail(user.email)) {
+      router.prefetch('/dashboard/admin');
+    }
+  }, [authorizedApps, router, user]);
 
   // Apps a mostrar según la vista:
   // - En 'all': todo el catálogo de herramientas autorizadas
@@ -202,7 +221,7 @@ export default function BrainUpHubPage() {
 
   return (
     <div className="flex-1 flex flex-col w-full font-sans bg-[#F4F5F7]">
-      <main className="page-transition flex-1 w-full max-w-[1550px] mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-6 space-y-6 sm:space-y-7">
+      <main className="flex-1 w-full max-w-[1550px] mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-6 space-y-6 sm:space-y-7">
         
         {/* Cabecera compacta del HUB con selector de layout modular */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -389,11 +408,11 @@ export default function BrainUpHubPage() {
                         key={app.id}
                         role="link"
                         tabIndex={0}
-                        onClick={() => router.push(targetHref)}
+                        onClick={() => navigateWithTransition(targetHref)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            router.push(targetHref);
+                            navigateWithTransition(targetHref);
                           }
                         }}
                         className="group relative rounded-3xl border-2 border-[#D8CFF0] bg-white p-7 sm:p-8 lg:p-9 shadow-xs hover:shadow-2xl hover:border-[#8E0E75] transition-all duration-300 flex items-start gap-5 sm:gap-6 min-h-[220px] sm:min-h-[250px] cursor-pointer select-none"
@@ -516,7 +535,7 @@ export default function BrainUpHubPage() {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  router.push('/dashboard/employee');
+                                  navigateWithTransition('/dashboard/employee');
                                 }}
                                 className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-white text-xs sm:text-sm font-black uppercase tracking-wider transition-all shadow-md hover:shadow-xl hover:scale-105 active:scale-95 cursor-pointer ring-2 focus:outline-none group/btn1 ${
                                   isTimerRunning
@@ -535,7 +554,7 @@ export default function BrainUpHubPage() {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  router.push('/dashboard/coordinator');
+                                  navigateWithTransition('/dashboard/coordinator');
                                 }}
                                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#3BB54A] hover:bg-[#329B3F] active:bg-[#287D32] text-white border-2 border-[#3BB54A] hover:border-[#329B3F] text-xs sm:text-sm font-black uppercase tracking-wider transition-all shadow-md shadow-[#3BB54A]/25 hover:shadow-xl hover:scale-105 active:scale-95 cursor-pointer ring-2 ring-transparent hover:ring-[#3BB54A]/30 focus:outline-none focus:ring-2 focus:ring-[#3BB54A] group/btn2"
                                 title="Acceder al panel de informes, cuotas y coordinación de equipo"

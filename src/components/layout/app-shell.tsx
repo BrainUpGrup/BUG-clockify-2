@@ -10,6 +10,7 @@ import {
   useLayoutCollapse,
   GlobalLayoutCollapseHandle,
 } from '@/context/layout-collapse-context';
+import { usePageTransition } from '@/context/page-transition-context';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -19,6 +20,7 @@ function AppShellInner({ children }: AppShellProps) {
   const pathname = usePathname();
   const { user } = useAuth();
   const { isLayoutCollapsed } = useLayoutCollapse();
+  const { registerStageElement, registerNavbarElement } = usePageTransition();
 
   // Excluir Navbar y modales internos en login, registro, widget flotante, portal externo y Área de Clientes V3
   const isClientPortalRoute =
@@ -44,7 +46,7 @@ function AppShellInner({ children }: AppShellProps) {
       }`}
     >
       {showNavbar && (
-        <div className="sticky top-0 z-50 w-full">
+        <div ref={registerNavbarElement} className="sticky top-0 z-50 w-full">
           <div className={isLayoutCollapsed ? 'hidden' : 'block'}>
             <Navbar />
           </div>
@@ -52,6 +54,7 @@ function AppShellInner({ children }: AppShellProps) {
         </div>
       )}
       <div
+        ref={registerStageElement}
         className={`flex-1 flex flex-col w-full min-w-0 max-w-full ${
           isZeroScrollApp ? 'min-h-0 overflow-hidden' : ''
         }`}

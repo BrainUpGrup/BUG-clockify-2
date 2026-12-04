@@ -3205,3 +3205,72 @@
   3. **Chat y Notificaciones (`src/components/chat/channels-sidebar.tsx`, `src/components/chat/summary-dashboard.tsx`, `src/components/taskflow/notifications-panel.tsx`):**
      - Unificados en rojo (`bg-red-600`) todos los contadores circulares de mensajes sin leer y campana de alertas.
 - **Validación y Pruebas:** Verificación de tipos mediante `npx tsc --noEmit` sin errores y cumplimiento de Cero Emojis (DM-01).
+
+---
+
+### v4.6.19 • Motor Predictivo "Modo Inteligente" por Perfil en Mi Tiempo y Ventana Flotante
+- **Fecha:** 2026-12-04
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Backend + Revisor Usabilidad + Seguridad)
+- **Alcance y Cambios Aplicados:**
+  1. **Motor Predictivo Multi-Señal por Perfil (`src/lib/smart-company-predictor.ts`):**
+     - Implementado motor local aislado por usuario (`user.id`) que predice en tiempo real el cliente más probable para la jornada actual en lugar de caer por defecto en el orden alfabético (`ALEHUUB`).
+     - Combina 6 señales ponderadas con decaimiento exponencial: **tendencia semanal** (mismo día de la semana con bonus por consistencia en semanas distintas), **tendencia horaria** (similitud gaussiana sobre `start_time` / hora real frente a la franja actual), **sinergia día + hora**, **últimos usos y recencia**, **transiciones secuenciales** en el mismo día (qué cliente suele trabajarse después del actual) y **agenda de hoy en TaskFlow**.
+     - Calcula porcentaje de confianza calibrado según volumen real de muestra, motivo legible en español y desglose en tooltip, además de registrar señales ligeras de interacción por perfil (`bug_clockify_usage_signals_<userId>`).
+  2. **Autocompletado de Tareas Sensible a Día y Hora (`src/lib/task-suggestions.ts`):**
+     - Enriquecido `buildTaskSuggestions` con afinidad semanal y horaria para que las sugerencias rápidas de tarea prioricen también lo que el empleado suele realizar en ese día y franja.
+  3. **Banner Hero y Selector Inteligente (`src/components/employee/company-hero-banner.tsx`, `src/components/ui/app-select.tsx`, `src/app/dashboard/employee/page.tsx`, `src/app/floating-timer/page.tsx`):**
+     - Añadido soporte opcional de etiquetas (`badge`, `badgeHighlight`) en `AppSelect` para mostrar los clientes predichos arriba del desplegable con porcentaje y etiqueta temporal.
+     - Integrado el interruptor **`Inteligente: ON/OFF`** (activo por defecto, persistido por perfil), indicador **`Modo Inteligente · Predicción`** en el banner, motivo contextual junto a la cuota y franja compacta **`Probables ahora`** con los 4 clientes más probables en 1 clic (respetando siempre un temporizador en curso o una selección manual hecha hoy).
+     - Actualizada la Ventana Flotante (`floating-timer/page.tsx`) para utilizar la predicción inteligente del perfil al abrir sin cliente activo en lugar de tomar `companies[0]`.
+- **Validación y Pruebas:** Compilación TypeScript verificada mediante `npx tsc --noEmit` sin errores y cumplimiento estricto de Cero Emojis (DM-01) y aislamiento por usuario (DM-08).
+
+---
+
+### v4.6.20 • Transiciones Espaciales 3D de Apertura y Plegado en Viñetas
+- **Fecha:** 2026-12-04
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Revisor Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Motor Global de Transiciones Espaciales 3D (`src/context/page-transition-context.tsx`):**
+     - Implementado `PageTransitionProvider` y hook `usePageTransition()` con Web Animations API (60fps acelerado por GPU) para desplegar páginas directamente desde el `DOMRect` exacto de la viñeta pulsada (tarjeta del HUB, pestaña de la barra superior o avatar de perfil) y volver a plegarlas dentro de su viñeta al regresar o cambiar de módulo.
+     - Captura de instantánea DOM congelada (`captureStageSnapshot`) que preserva desplazamiento vertical, scrolls internos, valores de formularios y bitmaps de canvas, desactivando animaciones/interacciones en el clon y aplicando salvaguardas de limpieza para evitar estilos residuales (`clip-path`/`transform`) o fugas en clics rápidos.
+     - Geometría 3D orgánica con `perspective(1400px)`, inclinación `rotateX`/`rotateY` orientada a la posición de la viñeta, contorno ciruela sincronizado (`z-46`), brillo especular de despliegue, sombra de pliegue tridimensional y pulso táctil de encaje en la tarjeta o pestaña receptora.
+     - Interceptor global en fase de captura para cualquier `<Link>` interno, soporte para navegación Atrás/Adelante (`popstate`), respeto automático a `prefers-reduced-motion` y exclusión limpia de rutas externas (`/login`, `/register`, `/floating-timer`, `/clientes`, `/portal`).
+  2. **Integración en Escenario Global y Estilos (`src/app/layout.tsx`, `src/components/layout/app-shell.tsx`, `src/app/globals.css`):**
+     - Registrados `navbarWrapperRef` y `stageContentRef` en `AppShell` manteniendo la `Navbar` fija siempre visible en `z-50` mientras el escenario inferior se despliega y pliega sin alterar aplicaciones Zero-Scroll (`TaskFlow`, `Brain Storage`).
+     - Añadidas clases CSS corporativas para la congelación de instantáneas, sombra de pliegue, destello de despliegue y pulsos táctiles de encaje (`.transition-card-docked`, `.transition-tab-docked`).
+  3. **Conexión de Viñetas del HUB, Navbar y Atajos (`src/app/hub/page.tsx`, `src/components/navbar.tsx`, `src/components/ui/keyboard-shortcuts-modal.tsx`):**
+     - Etiquetadas todas las tarjetas del HUB (`data-transition-card`) y el banner de Superadmin, con precarga de rutas (`router.prefetch`) e inicialización inmediata de `authorizedApps` para evitar parpadeos al volver al HUB y aterrizar directamente sobre la tarjeta real.
+     - Etiquetados logo, avatar de perfil y campana de avisos en `Navbar` y conectados los atajos `Alt + 1..5` en `KeyboardShortcutsModal` al motor de transiciones.
+- **Validación y Pruebas:** Compilación TypeScript verificada con `npx tsc --noEmit` sin errores y auditoría DM-01 (Cero Emojis) y DM-15 (Zero-Scroll) aprobadas en todos los archivos intervenidos.
+
+---
+
+### v4.6.21 • Pulido Profesional del Motor de Transiciones Espaciales (Ventana Fluida Sin Bloqueos)
+- **Fecha:** 2026-12-04
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Revisor Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Eliminación Total de Recortes `clip-path` y Marcos Bruscos (`src/context/page-transition-context.tsx`, `src/app/globals.css`):**
+     - Sustituido el antiguo recorte por caja (`clip-path: inset(...)` + borde morado rígido que cortaba letras y superponía rectángulos) por un **escalado unificado de ventana completa** (`translate3d(dx, dy, 0) scale(s)` + radio de esquina proporcional + sombra ambiental suave) al estilo iOS/macOS, manteniendo intacto todo el contenido de la página al desplegarse o plegarse dentro de cada viñeta.
+  2. **Cero Bloqueos en Cargas Lentas (`src/context/page-transition-context.tsx`):**
+     - La instantánea de la vista saliente se captura únicamente en memoria al hacer clic sin montar velos, fondos congelados ni pantallas en blanco antes de que Next.js termine de cargar la nueva ruta.
+     - Si una ruta tarda más de `110 ms` en llegar, se muestra exclusivamente una barra de carga superior ultrafina (`2.5px`) bajo el `<header>` manteniendo la pantalla actual 100% viva; la coreografía de plegado y despliegue se ejecuta a 60fps únicamente cuando la página destino ya está lista en el DOM.
+  3. **Alineación Rasante con `<header>` y Coreografía Secuenciada Sin Choques:**
+     - Corregido el anclaje vertical separando `headerBottom` (borde inferior de la barra blanca) de `stageTop` (debajo del botón `Ocultar barra`) para que las páginas entren y salgan limpiamente desde las pestañas superiores sin huecos intermedios.
+     - En cambios directos entre pestañas (`app` -> `app`), la vista saliente se pliega ágilmente (`190 ms`) hacia su viñeta antes de que la nueva página emerja (`285 ms`, solape limpio de `115 ms`), evitando superposiciones incómodas en el centro de la pantalla.
+- **Validación y Pruebas:** Verificación TypeScript limpia mediante `npx tsc --noEmit` sin errores y auditoría DM-01 (Cero Emojis) aprobada.
+
+---
+
+### v4.6.22 • Transiciones Limpias entre Páginas + Despliegue y Plegado desde Origen para Shortcuts y Ventanas Flotantes
+- **Fecha:** 2026-12-04
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Revisor Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Transiciones Limpias al Cambiar de Página (`src/context/page-transition-context.tsx`, `src/app/hub/page.tsx`):**
+     - Eliminado todo clonado DOM y escalado de páginas completas entre rutas: ahora cambiar de página aplica un revelado limpio y discreto (`195 ms`, `opacity` + `6px` vertical) sin bloquear ni superponer vistas, conservando únicamente la barra superior ultrafina (`2.5px`) cuando una ruta tarda más de `120 ms` en cargar.
+  2. **Motor Reutilizable de Despliegue y Plegado desde Botón Origen (`src/lib/origin-window-motion.ts`, `src/app/globals.css`):**
+     - Creadas `animateWindowOpenFromOrigin`, `animateWindowCloseToOrigin` y `dispatchOriginWindowEvent` (Web Animations API a 60fps con soporte `prefers-reduced-motion` y pulso táctil `.transition-origin-docked` en el botón receptor al plegarse).
+  3. **Aplicación Exclusiva en Shortcuts de Teclado, Ventana Flotante y Paneles Flotantes (`src/components/ui/keyboard-shortcuts-modal.tsx`, `src/components/timer/floating-timer-companion.tsx`, `src/components/navbar.tsx`, `src/components/employee/time-tracker-bar.tsx`, `src/components/employee/time-entries-list.tsx`, `src/components/taskflow/native-calendar.tsx`):**
+     - **Modal de Atajos de Teclado (`?` / `F1` / botones de Atajos):** se despliega directamente desde el botón que lo abre (o desde el icono circular de teclado en la `Navbar`) y se pliega de vuelta hacia ese mismo botón al cerrar (`Esc`, `?`, `X`, `Entendido` o clic fuera).
+     - **Ventana Flotante del Temporizador (`FloatingTimerCompanion`):** emerge desde el botón `Pin` de la `Navbar` al abrirse, alterna suavemente entre modo compacto y grande, y vuelve a plegarse en vuelo directo hacia el botón `Pin` al cerrarse (incluso tras arrastrarla a cualquier punto de la pantalla).
+     - **Paneles Flotantes de la `Navbar` (`Avisos de Archivos` y `Perfil`):** ambos se despliegan y pliegan de forma simétrica desde y hacia su icono disparador.
+- **Validación y Pruebas:** Compilación TypeScript verificada mediante `npx tsc --noEmit` sin errores y auditoría DM-01 (Cero Emojis) aprobada en todos los archivos creados y modificados.

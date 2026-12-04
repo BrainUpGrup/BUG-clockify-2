@@ -28,6 +28,7 @@ export const metadata: Metadata = {
 };
 
 import { NotificationProvider } from '@/context/notifications-context';
+import { PageTransitionProvider } from '@/context/page-transition-context';
 import { FloatingTimerCompanion } from '@/components/timer/floating-timer-companion';
 import { AppShell } from '@/components/layout/app-shell';
 import { FeedbackProvider } from '@/components/ui/feedback-provider';
@@ -50,13 +51,15 @@ export default function RootLayout({
           <ThemeLayersProvider>
             <TimerProvider>
               <NotificationProvider>
-                <AppShell>
-                  {children}
-                </AppShell>
-                <FloatingTimerCompanion />
-                <FeedbackProvider />
-                <KeyboardShortcutsModal />
-                <AppTooltipProvider />
+                <PageTransitionProvider>
+                  <AppShell>
+                    {children}
+                  </AppShell>
+                  <FloatingTimerCompanion />
+                  <FeedbackProvider />
+                  <KeyboardShortcutsModal />
+                  <AppTooltipProvider />
+                </PageTransitionProvider>
               </NotificationProvider>
             </TimerProvider>
           </ThemeLayersProvider>
