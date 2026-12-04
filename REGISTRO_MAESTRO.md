@@ -3171,3 +3171,37 @@
   2. **Tipografía Numérica Space Grotesk (`.font-kpi`) en Estadísticas (`src/app/layout.tsx`, `src/app/globals.css`, `src/components/coordinator/monthly-reports.tsx`):** Incorporada `Space Grotesk` con `tabular-nums` para los indicadores grandes de horas y métricas de supervisión.
   3. **Ajustes Visuales en Área Cliente (`src/components/client-area/pm-workspace.tsx`, `src/components/client-area/employee-uploader-view.tsx`, `src/app/clientes/page.tsx`):** Burbuja de notificación en rojo intenso (`bg-rose-600`) integrada dentro de la tarjeta (`top-3 right-3`), título simplificado a `Archivos recibidos` en el portal de cliente y eliminación del código interno en el selector de subida de empleado.
 - **Validación y Pruebas:** Verificación de tipos mediante `npx tsc --noEmit` sin errores y cumplimiento estricto de Cero Emojis (DM-01).
+
+---
+
+### v4.6.17 • Edición de Nombre de Usuario en Perfil y Reparación Completa del Flujo de Fotografía de Perfil
+- **Fecha:** 2026-12-04
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Backend + Seguridad + Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Edición Directa de Nombre de Usuario en `/profile` (`src/app/profile/page.tsx`, `src/context/auth-context.tsx`):**
+     - Incorporado formulario editable de `Nombre de usuario` (`full_name`, validado de `2` a `80` caracteres con normalización de espacios) dentro de la ficha **Identidad Activa**, con botón `Guardar nombre de usuario`, restaurar borrador, indicador `Sin guardar` y vista previa en tiempo real de la inicial del avatar.
+     - Nuevo método `updateUserProfile` en `AuthContext` que persiste primero contra `PATCH /api/data/profiles`, muestra errores reales si falla la sesión o la red, actualiza `bug_clockify_current_user` y `bug_clockify_cache_profiles` y emite eventos globales (`bug_user_profile_updated`, `bug_user_avatar_updated`) para reflejar el cambio al instante en Navbar, HUB, Chat, TaskFlow e informes.
+  2. **Reparación Integral de Persistencia y Carga de Fotografía de Perfil (`src/app/api/auth/session/route.ts`, `src/context/auth-context.tsx`, `src/app/api/data/profiles/route.ts`):**
+     - `POST /api/auth/session` ahora hidrata los campos reales más recientes desde `public.profiles` (`avatar_url`, `department`, `full_name`, `password_configured`) y los devuelve al iniciar sesión para que la foto no desaparezca tras hacer login o cambiar de dispositivo.
+     - `syncRemoteAuth` en `AuthContext` ahora consulta `/api/data/profiles?self=1` también en sesiones autenticadas mediante cookie HMAC (`/api/auth/session`), garantizando sincronización real en recargas.
+     - `updateUserAvatar` delega en `updateUserProfile`, verificando la respuesta HTTP antes de confirmar éxito al usuario.
+     - Blindaje en `PATCH /api/data/profiles`: validación estricta de `avatar_url` (bloqueo de SVG/scripts, límite de peso y formatos `webp/jpeg/png/gif` o URLs seguras), validación de `full_name` e impedimento de edición ajena de administradores por coordinadores.
+  3. **Corrección de UI en Editor `/profile`, `UserAvatar`, Chat, TaskFlow e Informes (`src/app/profile/page.tsx`, `src/components/ui/user-avatar.tsx`, `src/lib/image-compression.ts`, `src/components/chat/chat-view.tsx`, `src/app/apps/chat/page.tsx`, `src/app/apps/taskflow/page.tsx`, `src/components/coordinator/monthly-reports.tsx`):**
+     - Rediseño compacto Zero-Scroll (DM-15) del editor de encuadre de `/profile` para mantener el botón `Aplicar esta Fotografía` siempre visible sin desplazamiento vertical, reinicio de `input[type="file"]` al re-seleccionar el mismo archivo, limpieza de `objectURL`, rueda del ratón con listener no pasivo para zoom y protección contra `NaN` en `exportFramedAvatar`.
+     - `UserAvatar` reinicia su estado `hasError` al cambiar `src`, sanea rutas/Data URLs y carga de forma inmediata (`eager`).
+     - Activada la visualización de fotografías y nombres reales de perfil en los mensajes de Brain Up Comms (`chat-view.tsx`), carga fresca de perfiles en `chat/page.tsx` y `taskflow/page.tsx`, y avatares en `monthly-reports.tsx`.
+- **Validación y Pruebas:** Compilación limpia verificada mediante `npx tsc --noEmit` sin errores y verificación de Cero Emojis (DM-01) en todos los archivos intervenidos.
+
+---
+
+### v4.6.18 • Unificación en Rojo para Todos los Círculos de Notificaciones
+- **Fecha:** 2026-12-04
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Revisor Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Área Cliente (`src/components/client-area/pm-workspace.tsx`):**
+     - Cambiado a rojo intenso (`bg-red-600` / `badgeTone: 'rose'`) el círculo de la pestaña `Pendientes`, el indicador junto al nombre de empresa en la vista de lista, el contador de la pestaña `Archivos` dentro del cliente y la burbuja de las tarjetas de clientes.
+  2. **Selector Deslizante y Portal Cliente (`src/components/ui/app-slide-tabs.tsx`, `src/app/clientes/page.tsx`):**
+     - Actualizado el tono `rose` a rojo puro (`bg-red-600`), conservando el círculo rojo incluso cuando la pestaña está activa o bajo cursor, y fijado en rojo el contador de alertas de la pestaña `Inicio` en `/clientes`.
+  3. **Chat y Notificaciones (`src/components/chat/channels-sidebar.tsx`, `src/components/chat/summary-dashboard.tsx`, `src/components/taskflow/notifications-panel.tsx`):**
+     - Unificados en rojo (`bg-red-600`) todos los contadores circulares de mensajes sin leer y campana de alertas.
+- **Validación y Pruebas:** Verificación de tipos mediante `npx tsc --noEmit` sin errores y cumplimiento de Cero Emojis (DM-01).

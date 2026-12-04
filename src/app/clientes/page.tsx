@@ -472,7 +472,7 @@ export default function ClientAreaPortalPage() {
                     trafficCounts.red + trafficCounts.amber > 0
                       ? trafficCounts.red + trafficCounts.amber
                       : undefined,
-                  badgeTone: trafficCounts.red > 0 ? 'rose' : 'green',
+                  badgeTone: 'rose',
                 },
                 {
                   value: 'empresa',

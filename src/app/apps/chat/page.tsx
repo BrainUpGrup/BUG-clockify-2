@@ -87,7 +87,7 @@ function BrainUpChatContent() {
         setCompanies(MOCK_COMPANIES);
       }
 
-      // Cargar perfiles
+      // Cargar perfiles desde caché y refrescar desde servidor
       try {
         const cachedProf = localStorage.getItem('bug_clockify_cache_profiles');
         if (cachedProf) {
@@ -98,10 +98,34 @@ function BrainUpChatContent() {
       } catch {
         setProfiles(MOCK_PROFILES);
       }
+
+      try {
+        const profRes = await fetch('/api/data/profiles', { cache: 'no-store' });
+        const profJson = await profRes.json();
+        if (profRes.ok && profJson?.success && Array.isArray(profJson.profiles) && profJson.profiles.length > 0) {
+          setProfiles(profJson.profiles);
+          localStorage.setItem('bug_clockify_cache_profiles', JSON.stringify(profJson.profiles));
+        }
+      } catch {
+        // Mantener caché si el servidor no responde
+      }
     };
 
     initData();
   }, [user?.id]);
+
+  // Reflejar al instante cambios del perfil propio (nombre o avatar)
+  useEffect(() => {
+    const handleProfileUpdated = (ev: Event) => {
+      const updated = (ev as CustomEvent<{ user?: Profile }>).detail?.user;
+      if (!updated) return;
+      setProfiles((prev) =>
+        prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
+      );
+    };
+    window.addEventListener('bug_user_profile_updated', handleProfileUpdated);
+    return () => window.removeEventListener('bug_user_profile_updated', handleProfileUpdated);
+  }, []);
 
   // Cargar mensajes cuando cambia el canal activo
   useEffect(() => {

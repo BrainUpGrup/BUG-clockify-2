@@ -375,25 +375,33 @@ function TaskFlowContent() {
     loadCompanies();
   }, []);
 
-  // Cargar perfiles de equipo para la colaboración
+  // Cargar perfiles de equipo para la colaboración (caché instantánea + refresco en servidor)
   useEffect(() => {
     const loadProfiles = async () => {
+      let hasCached = false;
       try {
         const cachedProf = localStorage.getItem('bug_clockify_cache_profiles');
         if (cachedProf) {
           setProfiles(JSON.parse(cachedProf));
-          return;
+          hasCached = true;
         }
+      } catch {
+        // Ignorar caché corrupta
+      }
+
+      try {
         const res = await fetch('/api/data/profiles', { cache: 'no-store' });
         const json = await res.json();
         if (res.ok && json?.success && Array.isArray(json.profiles) && json.profiles.length > 0) {
           setProfiles(json.profiles);
           localStorage.setItem('bug_clockify_cache_profiles', JSON.stringify(json.profiles));
-        } else {
+        } else if (!hasCached) {
           setProfiles(MOCK_PROFILES);
         }
       } catch {
-        setProfiles(MOCK_PROFILES);
+        if (!hasCached) {
+          setProfiles(MOCK_PROFILES);
+        }
       }
     };
     loadProfiles();

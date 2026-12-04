@@ -751,7 +751,7 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
                 label: 'Archivos',
                 icon: <Folder className="h-4 w-4" />,
                 badge: detailQueue.length > 0 ? detailQueue.length : undefined,
-                badgeTone: 'plum',
+                badgeTone: detailQueue.length > 0 ? 'rose' : 'neutral',
               },
               {
                 value: 'movimientos',
@@ -1950,7 +1950,7 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
                 label: 'Pendientes',
                 icon: <Clock className="h-5 w-5" />,
                 badge: pendingCompaniesCount,
-                badgeTone: pendingCompaniesCount > 0 ? 'green' : 'neutral',
+                badgeTone: pendingCompaniesCount > 0 ? 'rose' : 'neutral',
               },
               {
                 value: 'access',
@@ -2066,7 +2066,7 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
                                 {pendingTotal > 0 && (
                                   <span
                                     title={`${pendingTotal} pendientes`}
-                                    className="w-6 h-6 rounded-full bg-[#3BB54A] text-white text-xs font-extrabold inline-flex items-center justify-center shadow-xs tabular-nums shrink-0"
+                                    className="w-6 h-6 rounded-full bg-red-600 text-white text-xs font-extrabold inline-flex items-center justify-center shadow-xs tabular-nums shrink-0"
                                   >
                                     {pendingTotal}
                                   </span>
@@ -2162,7 +2162,7 @@ export function PmWorkspace({ pmName, onPreviewEmployeeView }: PmWorkspaceProps)
                       {pendingTotal > 0 && (
                         <span
                           title={`${pendingTotal} archivo${pendingTotal === 1 ? '' : 's'} pendiente${pendingTotal === 1 ? '' : 's'}`}
-                          className="absolute top-3 right-3 w-8 h-8 rounded-full bg-rose-600 text-white text-sm font-extrabold flex items-center justify-center shadow-sm ring-2 ring-white tabular-nums"
+                          className="absolute top-3 right-3 w-8 h-8 rounded-full bg-red-600 text-white text-sm font-extrabold flex items-center justify-center shadow-sm ring-2 ring-white tabular-nums"
                         >
                           {pendingTotal}
                         </span>

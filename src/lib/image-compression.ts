@@ -38,8 +38,10 @@ export function formatBytes(bytes: number, decimals: number = 1): string {
  */
 export function loadImageFromFile(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
-      return reject(new Error('El archivo seleccionado no es una imagen válida.'));
+    const looksLikeImageByExt = /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name || '');
+    const isImageMime = file.type.startsWith('image/');
+    if ((!isImageMime && !looksLikeImageByExt) || file.type === 'image/svg+xml' || /\.svg$/i.test(file.name || '')) {
+      return reject(new Error('El archivo seleccionado no es una imagen compatible (usa JPG, PNG o WebP).'));
     }
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
@@ -112,10 +114,13 @@ export function exportFramedAvatar(
 
   const base64Content = dataUrl.split(',')[1] || '';
   const compressedBytes = Math.round((base64Content.length * 3) / 4);
-  const compressionRatioPercent = Math.max(
-    0,
-    parseFloat((((originalBytes - compressedBytes) / originalBytes) * 100).toFixed(1))
-  );
+  const compressionRatioPercent =
+    originalBytes > 0
+      ? Math.max(
+          0,
+          parseFloat((((originalBytes - compressedBytes) / originalBytes) * 100).toFixed(1))
+        )
+      : 0;
 
   return {
     dataUrl,

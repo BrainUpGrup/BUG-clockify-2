@@ -230,7 +230,7 @@ export function SummaryDashboard({
                         #{channel.name}
                       </span>
                       {hasUnread && (
-                        <span className="h-4 min-w-4 px-1 rounded-full bg-[#8E0E75] text-white text-[11px] font-black flex items-center justify-center">
+                        <span className="h-4 min-w-4 px-1 rounded-full bg-red-600 text-white text-[11px] font-black flex items-center justify-center">
                           {channel.unread_count} nuevos
                         </span>
                       )}

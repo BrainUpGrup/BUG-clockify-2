@@ -292,24 +292,30 @@ export function ChatView({
           {/* Lista de Mensajes */}
           {messages.map((msg) => {
             const isAssignedToMe = msg.assigned_to === 'current_user' || msg.assigned_to === currentUser?.id;
-            const initials = msg.sender_name
-              ? msg.sender_name
-                  .split(' ')
-                  .map((n) => n[0])
-                  .join('')
-                  .slice(0, 2)
-                  .toUpperCase()
-              : 'BU';
+            const isCurrentUserMsg =
+              msg.sender_id === 'current_user' ||
+              (Boolean(currentUser?.id) && msg.sender_id === currentUser?.id);
+            const matchedSenderProfile = profiles.find((p) => p.id === msg.sender_id);
+            const resolvedSenderName =
+              (isCurrentUserMsg ? currentUser?.full_name : undefined) ||
+              matchedSenderProfile?.full_name ||
+              msg.sender?.full_name ||
+              msg.sender_name ||
+              'Compañero Brain Up';
+            const resolvedSenderAvatar =
+              (isCurrentUserMsg ? currentUser?.avatar_url : undefined) ||
+              matchedSenderProfile?.avatar_url ||
+              msg.sender?.avatar_url;
 
             return (
               <div
                 key={msg.id}
                 className="group relative flex items-start gap-3 p-2 rounded-lg hover:bg-[#F8F6FC] transition-colors"
               >
-                {/* Avatar */}
+                {/* Avatar real del compañero (fotografía o inicial) */}
                 <UserAvatar
-                  src="/abuela-avatar.png"
-                  name={msg.sender_name}
+                  src={resolvedSenderAvatar}
+                  name={resolvedSenderName}
                   size="sm"
                   className="ring-1 ring-[#D8CFF0]"
                 />
@@ -318,7 +324,7 @@ export function ChatView({
                 <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-extrabold text-[#292929]">
-                      {msg.sender_name || 'Compañero Brain Up'}
+                      {resolvedSenderName}
                     </span>
                     <span className="text-[11px] text-slate-400">
                       {new Date(msg.created_at).toLocaleTimeString('es-ES', {
@@ -544,12 +550,12 @@ export function ChatView({
                       <button
                         type="button"
                         onClick={() => {
-                          onConvertToTask(msg.id, 'current_user', 'Alejandro Ramos');
+                          onConvertToTask(msg.id, 'current_user', currentUser?.full_name || 'Yo');
                           setShowAssignModal(null);
                         }}
                         className="w-full text-left px-2 py-1 text-xs rounded-xs hover:bg-[#F8F6FC] text-[#292929] font-bold"
                       >
-                        A mí (Alejandro Ramos)
+                        A mí ({currentUser?.full_name || 'Yo'})
                       </button>
                       <button
                         type="button"

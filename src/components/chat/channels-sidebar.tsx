@@ -157,7 +157,7 @@ export function ChannelsSidebar({
                         <span className="truncate">{channel.name}</span>
                       </div>
                       {channel.unread_count && channel.unread_count > 0 ? (
-                        <span className="h-4 min-w-4 px-1 rounded-full bg-[#8E0E75] text-white text-[11px] font-black flex items-center justify-center shrink-0 border border-white/20">
+                        <span className="h-4 min-w-4 px-1 rounded-full bg-red-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 border border-white/20">
                           {channel.unread_count}
                         </span>
                       ) : null}
@@ -211,7 +211,7 @@ export function ChannelsSidebar({
                       <span className="truncate">{channel.name}</span>
                     </div>
                     {channel.unread_count && channel.unread_count > 0 ? (
-                      <span className="h-4 min-w-4 px-1 rounded-full bg-[#8E0E75] text-white text-[11px] font-black flex items-center justify-center shrink-0 border border-white/20">
+                      <span className="h-4 min-w-4 px-1 rounded-full bg-red-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 border border-white/20">
                         {channel.unread_count}
                       </span>
                     ) : null}
@@ -264,7 +264,7 @@ export function ChannelsSidebar({
                       <span className="truncate">{channel.name}</span>
                     </div>
                     {channel.unread_count && channel.unread_count > 0 ? (
-                      <span className="h-4 min-w-4 px-1 rounded-full bg-[#8E0E75] text-white text-[11px] font-black flex items-center justify-center shrink-0 border border-white/20">
+                      <span className="h-4 min-w-4 px-1 rounded-full bg-red-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 border border-white/20">
                         {channel.unread_count}
                       </span>
                     ) : null}

@@ -158,13 +158,61 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'No autorizado para editar perfiles.' }, { status: 403 });
     }
 
+    if (!isSelf && !isAdmin && target.role === 'admin') {
+      return NextResponse.json(
+        { error: 'Solo el Super Administrador puede modificar cuentas de administración.' },
+        { status: 403 }
+      );
+    }
+
     const safePayload: Record<string, any> = {};
 
-    if (updates.avatar_url !== undefined) safePayload.avatar_url = updates.avatar_url || null;
-    if (typeof updates.full_name === 'string' && updates.full_name.trim()) {
-      safePayload.full_name = updates.full_name.trim();
+    if (updates.avatar_url !== undefined) {
+      if (updates.avatar_url === null || updates.avatar_url === '') {
+        safePayload.avatar_url = null;
+      } else if (typeof updates.avatar_url === 'string') {
+        const cleanAvatar = updates.avatar_url.trim();
+        const isSafeDataImage = /^data:image\/(webp|jpeg|jpg|png|gif);base64,[A-Za-z0-9+/=]+$/i.test(cleanAvatar);
+        const isSafeHttpUrl = /^https?:\/\//i.test(cleanAvatar);
+        const isSafeLocalPath = cleanAvatar.startsWith('/') && !cleanAvatar.startsWith('//');
+
+        if (!isSafeDataImage && !isSafeHttpUrl && !isSafeLocalPath) {
+          return NextResponse.json(
+            { error: 'Formato de fotografía de perfil no válido. Usa JPG, PNG o WebP.' },
+            { status: 400 }
+          );
+        }
+        if (cleanAvatar.length > 400_000) {
+          return NextResponse.json(
+            { error: 'La imagen comprimida supera el límite máximo permitido.' },
+            { status: 400 }
+          );
+        }
+        safePayload.avatar_url = cleanAvatar;
+      } else {
+        return NextResponse.json(
+          { error: 'Valor de fotografía de perfil inválido.' },
+          { status: 400 }
+        );
+      }
     }
-    if (typeof updates.department === 'string') safePayload.department = updates.department.trim();
+
+    if (updates.full_name !== undefined) {
+      const cleanName = typeof updates.full_name === 'string'
+        ? updates.full_name.trim().replace(/\s+/g, ' ')
+        : '';
+      if (cleanName.length < 2 || cleanName.length > 80) {
+        return NextResponse.json(
+          { error: 'El nombre de usuario debe tener entre 2 y 80 caracteres.' },
+          { status: 400 }
+        );
+      }
+      safePayload.full_name = cleanName;
+    }
+
+    if (typeof updates.department === 'string' && updates.department.trim()) {
+      safePayload.department = updates.department.trim().slice(0, 80);
+    }
 
     if (isAdmin || isCoordinator) {
       if (updates.status === 'active' || updates.status === 'pending' || updates.status === 'rejected') {

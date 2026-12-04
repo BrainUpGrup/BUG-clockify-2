@@ -24,6 +24,7 @@ import {
 import { Company, Profile, TimeEntry } from '@/types/database';
 import { formatMinutes } from '@/lib/utils';
 import { CompanyLogo } from '@/components/ui/company-logo';
+import { UserAvatar } from '@/components/ui/user-avatar';
 import { useLogoTheme } from '@/lib/logo-color';
 import { AnimatedDownloadIcon } from '@/components/ui/animated-download-icon';
 import { AppSelect } from '@/components/ui/app-select';
@@ -1177,9 +1178,12 @@ export function MonthlyReports({
                     className="p-3.5 rounded-xl border border-[#EAE4F5] bg-white shadow-2xs flex items-center justify-between"
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="h-8 w-8 rounded-full bg-gradient-to-r from-[#191654] to-[#8E0E75] text-white font-extrabold flex items-center justify-center text-xs">
-                        {w.employee.full_name.charAt(0)}
-                      </div>
+                      <UserAvatar
+                        src={w.employee.avatar_url}
+                        name={w.employee.full_name}
+                        size="sm"
+                        className="ring-1 ring-[#D8CFF0]"
+                      />
                       <div>
                         <p className="text-xs font-bold text-[#292929]">{w.employee.full_name}</p>
                         <p className="text-[11px] text-[#4A4A4A] font-light">
@@ -1457,9 +1461,12 @@ export function MonthlyReports({
           <div className="w-full rounded-2xl border-2 border-[#D0C4EB] bg-white p-6 shadow-md shadow-[#191654]/6 space-y-5">
             <div className="flex flex-col md:flex-row md:items-center justify-between pb-4 border-b border-[#EAE4F5] gap-3">
               <div className="flex items-center gap-3">
-                <div className="h-12 w-12 rounded-full bg-gradient-to-r from-[#191654] to-[#8E0E75] text-white font-extrabold flex items-center justify-center text-base shrink-0 shadow-sm">
-                  {currentEmployee.full_name.charAt(0)}
-                </div>
+                <UserAvatar
+                  src={currentEmployee.avatar_url}
+                  name={currentEmployee.full_name}
+                  size="lg"
+                  className="shadow-sm ring-2 ring-[#8E0E75]/30"
+                />
                 <div>
                   <h3 className="text-lg font-extrabold uppercase tracking-tight text-[#292929]">
                     {currentEmployee.full_name}

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 export interface UserAvatarProps {
   src?: string | null;
@@ -46,6 +46,18 @@ const SIZE_MAP: Record<string, { container: string; text: string; online: string
   },
 };
 
+function sanitizeAvatarSrc(src?: string | null): string | null {
+  if (!src) return null;
+  const trimmed = src.trim();
+  if (!trimmed || trimmed === '/abuela-avatar.png') return null;
+
+  const isSafeDataImage = /^data:image\/(webp|jpeg|jpg|png|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed);
+  const isSafeHttpUrl = /^https?:\/\//i.test(trimmed);
+  const isSafeLocalPath = trimmed.startsWith('/') && !trimmed.startsWith('//');
+
+  return isSafeDataImage || isSafeHttpUrl || isSafeLocalPath ? trimmed : null;
+}
+
 export function UserAvatar({
   src,
   name,
@@ -59,19 +71,19 @@ export function UserAvatar({
   const [hasError, setHasError] = useState(false);
   const sizeConfig = SIZE_MAP[size] || SIZE_MAP.md;
 
+  useEffect(() => {
+    setHasError(false);
+  }, [src]);
+
   // Obtiene la primera letra del nombre en mayúscula (ej. "Alejandro" -> "A")
   const firstLetter = name && name.trim().length > 0
     ? name.trim().charAt(0).toUpperCase()
     : 'U';
 
-  // Si existe una fotografía cargada por el usuario (no la viñeta genérica anterior), se renderiza la imagen.
+  const safeSrc = sanitizeAvatarSrc(src);
+  // Si existe una fotografía válida cargada por el usuario, se renderiza la imagen.
   // En caso contrario, se muestra la primera letra del nombre sobre el degradado corporativo Brain Up.
-  const hasCustomPhoto = Boolean(
-    src &&
-    src.trim().length > 0 &&
-    src !== '/abuela-avatar.png' &&
-    !hasError
-  );
+  const hasCustomPhoto = Boolean(safeSrc && !hasError);
 
   return (
     <div
@@ -79,14 +91,13 @@ export function UserAvatar({
       title={name || 'Perfil de usuario'}
     >
       <div className="relative h-full w-full rounded-full overflow-hidden bg-gradient-to-tr from-[#191654] via-[#700B5C] to-[#8E0E75] flex items-center justify-center ring-2 ring-[#8E0E75]/25 shadow-2xs">
-        {hasCustomPhoto && src ? (
+        {hasCustomPhoto && safeSrc ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
-            src={src}
+            src={safeSrc}
             alt={alt || name || 'Foto de perfil'}
             className={`h-full w-full object-cover object-center ${imgClassName}`}
             onError={() => setHasError(true)}
-            loading="lazy"
           />
         ) : (
           <span className={`text-white font-black uppercase leading-none select-none ${sizeConfig.text}`}>

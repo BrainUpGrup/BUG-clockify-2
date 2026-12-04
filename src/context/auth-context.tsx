@@ -17,6 +17,11 @@ interface AuthContextType {
   logout: () => Promise<void>;
   completePasswordReset: (newPassword: string) => Promise<{ success: boolean; error?: string }>;
   switchDemoUser: (targetProfile: Profile) => void;
+  updateUserProfile: (updates: {
+    full_name?: string;
+    department?: string;
+    avatar_url?: string | null;
+  }) => Promise<{ error?: string; user?: Profile }>;
   updateUserAvatar: (avatarUrl: string | null) => Promise<{ error?: string }>;
 }
 
@@ -36,6 +41,33 @@ async function syncServerSession(profile: Profile | null): Promise<void> {
     }
   } catch (err) {
     console.warn('[Session] Aviso al sincronizar sesión con el servidor:', err);
+  }
+}
+
+function syncProfileInLocalCaches(updatedProfile: Profile) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem('bug_clockify_current_user', JSON.stringify(updatedProfile));
+    const listKeys = ['bug_clockify_cache_profiles', 'bug_clockify_custom_profiles'];
+    for (const key of listKeys) {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) continue;
+      let changed = false;
+      const next = parsed.map((item: Profile) => {
+        if (item && (item.id === updatedProfile.id || item.email?.toLowerCase() === updatedProfile.email?.toLowerCase())) {
+          changed = true;
+          return { ...item, ...updatedProfile };
+        }
+        return item;
+      });
+      if (changed) {
+        localStorage.setItem(key, JSON.stringify(next));
+      }
+    }
+  } catch (e) {
+    console.warn('Error sincronizando caché de perfiles:', e);
   }
 }
 
@@ -133,9 +165,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         try {
           const supabase = createClient();
           const { data: { session } } = await supabase.auth.getSession();
+          const hasStoredUser =
+            typeof window !== 'undefined' && Boolean(localStorage.getItem('bug_clockify_current_user'));
 
-          if (session?.user && isMounted) {
-            const profRes = await fetch('/api/data/profiles?self=1');
+          if ((session?.user || hasStoredUser) && isMounted) {
+            const profRes = await fetch('/api/data/profiles?self=1', { cache: 'no-store' });
             if (profRes.status === 403 && isMounted) {
               await supabase.auth.signOut();
               setUser(null);
@@ -160,11 +194,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   setMustResetPassword(true);
                 }
 
-                try {
-                  localStorage.setItem('bug_clockify_current_user', JSON.stringify(safeProfile));
-                } catch (e) {
-                  console.error(e);
-                }
+                syncProfileInLocalCaches(safeProfile);
               }
             }
           }
@@ -603,42 +633,106 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(targetProfile);
   };
 
-  // Actualizar fotografía del usuario con sincronización en Supabase y caché local
-  const updateUserAvatar = async (avatarUrl: string | null): Promise<{ error?: string }> => {
+  // Actualizar datos editables del propio perfil (nombre de usuario, departamento o fotografía) con persistencia verificada
+  const updateUserProfile = async (updates: {
+    full_name?: string;
+    department?: string;
+    avatar_url?: string | null;
+  }): Promise<{ error?: string; user?: Profile }> => {
     if (!user) return { error: 'No hay usuario autenticado.' };
 
-    const updatedProfile: Profile = {
+    const serverUpdates: {
+      full_name?: string;
+      department?: string;
+      avatar_url?: string | null;
+    } = {};
+
+    if (updates.full_name !== undefined) {
+      const cleanName = updates.full_name.trim().replace(/\s+/g, ' ');
+      if (cleanName.length < 2 || cleanName.length > 80) {
+        return { error: 'El nombre de usuario debe tener entre 2 y 80 caracteres.' };
+      }
+      serverUpdates.full_name = cleanName;
+    }
+
+    if (updates.department !== undefined) {
+      const cleanDept = updates.department.trim();
+      if (cleanDept) {
+        serverUpdates.department = cleanDept.slice(0, 80);
+      }
+    }
+
+    if (updates.avatar_url !== undefined) {
+      serverUpdates.avatar_url = updates.avatar_url || null;
+    }
+
+    if (Object.keys(serverUpdates).length === 0) {
+      return { user };
+    }
+
+    let authoritativeProfile: Profile = {
       ...user,
-      avatar_url: avatarUrl || undefined,
+      ...(serverUpdates.full_name !== undefined ? { full_name: serverUpdates.full_name } : {}),
+      ...(serverUpdates.department !== undefined ? { department: serverUpdates.department || undefined } : {}),
+      ...(updates.avatar_url !== undefined ? { avatar_url: updates.avatar_url || undefined } : {}),
     };
 
-    setUser(updatedProfile);
-    persistUser(updatedProfile);
-
-    // Actualizar mediante endpoint autenticado de servidor
     if (isSupabaseConnected) {
       try {
         const res = await fetch('/api/data/profiles', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: user.id, updates: { avatar_url: avatarUrl } }),
+          body: JSON.stringify({ id: user.id, updates: serverUpdates }),
         });
 
+        const resJson = await res.json().catch(() => ({}));
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          console.warn('Aviso: error al actualizar avatar en servidor:', err?.error || res.status);
+          if (res.status === 401) {
+            return { error: 'Tu sesión ha caducado o no es válida en el servidor. Vuelve a iniciar sesión para guardar.' };
+          }
+          return { error: resJson?.error || `No se pudieron guardar los cambios (${res.status}).` };
+        }
+
+        if (resJson?.profile) {
+          authoritativeProfile = {
+            ...user,
+            ...(resJson.profile as Profile),
+            role: isSuperAdminEmail(resJson.profile.email || user.email)
+              ? 'admin'
+              : (resJson.profile.role || user.role),
+            avatar_url: resJson.profile.avatar_url || undefined,
+          };
         }
       } catch (err) {
-        console.warn('Aviso al sincronizar avatar:', err);
+        console.warn('Error sincronizando perfil en servidor:', err);
+        return { error: 'No se pudo conectar con el servidor para guardar tu perfil.' };
       }
     }
 
-    // Emitir evento para refrescar cualquier componente dependiente
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('bug_user_avatar_updated', { detail: { avatarUrl } }));
+    setUser(authoritativeProfile);
+    syncProfileInLocalCaches(authoritativeProfile);
+    if (updates.department !== undefined) {
+      await syncServerSession(authoritativeProfile);
     }
 
-    return {};
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('bug_user_profile_updated', { detail: { user: authoritativeProfile } }));
+      if (updates.avatar_url !== undefined) {
+        window.dispatchEvent(
+          new CustomEvent('bug_user_avatar_updated', {
+            detail: { avatarUrl: authoritativeProfile.avatar_url || null },
+          })
+        );
+      }
+    }
+
+    return { user: authoritativeProfile };
+  };
+
+  // Actualizar fotografía del usuario con sincronización verificada en Supabase y caché local
+  const updateUserAvatar = async (avatarUrl: string | null): Promise<{ error?: string }> => {
+    const res = await updateUserProfile({ avatar_url: avatarUrl });
+    return res.error ? { error: res.error } : {};
   };
 
   return (
@@ -654,6 +748,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
         completePasswordReset,
         switchDemoUser,
+        updateUserProfile,
         updateUserAvatar,
       }}
     >

@@ -39,7 +39,7 @@ const BADGE_INACTIVE_STYLES: Record<'green' | 'neutral' | 'plum' | 'rose', strin
   green: 'bg-[#3BB54A] text-white',
   neutral: 'bg-[#EAE4F7] text-[#191654]',
   plum: 'bg-[#8E0E75] text-white',
-  rose: 'bg-rose-500 text-white',
+  rose: 'bg-red-600 text-white',
 };
 
 export function AppSlideTabs<T extends string = string>({
@@ -162,7 +162,13 @@ export function AppSlideTabs<T extends string = string>({
             {opt.badge !== undefined && opt.badge !== null && (
               <span
                 className={`px-2 py-0.5 rounded-full text-xs font-extrabold tabular-nums transition-colors duration-200 ${
-                  isTargeted ? 'bg-white/25 text-white' : BADGE_INACTIVE_STYLES[badgeTone]
+                  badgeTone === 'rose'
+                    ? isTargeted
+                      ? 'bg-red-600 text-white ring-1 ring-white/50'
+                      : BADGE_INACTIVE_STYLES.rose
+                    : isTargeted
+                    ? 'bg-white/25 text-white'
+                    : BADGE_INACTIVE_STYLES[badgeTone]
                 }`}
               >
                 {opt.badge}

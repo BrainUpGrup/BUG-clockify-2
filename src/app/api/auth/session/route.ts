@@ -361,6 +361,29 @@ export async function POST(req: NextRequest) {
       resetFailedAttempts(`email:${cleanEmail}`),
     ]);
 
+    // Hidratar siempre los campos reales más recientes desde public.profiles (incluyendo avatar_url y full_name)
+    if (isSupabaseConfigured && authenticatedProfile.id) {
+      try {
+        const dataSupabase = createDataSupabaseClient();
+        if (dataSupabase) {
+          const { data: freshProfile } = await dataSupabase
+            .from('profiles')
+            .select('id, full_name, email, role, status, department, avatar_url, password_configured, created_at')
+            .eq('id', authenticatedProfile.id)
+            .maybeSingle();
+
+          if (freshProfile) {
+            authenticatedProfile = {
+              ...authenticatedProfile,
+              ...(freshProfile as Profile),
+            };
+          }
+        }
+      } catch {
+        // Mantener el perfil autenticado ya obtenido si la hidratación auxiliar falla
+      }
+    }
+
     const safeRole: UserRole =
       isSuperAdminEmail(cleanEmail) ? 'admin' : (authenticatedProfile.role || 'employee');
 
@@ -381,6 +404,10 @@ export async function POST(req: NextRequest) {
         role: safeRole,
         status: authenticatedProfile.status,
         full_name: authenticatedProfile.full_name,
+        department: authenticatedProfile.department || undefined,
+        avatar_url: authenticatedProfile.avatar_url || undefined,
+        password_configured: authenticatedProfile.password_configured ?? true,
+        created_at: authenticatedProfile.created_at,
       },
     });
 
