@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/context/auth-context';
 import { canUserAccessHubApp } from '@/lib/hub-apps';
+import { useVisibilityPolling } from '@/hooks/use-visibility-polling';
 import { flagAccessDenied } from '@/lib/feedback';
 import { SubtitulosJob } from '@/types/subtitulos';
 import { VideoUploadCard } from '@/components/subtitulos/video-upload-card';
@@ -81,22 +82,17 @@ export default function SubtitulosPage() {
     }
   }, [showDevConsole, fetchJobs]);
 
-  // Polling automático cada 5 segundos si hay trabajos en curso y la consola técnica está abierta
-  useEffect(() => {
-    if (!showDevConsole) return;
+  const hasActiveJobs =
+    showDevConsole &&
+    jobs.some((j) => j.status === 'queued' || j.status === 'processing');
 
-    const hasActiveJobs = jobs.some(
-      (j) => j.status === 'queued' || j.status === 'processing'
-    );
-
-    if (!hasActiveJobs) return;
-
-    const interval = setInterval(() => {
-      fetchJobs(true);
-    }, 5000);
-
-    return () => clearInterval(interval);
-  }, [jobs, showDevConsole, fetchJobs]);
+  // Polling automático cada 5 s solo cuando la consola está abierta, hay trabajos activos y la pestaña es visible
+  useVisibilityPolling(() => fetchJobs(true), 5000, {
+    enabled: hasActiveJobs,
+    immediate: false,
+    runOnVisible: true,
+    minVisibleGapMs: 2500,
+  });
 
   // Handlers para actualizar trabajos
   const handleJobCreated = (newJob: SubtitulosJob) => {

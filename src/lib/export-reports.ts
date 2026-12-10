@@ -1,14 +1,7 @@
 import type jsPDF from 'jspdf';
 import type { TimeEntry, Company, Profile } from '@/types/database';
 import { formatMinutes } from './utils';
-
-async function loadPdfModules() {
-  const [{ default: jsPDFCtor }, { default: autoTableFn }] = await Promise.all([
-    import('jspdf'),
-    import('jspdf-autotable'),
-  ]);
-  return { jsPDF: jsPDFCtor, autoTable: autoTableFn };
-}
+import { loadPdfModules, loadXlsxModule } from './export-loaders';
 
 /**
  * Sanitiza valores de texto para hojas Excel, neutralizando intentos de
@@ -2278,7 +2271,7 @@ export async function exportGeneralReportToExcel(params: {
   employees: Profile[];
   entries: TimeEntry[];
 }) {
-  const XLSX = await import('xlsx');
+  const XLSX = await loadXlsxModule();
   const { monthName, year, companies, employees, entries } = params;
   const wb = XLSX.utils.book_new();
 
@@ -2419,7 +2412,7 @@ export async function exportCompanyReportToExcel(
     entries: TimeEntry[];
   }
 ) {
-  const XLSX = await import('xlsx');
+  const XLSX = await loadXlsxModule();
   const { monthName, year, entries } = params;
   const companyEntries = entries.filter((e) => e.company_id === company.id);
   const wb = XLSX.utils.book_new();
@@ -2508,7 +2501,7 @@ export async function exportEmployeeReportToExcel(
     entries: TimeEntry[];
   }
 ) {
-  const XLSX = await import('xlsx');
+  const XLSX = await loadXlsxModule();
   const { monthName, year, entries } = params;
   const empEntries = entries.filter((e) => e.user_id === employee.id);
   const wb = XLSX.utils.book_new();
@@ -2569,7 +2562,7 @@ export async function exportEmployeeReportToExcel(
  * Aliases para compatibilidad hacia atrás
  */
 export async function exportToExcel(entries: TimeEntry[], filters: ReportFilterOptions) {
-  const XLSX = await import('xlsx');
+  const XLSX = await loadXlsxModule();
   const detailedData = entries.map((entry, index) => ({
     '#': index + 1,
     'Fecha': entry.work_date,

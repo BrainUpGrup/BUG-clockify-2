@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { useVisibilityPolling } from '@/hooks/use-visibility-polling';
 import { 
   FileVideo, 
   Clock, 
@@ -45,11 +46,10 @@ export function JobCard({
   const [showAllRevisar, setShowAllRevisar] = useState(false);
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
 
-  // 3. Consultar GET /jobs/{id} cada 5 segundos si el trabajo está en curso
-  useEffect(() => {
-    if (job.status !== 'queued' && job.status !== 'processing') return;
-
-    const interval = setInterval(async () => {
+  // 3. Consultar GET /jobs/{id} cada 5 s solo si está en curso y la pestaña es visible
+  const isJobInProgress = job.status === 'queued' || job.status === 'processing';
+  useVisibilityPolling(
+    async () => {
       try {
         const res = await fetch(`/api/subtitulos/jobs/${encodeURIComponent(job.id)}`, {
           cache: 'no-store',
@@ -61,10 +61,15 @@ export function JobCard({
       } catch (err) {
         console.warn(`Error consultando estado del trabajo ${job.id}:`, err);
       }
-    }, 5000);
-
-    return () => clearInterval(interval);
-  }, [job.id, job.status, onJobUpdated]);
+    },
+    5000,
+    {
+      enabled: isJobInProgress,
+      immediate: false,
+      runOnVisible: true,
+      minVisibleGapMs: 2500,
+    }
+  );
 
   const getStatusBadge = () => {
     switch (job.status) {

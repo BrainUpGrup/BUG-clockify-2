@@ -1,16 +1,18 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import { SubtitulosHealth } from '@/types/subtitulos';
+import { useVisibilityPolling } from '@/hooks/use-visibility-polling';
 import { Activity, CheckCircle2, AlertTriangle, RefreshCw, Terminal } from 'lucide-react';
 
 export function ServiceStatusBadge() {
   const [health, setHealth] = useState<SubtitulosHealth | null>(null);
   const [isOnline, setIsOnline] = useState<boolean | null>(null);
   const [checking, setChecking] = useState(false);
+  const [accessDenied, setAccessDenied] = useState(false);
   const [showInstructions, setShowInstructions] = useState(false);
 
-  const checkHealth = async () => {
+  const checkHealth = useCallback(async () => {
     setChecking(true);
     try {
       const res = await fetch('/api/subtitulos/health', { cache: 'no-store' });
@@ -19,6 +21,9 @@ export function ServiceStatusBadge() {
         setHealth(data);
         setIsOnline(true);
       } else {
+        if (res.status === 401 || res.status === 403) {
+          setAccessDenied(true);
+        }
         setIsOnline(false);
       }
     } catch {
@@ -26,13 +31,14 @@ export function ServiceStatusBadge() {
     } finally {
       setChecking(false);
     }
-  };
-
-  useEffect(() => {
-    checkHealth();
-    const interval = setInterval(checkHealth, 30000);
-    return () => clearInterval(interval);
   }, []);
+
+  useVisibilityPolling(checkHealth, 30000, {
+    enabled: !accessDenied,
+    immediate: true,
+    runOnVisible: true,
+    minVisibleGapMs: 10000,
+  });
 
   return (
     <div className="flex flex-col items-end gap-1.5">

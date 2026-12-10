@@ -17,6 +17,10 @@ import { AppSelect } from '@/components/ui/app-select';
 import { TaskFlowItem } from '@/lib/calendar-export';
 import { getStoredTaskFlowItems, getUpcomingDeliverablesForCompany } from '@/lib/taskflow-data';
 import {
+  calculateMonthWorkdayPace,
+  computeMonthlyQuotasSummary,
+} from '@/lib/quota-math';
+import {
   CompanyStatsData,
   EmployeeStatsData,
   GeneralStatsData,
@@ -116,16 +120,10 @@ export function MonthlyReports({
     const today = new Date();
     const inProgress = today.getFullYear() === selectedYear && today.getMonth() + 1 === selectedMonth;
     if (!inProgress) return { isMonthInProgress: false, expectedPercent: 100 };
-    const daysInMonth = new Date(selectedYear, selectedMonth, 0).getDate();
-    let total = 0;
-    let elapsed = 0;
-    for (let d = 1; d <= daysInMonth; d++) {
-      const wd = new Date(selectedYear, selectedMonth - 1, d).getDay();
-      if (wd === 0 || wd === 6) continue;
-      total++;
-      if (d <= today.getDate()) elapsed++;
-    }
-    return { isMonthInProgress: true, expectedPercent: total ? (elapsed / total) * 100 : 100 };
+    return {
+      isMonthInProgress: true,
+      expectedPercent: calculateMonthWorkdayPace(selectedYear, selectedMonth, today.getDate()),
+    };
   }, [selectedMonth, selectedYear]);
 
   // Entradas de tiempo filtradas por el mes y año seleccionados
@@ -134,60 +132,17 @@ export function MonthlyReports({
     return entries.filter((e) => e.work_date.startsWith(monthPrefix));
   }, [entries, selectedMonth, selectedYear]);
 
-  // Cálculos globales de la agencia para el mes
-  const generalStats = useMemo<GeneralStatsData>(() => {
-    const totalMinutes = monthEntries.reduce((sum, e) => sum + e.duration_minutes, 0);
-    const cuotaMinutes = monthEntries
-      .filter((e) => e.compute_type === 'cuota')
-      .reduce((sum, e) => sum + e.duration_minutes, 0);
-    const puntualMinutes = monthEntries
-      .filter((e) => e.compute_type === 'puntual')
-      .reduce((sum, e) => sum + e.duration_minutes, 0);
-
-    const cuotaCompanies = companies.filter((c) => c.client_type === 'cuota');
-    let faltanCount = 0;
-    let sobranCount = 0;
-    let exactoCount = 0;
-
-    const quotasBreakdown = cuotaCompanies.map((company) => {
-      const compEntries = monthEntries.filter((e) => e.company_id === company.id);
-      const compCuotaMin = compEntries
-        .filter((e) => e.compute_type === 'cuota')
-        .reduce((sum, e) => sum + e.duration_minutes, 0);
-      const compPuntualMin = compEntries
-        .filter((e) => e.compute_type === 'puntual')
-        .reduce((sum, e) => sum + e.duration_minutes, 0);
-      const targetMin = (company.monthly_hours_quota || 0) * 60;
-      const deltaMin = compCuotaMin - targetMin;
-
-      const percentDone = targetMin > 0 ? (compCuotaMin / targetMin) * 100 : 0;
-      const onPace = isMonthInProgress && percentDone >= expectedPercent - 10;
-
-      if (deltaMin < 0 && !onPace) faltanCount++;
-      else if (deltaMin > 0) sobranCount++;
-      else if (deltaMin === 0) exactoCount++;
-
-      return {
-        company,
-        targetMin,
-        cuotaMin: compCuotaMin,
-        puntualMin: compPuntualMin,
-        totalMin: compCuotaMin + compPuntualMin,
-        deltaMin,
-        percent: targetMin > 0 ? (compCuotaMin / targetMin) * 100 : 0,
-      };
-    });
-
-    return {
-      totalMinutes,
-      cuotaMinutes,
-      puntualMinutes,
-      faltanCount,
-      sobranCount,
-      exactoCount,
-      quotasBreakdown,
-    };
-  }, [monthEntries, companies, isMonthInProgress, expectedPercent]);
+  // Cálculos globales de la agencia para el mes (motor compartido DM-09)
+  const generalStats = useMemo<GeneralStatsData>(
+    () =>
+      computeMonthlyQuotasSummary({
+        companies,
+        monthEntries,
+        expectedPercent,
+        isMonthInProgress,
+      }),
+    [monthEntries, companies, isMonthInProgress, expectedPercent]
+  );
 
   // Empresa seleccionada actualmente
   const currentCompany = useMemo(() => {

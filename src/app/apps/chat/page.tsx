@@ -9,7 +9,13 @@ import { useRealtimeSignal } from '@/hooks/use-realtime-signal';
 import { MOCK_COMPANIES, MOCK_PROFILES } from '@/lib/mock-data';
 import { Company, Profile } from '@/types/database';
 import { Channel, ChatMessage } from '@/types/chat';
-import { ChatService } from '@/lib/chat-service';
+import {
+  CHAT_QUEUE_FLUSHED_EVENT,
+  ChatService,
+  getPendingChatSyncCount,
+  initChatSyncListeners,
+  syncPendingChatOperations,
+} from '@/lib/chat-service';
 import { RailSidebar } from '@/components/chat/rail-sidebar';
 import { ChannelsSidebar } from '@/components/chat/channels-sidebar';
 import { SummaryDashboard } from '@/components/chat/summary-dashboard';
@@ -44,6 +50,7 @@ function BrainUpChatContent() {
   // Modal de creación de canal
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [createModalType, setCreateModalType] = useState<'client' | 'group' | 'dm'>('client');
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
 
   // Toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -218,6 +225,20 @@ function BrainUpChatContent() {
       if (fallbackInterval) clearInterval(fallbackInterval);
     };
   }, [user, chatSocketStatus, syncChatFromSignal]);
+
+  // Cola fiable offline de Brain Chat: reintento automático y refresco tras drenar pendientes
+  useEffect(() => {
+    setPendingSyncCount(getPendingChatSyncCount());
+    const cleanup = initChatSyncListeners((count) => setPendingSyncCount(count));
+    const handleFlushed = () => {
+      syncChatFromSignal();
+    };
+    window.addEventListener(CHAT_QUEUE_FLUSHED_EVENT, handleFlushed);
+    return () => {
+      cleanup();
+      window.removeEventListener(CHAT_QUEUE_FLUSHED_EVENT, handleFlushed);
+    };
+  }, [syncChatFromSignal]);
 
   // Manejar selección de canal
   const handleSelectChannel = (channelId: string) => {
@@ -418,6 +439,10 @@ function BrainUpChatContent() {
             setIsCreateModalOpen(true);
           }}
           pendingActionItemsCount={pendingCount}
+          pendingSyncCount={pendingSyncCount}
+          onRetrySync={() => {
+            syncPendingChatOperations();
+          }}
         />
 
         {/* Área Central: Lienzo de Chat o Dashboard Anti-Ruido "Mi Resumen" */}

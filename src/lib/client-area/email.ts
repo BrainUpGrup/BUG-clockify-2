@@ -433,6 +433,7 @@ export async function dispatchClientAreaEmail(params: {
   providerMessageId: string | null;
   errorMessage: string | null;
   simulated: boolean;
+  quotaExceeded?: boolean;
 }> {
   const res = await sendDirectEmail({
     to: params.to,
@@ -454,6 +455,7 @@ export async function dispatchClientAreaEmail(params: {
     providerMessageId: null,
     errorMessage: res.error || 'Error desconocido al enviar el correo.',
     simulated: false,
+    quotaExceeded: Boolean(res.quotaExceeded),
   };
 }
 

@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isManagerRole, requireActiveUser } from '@/lib/api-auth';
+import { authorizeCronOrManager } from '@/lib/cron/cron-auth';
 import {
   appendEmailLog,
   appendMovement,
   getActiveClientAccountForCompany,
   listClientAreaCompanies,
+  listDownloadReminderCountsByVersion,
   listPublicationVersions,
   syncExpiredPublications,
   updatePublicationVersion,
@@ -14,31 +15,10 @@ import {
   dispatchClientAreaEmail,
   getClientPortalUrl,
 } from '@/lib/client-area/email';
+import { evaluateDownloadReminderEligibility } from '@/lib/client-area/reminder-policy';
 import { ClientPublicationVersion } from '@/types/client-area';
 
 export const dynamic = 'force-dynamic';
-
-const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
-// Margen de 23h entre recordatorios diarios para absorber el jitter normal del cron diario de Vercel Hobby
-const REMINDER_COOLDOWN_MS = 23 * 60 * 60 * 1000;
-
-async function authorizeCronOrManager(req: NextRequest): Promise<boolean> {
-  const secret = process.env.CRON_SECRET?.trim();
-  const authHeader = req.headers.get('authorization') || '';
-  const querySecret = req.nextUrl.searchParams.get('secret') || '';
-
-  if (secret && (authHeader === `Bearer ${secret}` || querySecret === secret)) {
-    return true;
-  }
-
-  // Permitir también invocación manual desde Coordinación/Admin autenticados en IAIAHUB
-  const internal = await requireActiveUser(req);
-  if (!internal.errorResponse && internal.profile && isManagerRole(internal.profile.role)) {
-    return true;
-  }
-
-  return false;
-}
 
 async function runHourlyCron(req: NextRequest) {
   const authorized = await authorizeCronOrManager(req);
@@ -50,37 +30,46 @@ async function runHourlyCron(req: NextRequest) {
     // 1. Marcar como caducadas todas las publicaciones vencidas al segundo
     const newlyExpired = await syncExpiredPublications();
 
-    // 2. Agrupar recordatorios cada 24h por cliente (solo archivos Brain Up vigentes sin descarga confirmada)
-    const [companies, activeVersions] = await Promise.all([
+    // 2. Agrupar recordatorios por cliente con cadencia progresiva (máx. 5 por archivo)
+    const [companies, activeVersions, reminderCounts] = await Promise.all([
       listClientAreaCompanies(),
       listPublicationVersions({ onlyActiveForClient: true }),
+      listDownloadReminderCountsByVersion(),
     ]);
 
     const companyMap = new Map(companies.map((c) => [c.id, c]));
     const nowMs = Date.now();
-    const pendingByCompany = new Map<string, ClientPublicationVersion[]>();
+    const pendingByCompany = new Map<
+      string,
+      Array<{ version: ClientPublicationVersion; nextReminderAtIso: string | null }>
+    >();
+    let skippedMaxRemindersCount = 0;
 
     for (const ver of activeVersions) {
-      if (ver.source_origin === 'client') continue;
-      if (ver.download_confirmed_at) continue;
+      const sentCount = reminderCounts.get(ver.id) || 0;
+      const check = evaluateDownloadReminderEligibility({
+        version: ver,
+        sentCount,
+        nowMs,
+      });
 
-      const publishedAgeMs = nowMs - Date.parse(ver.published_at);
-      if (publishedAgeMs < TWENTY_FOUR_HOURS_MS) continue;
-
-      if (ver.last_reminder_sent_at) {
-        const sinceLastReminderMs = nowMs - Date.parse(ver.last_reminder_sent_at);
-        if (sinceLastReminderMs < REMINDER_COOLDOWN_MS) continue;
+      if (!check.eligible) {
+        if (check.reason === 'max_reminders_reached') {
+          skippedMaxRemindersCount++;
+        }
+        continue;
       }
 
       const arr = pendingByCompany.get(ver.company_id) || [];
-      arr.push(ver);
+      arr.push({ version: ver, nextReminderAtIso: check.nextReminderAtIso });
       pendingByCompany.set(ver.company_id, arr);
     }
 
     const origin = req.headers.get('origin') || req.nextUrl.origin;
     const remindersSent: Array<{ companyId: string; recipient: string; count: number; status: string }> = [];
+    let stoppedByQuota = false;
 
-    for (const [companyId, versions] of Array.from(pendingByCompany.entries())) {
+    for (const [companyId, entries] of Array.from(pendingByCompany.entries())) {
       const company = companyMap.get(companyId);
       if (!company) continue;
       const account = await getActiveClientAccountForCompany(companyId);
@@ -90,6 +79,9 @@ async function runHourlyCron(req: NextRequest) {
         (company.contact_email || '').trim();
 
       if (!recipient || !recipient.includes('@')) continue;
+
+      const versions = entries.map((e) => e.version);
+      const nextReminderAtIso = entries[0]?.nextReminderAtIso ?? null;
 
       const mail = buildReminder24hEmail({
         company,
@@ -107,7 +99,6 @@ async function runHourlyCron(req: NextRequest) {
       });
 
       const reminderIso = new Date().toISOString();
-      const nextReminderIso = new Date(nowMs + TWENTY_FOUR_HOURS_MS).toISOString();
 
       await appendEmailLog({
         company_id: companyId,
@@ -120,19 +111,19 @@ async function runHourlyCron(req: NextRequest) {
         error_message: sent.errorMessage,
         retry_count: 0,
         related_version_ids: versions.map((v) => v.id),
-        next_reminder_at: nextReminderIso,
+        next_reminder_at: nextReminderAtIso,
       });
 
       if (sent.status === 'sent') {
-        for (const v of versions) {
-          await updatePublicationVersion(v.id, { last_reminder_sent_at: reminderIso });
-        }
+        await Promise.all(
+          versions.map((v) => updatePublicationVersion(v.id, { last_reminder_sent_at: reminderIso }))
+        );
       }
 
       await appendMovement({
         companyId,
         eventType: sent.status === 'sent' ? 'email_sent' : 'email_failed',
-        actorName: 'Recordatorio automático 24 h',
+        actorName: 'Recordatorio automático',
         actorRole: 'system',
         party: 'system',
         details: {
@@ -140,8 +131,8 @@ async function runHourlyCron(req: NextRequest) {
           pending_files: versions.length,
           summary:
             sent.status === 'sent'
-              ? `Recordatorio agrupado 24 h enviado a ${recipient} (${versions.length} archivos pendientes).`
-              : `Error enviando recordatorio 24 h a ${recipient}: ${sent.errorMessage || 'error SMTP'}`,
+              ? `Recordatorio agrupado enviado a ${recipient} (${versions.length} archivos pendientes).`
+              : `Error enviando recordatorio a ${recipient}: ${sent.errorMessage || 'error SMTP'}`,
         },
       });
 
@@ -151,6 +142,11 @@ async function runHourlyCron(req: NextRequest) {
         count: versions.length,
         status: sent.status,
       });
+
+      if (sent.quotaExceeded) {
+        stoppedByQuota = true;
+        break;
+      }
     }
 
     return NextResponse.json({
@@ -158,6 +154,8 @@ async function runHourlyCron(req: NextRequest) {
       executedAt: new Date().toISOString(),
       expiredCount: newlyExpired.length,
       remindersSentCount: remindersSent.length,
+      skippedMaxRemindersCount,
+      stoppedByQuota,
       reminders: remindersSent,
     });
   } catch (err: unknown) {

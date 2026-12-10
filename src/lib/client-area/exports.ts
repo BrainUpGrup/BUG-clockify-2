@@ -5,6 +5,7 @@
 
 import { ClientAreaCompany, ClientFileMovement, ClientMovementEventType } from '@/types/client-area';
 import { formatMadridDateTime } from '@/lib/client-area/time';
+import { loadPdfModules, loadXlsxModule } from '@/lib/export-loaders';
 
 export const MOVEMENT_EVENT_LABELS: Record<ClientMovementEventType, string> = {
   queue_upload: 'Subida a cola privada',
@@ -43,7 +44,7 @@ export async function exportMovementsToExcel(params: {
   movements: ClientFileMovement[];
   periodLabel: string;
 }) {
-  const XLSX = await import('xlsx');
+  const XLSX = await loadXlsxModule();
   const rows = params.movements.map((m, idx) => ({
     '#': idx + 1,
     'Fecha y hora (Europe/Madrid)': formatMadridDateTime(m.created_at, false),
@@ -88,10 +89,7 @@ export async function exportMovementsToPDF(params: {
   movements: ClientFileMovement[];
   periodLabel: string;
 }) {
-  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
-    import('jspdf'),
-    import('jspdf-autotable'),
-  ]);
+  const { jsPDF, autoTable } = await loadPdfModules();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const indigo: [number, number, number] = [25, 22, 84];
   const purple: [number, number, number] = [142, 14, 117];

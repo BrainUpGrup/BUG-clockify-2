@@ -45,13 +45,18 @@ export async function requireActiveUser(req?: NextRequest): Promise<Authenticate
     }
 
     // 2. Fallback: Sesión nativa JWT de Supabase Auth
-    const supabase = createServerSupabaseClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    let user: { id: string; email?: string } | null = null;
+    try {
+      const supabase = createServerSupabaseClient();
+      const { data, error: authError } = await supabase.auth.getUser();
+      if (!authError && data?.user) {
+        user = data.user;
+      }
+    } catch {
+      user = null;
+    }
 
-    if (authError || !user) {
+    if (!user) {
       return {
         user: null,
         profile: null,
@@ -62,7 +67,17 @@ export async function requireActiveUser(req?: NextRequest): Promise<Authenticate
       };
     }
 
-    const dataSupabase = createDataSupabaseClient() || supabase;
+    const dataSupabase = createDataSupabaseClient();
+    if (!dataSupabase) {
+      return {
+        user: null,
+        profile: null,
+        errorResponse: NextResponse.json(
+          { error: 'Base de datos no configurada' },
+          { status: 503 }
+        ),
+      };
+    }
     const { data: profile, error: profError } = await dataSupabase
       .from('profiles')
       .select('id, role, status, full_name')

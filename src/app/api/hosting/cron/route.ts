@@ -1,7 +1,7 @@
-import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { isManagerRole, requireActiveUser } from '@/lib/api-auth';
+import { authorizeCronOrManager } from '@/lib/cron/cron-auth';
 import {
+  runDailyRetentionCleanup,
   runStagedHostingCron,
   runWeeklyQuotaSummaryCron,
 } from '@/lib/cron/hosting-and-quota-automation';
@@ -9,34 +9,8 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-function timingSafeEquals(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
-
-async function authorizeHostingCronOrManager(req: NextRequest): Promise<boolean> {
-  const secret = process.env.CRON_SECRET?.trim() || '';
-  const authHeader = req.headers.get('authorization') || '';
-
-  if (secret && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice('Bearer '.length).trim();
-    if (token && timingSafeEquals(token, secret)) {
-      return true;
-    }
-  }
-
-  const internal = await requireActiveUser(req);
-  if (!internal.errorResponse && internal.profile && isManagerRole(internal.profile.role)) {
-    return true;
-  }
-
-  return false;
-}
-
 async function executeHostingAndQuotaCron(req: NextRequest) {
-  const authorized = await authorizeHostingCronOrManager(req);
+  const authorized = await authorizeCronOrManager(req);
   if (!authorized) {
     return NextResponse.json(
       { error: 'No autorizado para ejecutar la automatización de Hosting y Cuotas.' },
@@ -45,7 +19,11 @@ async function executeHostingAndQuotaCron(req: NextRequest) {
   }
 
   try {
-    let body: { forceWeeklyQuota?: boolean; markWhenSimulated?: boolean } = {};
+    let body: {
+      forceWeeklyQuota?: boolean;
+      markWhenSimulated?: boolean;
+      forceRetention?: boolean;
+    } = {};
     if (req.method === 'POST') {
       body = await req.json().catch(() => ({}));
     }
@@ -58,9 +36,14 @@ async function executeHostingAndQuotaCron(req: NextRequest) {
       Boolean(body.markWhenSimulated) ||
       req.nextUrl.searchParams.get('markWhenSimulated') === '1';
 
-    const [hostingResult, weeklyQuotaResult] = await Promise.all([
+    const forceRetention =
+      Boolean(body.forceRetention) ||
+      req.nextUrl.searchParams.get('forceRetention') === '1';
+
+    const [hostingResult, weeklyQuotaResult, retentionResult] = await Promise.all([
       runStagedHostingCron({ markWhenSimulated }),
       runWeeklyQuotaSummaryCron({ force: forceWeeklyQuota }),
+      runDailyRetentionCleanup({ force: forceRetention }),
     ]);
 
     return NextResponse.json({
@@ -68,6 +51,7 @@ async function executeHostingAndQuotaCron(req: NextRequest) {
       executedAt: new Date().toISOString(),
       hosting: hostingResult,
       weeklyQuotas: weeklyQuotaResult,
+      retention: retentionResult,
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Error ejecutando cron de hosting y cuotas';

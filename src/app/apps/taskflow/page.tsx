@@ -91,7 +91,8 @@ import {
   FolderPlus,
   Layers,
   StickyNote,
-  X
+  X,
+  CloudOff
 } from 'lucide-react';
 
 import { 
@@ -105,7 +106,11 @@ import {
   getTaskListsFromDb,
   saveTaskListToDb,
   getPostItsFromDb,
-  batchSavePostItsToDb
+  batchSavePostItsToDb,
+  getPendingTaskflowSyncCount,
+  initTaskflowSyncListeners,
+  syncPendingTaskflowOperations,
+  TASKFLOW_QUEUE_FLUSHED_EVENT,
 } from '@/lib/taskflow-service';
 const STORAGE_KEY_POSTITS = 'bug_taskflow_postits_v1';
 
@@ -261,6 +266,7 @@ function TaskFlowContent() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<TaskFlowItem | null>(null);
   const [modalDefaultDate, setModalDefaultDate] = useState<string>(getTodayString());
+  const [pendingTaskflowSyncCount, setPendingTaskflowSyncCount] = useState<number>(0);
 
   // Notificación Toast interactiva
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'info' | 'alert' } | null>(null);
@@ -289,6 +295,21 @@ function TaskFlowContent() {
     getTaskListsFromDb().then((lists) => {
       setTaskLists(lists);
     });
+  }, []);
+
+  // Cola fiable offline de TaskFlow: reintentos automáticos al volver conexión y actualización visual
+  useEffect(() => {
+    setPendingTaskflowSyncCount(getPendingTaskflowSyncCount());
+    const cleanup = initTaskflowSyncListeners((count) => setPendingTaskflowSyncCount(count));
+    const handleFlushed = () => {
+      getTaskFlowItemsFromDb().then(setItems).catch(() => {});
+      getTaskListsFromDb().then(setTaskLists).catch(() => {});
+    };
+    window.addEventListener(TASKFLOW_QUEUE_FLUSHED_EVENT, handleFlushed);
+    return () => {
+      cleanup();
+      window.removeEventListener(TASKFLOW_QUEUE_FLUSHED_EVENT, handleFlushed);
+    };
   }, []);
 
   const handleCreateList = async (newList: TaskList) => {
@@ -916,6 +937,20 @@ function TaskFlowContent() {
               <RotateCw className="h-3 w-3" />
               <span>Desplazar Vencidas a Hoy</span>
             </button>
+
+            {pendingTaskflowSyncCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  syncPendingTaskflowOperations();
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-extrabold uppercase tracking-tight cursor-pointer hover:bg-amber-100 transition-colors"
+                title="Hay cambios locales de TaskFlow pendientes de subir. Pulsa para reintentar ahora."
+              >
+                <CloudOff className="h-3.5 w-3.5 text-amber-600 animate-pulse" />
+                <span>{pendingTaskflowSyncCount} por sincronizar</span>
+              </button>
+            )}
 
             {/* Buscador Compacto y Botón de Plegar Secciones 1 y 2 */}
             <div className="flex items-center gap-2">

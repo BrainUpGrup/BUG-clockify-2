@@ -13,7 +13,9 @@ import {
   Pin,
   Lock,
   Sparkles,
-  CheckCircle2
+  CheckCircle2,
+  CloudOff,
+  RotateCw
 } from 'lucide-react';
 import { Channel } from '@/types/chat';
 
@@ -25,6 +27,8 @@ interface ChannelsSidebarProps {
   onSelectChannel: (channelId: string) => void;
   onOpenCreateChannelModal: (type: 'client' | 'group' | 'dm') => void;
   pendingActionItemsCount: number;
+  pendingSyncCount?: number;
+  onRetrySync?: () => void;
 }
 
 export function ChannelsSidebar({
@@ -35,6 +39,8 @@ export function ChannelsSidebar({
   onSelectChannel,
   onOpenCreateChannelModal,
   pendingActionItemsCount,
+  pendingSyncCount = 0,
+  onRetrySync,
 }: ChannelsSidebarProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [isClientsOpen, setIsClientsOpen] = useState(true);
@@ -67,6 +73,23 @@ export function ChannelsSidebar({
           Slack Hub
         </span>
       </div>
+
+      {pendingSyncCount > 0 && (
+        <div className="px-3 pt-2">
+          <button
+            type="button"
+            onClick={onRetrySync}
+            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-amber-500/20 border border-amber-300/40 text-amber-100 text-[11px] font-extrabold hover:bg-amber-500/30 transition-colors cursor-pointer"
+            title="Reintentar sincronización de mensajes pendientes con la nube"
+          >
+            <span className="inline-flex items-center gap-1.5 truncate">
+              <CloudOff className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+              <span className="truncate">{pendingSyncCount} por sincronizar</span>
+            </span>
+            <RotateCw className="h-3.5 w-3.5 shrink-0 text-amber-200" />
+          </button>
+        </div>
+      )}
 
       {/* Buscador Rápido de Canales */}
       <div className="px-3 pt-2.5 pb-1">

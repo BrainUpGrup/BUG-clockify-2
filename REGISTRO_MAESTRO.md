@@ -3324,3 +3324,58 @@
   - `npx tsc --noEmit`: 0 errores.
   - `npm run build` (`Next.js 14.2.35`): compilación, lint, validación de tipos y 25/25 páginas generadas sin errores, incluyendo `/api/data/active-timer`, `/api/hosting/cron` y `/api/realtime/topics`.
   - Auditoría DM-01 (Cero Emojis): 0 emojis en los 27 archivos creados y modificados.
+
+---
+
+### v4.8.0 • Pantallas de Error Controladas, Colas de Sincronización Fiable y Suite de Tests Automáticos
+- **Fecha:** 2026-12-10
+- **Autor:** Equipo de Agentes (Jefe + Backend + Frontend + Usabilidad + Seguridad)
+- **Alcance y Cambios Aplicados:**
+  1. **Pantallas de Error Controladas y 404 Corporativo (`src/components/ui/branded-error-view.tsx`, `src/app/error.tsx`, `src/app/not-found.tsx`, `src/app/global-error.tsx`, `src/app/clientes/error.tsx`):**
+     - Creado componente compartido `BrandedErrorView` con estética "La Abuela" (`#F8F6FC`, `#FFFFFF`, `#D8CFF0`, degradado `from-[#191654] to-[#8E0E75]`), isotipo corporativo (`/isotipo.png`), iconos exclusivos de Lucide React sin emojis (DM-01), código de referencia técnico (`digest`) cuando existe, botón de reintento (`Reintentar vista`) y accesos directos seguros (`Volver al Hub` / `Ir a Mis Archivos`).
+     - Añadidos límites de error `error.tsx`, `not-found.tsx`, `global-error.tsx` (autónomo con `<html>` y `<body>` propios) y `clientes/error.tsx` específico para el portal de clientes.
+  2. **Cola de Sincronización Fiable en Brain Chat y TaskFlow (`src/lib/services/offline-sync-queue.ts`, `src/lib/chat-service.ts`, `src/lib/taskflow-service.ts`, `src/components/chat/channels-sidebar.tsx`, `src/app/apps/chat/page.tsx`, `src/app/apps/taskflow/page.tsx`):**
+     - Implementada factoría reutilizable `createReliableSyncQueue` con persistencia en `localStorage`, coalescencia por clave de operación, clasificación HTTP terminales vs reintentables (`classifyHttpFailure`: `401/403/400/404/422` vs `5xx/429`/red), remapeo en cola de IDs temporales locales (`chan-...`) tras crear el canal real en servidor, reintento automático con eventos `online`, `visibilitychange` y temporizador cada 20 s, más avisos controlados al usuario vía `notify(...)`.
+     - Actualizados `chat-service.ts` y `taskflow-service.ts` para encolar fallos de red en escrituras/borrados, fusionar pendientes al leer y evitar sobrescribir cambios locales sin sincronizar.
+     - Integrados indicadores compactos de reintento manual en la cabecera de canales de Brain Chat (`ChannelsSidebar`) y en la barra de herramientas de `TaskFlow`, recargando vistas al recibir `CHAT_QUEUE_FLUSHED_EVENT` y `TASKFLOW_QUEUE_FLUSHED_EVENT`.
+  3. **Motor Compartido de Cuotas, Loaders Duales de Exportación y Auth Testable (`src/lib/quota-math.ts`, `src/lib/export-loaders.ts`, `src/lib/api-auth.ts`):**
+     - Extraídos `calculateMonthWorkdayPace`, `evaluateCompanyQuota` y `computeMonthlyQuotasSummary` a `src/lib/quota-math.ts` y reutilizados en `src/components/coordinator/monthly-reports.tsx` y `src/lib/cron/hosting-and-quota-automation.ts`.
+     - Creado `src/lib/export-loaders.ts` (`loadPdfModules` y `loadXlsxModule`) para resolver de forma uniforme la carga dinámica de `jspdf`, `jspdf-autotable` y `xlsx` tanto en Next.js/Webpack como en Node ESM, actualizado en `src/lib/export-reports.ts` y `src/lib/client-area/exports.ts`.
+     - Protegido en `src/lib/api-auth.ts` el fallback de `createServerSupabaseClient().auth.getUser()` con `try/catch` para devolver `401` limpio sin lanzar excepción cuando no existe ámbito de `cookies()` de Next.js.
+  4. **Suite Básica de Tests Automáticos (`package.json`, `tests/register-paths.mjs`, `tests/*.test.ts`):**
+     - Añadidos scripts `"typecheck"`, `"test"` (`node --import ./tests/register-paths.mjs --test tests/*.test.ts`) y `"test:ci"` en `package.json`, junto con `tests/register-paths.mjs` para resolver el alias `@/*`, imports sin extensión `.ts`/`.tsx` y módulos Next.js en Node.
+     - Creadas 5 suites con 25 pruebas automáticas:
+       - `tests/time-shorthands.test.ts` (7 pruebas): shorthands de tiempo DM-06 (`3`, `330`, `145`), formatos `HH:MM`/`Xh Ym`, formateo y avisos de ambigüedad.
+       - `tests/quota-calculations.test.ts` (5 pruebas): ritmo laboral Lu-Vie, cuota exacta (`delta = 0`), separación puntual/cuota, umbral crítico `>=85%` y resumen de cartera DM-09.
+       - `tests/offline-sync-queue.test.ts` (3 pruebas): coalescencia por clave, avisos al usuario, remapeo de IDs locales en cola y `classifyHttpFailure`.
+       - `tests/api-permissions.test.ts` (6 pruebas): bloqueo `401` anónimo o manipulado/`pending`, restricción `403` para empleados en empresas/perfiles/email/cron, `403 HUB_APP_FORBIDDEN`, aislamiento por `user_id` en `/api/data/time-entries?scope=all`, control `admin` en `POST /api/data/profiles` y `Authorization: Bearer CRON_SECRET` en `/api/hosting/cron`.
+       - `tests/exports-generators.test.ts` (4 pruebas): defensa contra CSV/Excel Formula Injection (`sanitizeExcelText`), libros `.xlsx` (general, empresa, empleado), documentos PDF A4 (`%PDF-`) e historial de movimientos del Área de Clientes.
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` con **0 errores** y suite completa aprobada (**25/25 tests en 5 suites**, 0 fallos, 0 omitidos).
+  - `npm run build` (`Next.js 14.2.35`): compilación, lint, comprobación de tipos y generación de **25/25 páginas estáticas** sin errores ni advertencias.
+  - Auditoría DM-01 (Cero Emojis): **0** coincidencias de emojis o dingbats en los 21 archivos nuevos y modificados auditados.
+
+---
+
+### v4.8.1 • Blindaje de Crons y Protección de Cuotas Gratuitas (Gmail SMTP, Supabase Free, Vercel Hobby y Realtime)
+- **Fecha:** 2026-12-10
+- **Autor:** Equipo de Agentes (Jefe + Backend + Frontend + Seguridad + Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Control de Recordatorios, Seguridad Bearer y SMTP Pool (`src/lib/cron/cron-auth.ts`, `src/lib/client-area/reminder-policy.ts`, `src/lib/client-area/store.ts`, `src/lib/email/gmail-service.ts`, `src/lib/client-area/email.ts`, `src/app/api/client-area/cron/route.ts`):**
+     - Eliminado el parámetro `?secret=` de la URL en `/api/client-area/cron` unificando autorización en `authorizeCronOrManager` (`Authorization: Bearer CRON_SECRET` con `crypto.timingSafeEqual` o sesión activa de Coordinación/Admin).
+     - Limitados los recordatorios automáticos del Área de Clientes a un **máximo de 5 avisos por versión publicada** (`evaluateDownloadReminderEligibility` apoyado en `listDownloadReminderCountsByVersion`), aplicando cadencia diaria (~24 h) los primeros 3 días y paso automático a cadencia semanal (~7 días) en los avisos 4 y 5.
+     - Activado pool reutilizable de conexiones SMTP en Nodemailer (`pool: true`, `maxConnections: 2`, `maxMessages: 40`, `rateLimit: 5/s` y timeouts explícitos) en `gmail-service.ts`, junto con detección `isGmailQuotaError` (`550`/`421` de cuota diaria) para detener envíos en lote de forma limpia (`stoppedByQuota`).
+  2. **Select Concreto y Limpieza Diaria de Retención Sin Tercer Cron (`src/lib/cron/hosting-and-quota-automation.ts`, `src/app/api/hosting/cron/route.ts`):**
+     - Sustituido `.select('*')` en `runStagedHostingCron` por proyección mínima de columnas (`id, name, service_type, provider, client_name, expiration_date, auto_renew, status, notification_stages, last_notified_at`) más filtro indexado `.lte('expiration_date', horizonYmd)` (+95 días).
+     - Añadida `runDailyRetentionCleanup()` dentro del cron diario existente `/api/hosting/cron` (mantiene exactamente 2 crons en `vercel.json`): purga una vez al día ventanas expiradas (>24 h) en `login_rate_limits` y registros mutables (>180 días) en `client_email_logs` y notificaciones leídas (`read = true`) de `user_notifications`, preservando intactas las tablas inmutables WORM (`audit_logs`, `client_file_movements`).
+  3. **Pausa de Polling en Segundo Plano y Protección de `/api/subtitulos/health` (`src/hooks/use-visibility-polling.ts`, `src/app/api/subtitulos/health/route.ts`, `src/components/subtitulos/service-status-badge.tsx`, `src/app/apps/subtitulos/page.tsx`, `src/components/subtitulos/job-card.tsx`):**
+     - Creado hook compartido `useVisibilityPolling` que detiene todos los `setInterval` cuando `document.visibilityState === 'hidden'` y reactiva/refresca al recuperar visibilidad.
+     - Protegido `GET /api/subtitulos/health` con `requireHubAppAccess(req, 'subtitulos')` y detenido el polling del indicador ante respuestas `401`/`403`.
+  4. **Hibernación de Supabase Realtime en Pestañas Inactivas (`src/hooks/use-realtime-signal.ts`):**
+     - Añadido temporizador de gracia de inactividad (`DEFAULT_REALTIME_IDLE_DISCONNECT_MS = 60_000`) cuando una pestaña pasa a `hidden`: desconecta los canales WebSocket de Supabase Realtime tras 60 s para liberar conexiones simultáneas y reconecta con resincronización automática (`onReconnect`) al volver a `visible`, manteniendo el canal local `BroadcastChannel`.
+  5. **Pruebas Automáticas (`tests/cron-and-quotas.test.ts`, `tests/api-permissions.test.ts`):**
+     - Añadidas 5 pruebas en `tests/cron-and-quotas.test.ts` y verificaciones de acceso para `/api/subtitulos/health` y `/api/client-area/cron` en `tests/api-permissions.test.ts`.
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` con **0 errores** y **30/30 tests aprobados en 6 suites** (`pass 30`, `fail 0`, `skipped 0`).
+  - `npm run build` (`Next.js 14.2.35`): compilación, lint, validación de tipos y generación de **25/25 páginas estáticas** sin errores ni advertencias.
+  - Auditoría DM-01 (Cero Emojis): **0** coincidencias en los 16 archivos de código/tests intervenidos y en esta entrada de registro.

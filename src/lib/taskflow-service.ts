@@ -1,11 +1,87 @@
 import { TaskFlowItem, TaskList, DEFAULT_TASK_LISTS } from '@/lib/calendar-export';
 import { SEED_TASKFLOW_ITEMS, STORAGE_KEY_ITEMS_V2 } from '@/lib/taskflow-data';
 import { PostItItem } from '@/types/postit';
+import {
+  classifyHttpFailure,
+  createReliableSyncQueue,
+} from '@/lib/services/offline-sync-queue';
 
 export const STORAGE_KEY_LISTS_V1 = 'bug_taskflow_lists_v1';
 export const STORAGE_KEY_POSTITS_V1 = 'bug_taskflow_postits_v1';
+const TASKFLOW_SYNC_QUEUE_KEY = 'bug_taskflow_sync_queue_v1';
+export const TASKFLOW_SYNC_STATUS_EVENT = 'bug_taskflow_sync_status_changed';
+export const TASKFLOW_QUEUE_FLUSHED_EVENT = 'bug_taskflow_queue_flushed';
 
-async function fetchTaskflowResource(resource: 'items' | 'lists' | 'postits'): Promise<any[] | null> {
+type TaskflowResource = 'items' | 'lists' | 'postits';
+
+type TaskflowQueuedOp =
+  | {
+      kind: 'upsert';
+      resource: TaskflowResource;
+      records: Array<Record<string, unknown>>;
+    }
+  | {
+      kind: 'delete';
+      resource: TaskflowResource;
+      id: string;
+    };
+
+const taskflowSyncQueue = createReliableSyncQueue<TaskflowQueuedOp>({
+  storageKey: TASKFLOW_SYNC_QUEUE_KEY,
+  statusEventName: TASKFLOW_SYNC_STATUS_EVENT,
+  flushedEventName: TASKFLOW_QUEUE_FLUSHED_EVENT,
+  offlineWarningMessage:
+    'Sin conexión estable en TaskFlow: cambios guardados localmente y pendientes de reintento automático.',
+  syncedRecoveryMessage: 'Cambios pendientes de TaskFlow sincronizados con la nube.',
+  processItem: async ({ payload }) => {
+    if (payload.kind === 'upsert') {
+      const res = await fetch('/api/data/taskflow', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          resource: payload.resource,
+          records: payload.records,
+        }),
+      });
+      if (!res.ok) {
+        const fail = await classifyHttpFailure(res, 'guardar datos en TaskFlow');
+        return fail.terminal
+          ? { status: 'fatal', error: fail.errorMessage }
+          : { status: 'retry', error: fail.errorMessage };
+      }
+      return { status: 'ok' };
+    }
+
+    const res = await fetch(
+      `/api/data/taskflow?resource=${payload.resource}&id=${encodeURIComponent(payload.id)}`,
+      { method: 'DELETE' }
+    );
+    if (!res.ok) {
+      const fail = await classifyHttpFailure(res, 'eliminar elemento en TaskFlow');
+      return fail.terminal
+        ? { status: 'fatal', error: fail.errorMessage }
+        : { status: 'retry', error: fail.errorMessage };
+    }
+    return { status: 'ok' };
+  },
+});
+
+export function getPendingTaskflowSyncCount(): number {
+  return taskflowSyncQueue.getPendingCount();
+}
+
+export async function syncPendingTaskflowOperations(): Promise<{
+  synced: number;
+  remaining: number;
+}> {
+  return taskflowSyncQueue.flush();
+}
+
+export function initTaskflowSyncListeners(onStatusChange?: (count: number) => void): () => void {
+  return taskflowSyncQueue.initListeners(onStatusChange);
+}
+
+async function fetchTaskflowResource(resource: TaskflowResource): Promise<any[] | null> {
   const res = await fetch(`/api/data/taskflow?resource=${resource}`, { cache: 'no-store' });
   const json = await res.json();
   if (res.ok && json?.success && Array.isArray(json.rows)) {
@@ -14,27 +90,63 @@ async function fetchTaskflowResource(resource: 'items' | 'lists' | 'postits'): P
   return null;
 }
 
-async function upsertTaskflowResource(resource: 'items' | 'lists' | 'postits', records: any[]): Promise<void> {
+async function upsertTaskflowResource(
+  resource: TaskflowResource,
+  records: Array<Record<string, unknown>>,
+  coalesceKey?: string
+): Promise<void> {
   if (records.length === 0) return;
-  const res = await fetch('/api/data/taskflow', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ resource, records }),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    console.warn(`Aviso guardando ${resource} en /api/data/taskflow:`, err?.error || res.status);
+
+  const op: TaskflowQueuedOp = { kind: 'upsert', resource, records };
+  try {
+    const res = await fetch('/api/data/taskflow', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resource, records }),
+    });
+    if (!res.ok) {
+      const fail = await classifyHttpFailure(res, `guardar ${resource} en TaskFlow`);
+      if (fail.terminal) {
+        taskflowSyncQueue.notifyFatal(fail.errorMessage);
+      } else {
+        taskflowSyncQueue.enqueue(op, {
+          coalesceKey: coalesceKey || `batch:${resource}`,
+        });
+      }
+    }
+  } catch {
+    taskflowSyncQueue.enqueue(op, {
+      coalesceKey: coalesceKey || `batch:${resource}`,
+    });
   }
 }
 
-async function deleteTaskflowResource(resource: 'items' | 'lists' | 'postits', id: string): Promise<void> {
-  const res = await fetch(
-    `/api/data/taskflow?resource=${resource}&id=${encodeURIComponent(id)}`,
-    { method: 'DELETE' }
-  );
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    console.warn(`Aviso borrando ${resource} en /api/data/taskflow:`, err?.error || res.status);
+async function deleteTaskflowResource(resource: TaskflowResource, id: string): Promise<void> {
+  // Si existía una subida pendiente del mismo registro, cancelarla y ajustar lotes en cola
+  taskflowSyncQueue.updateRemaining((entry) => {
+    if (entry.payload.kind !== 'upsert' || entry.payload.resource !== resource) return entry;
+    if (entry.coalesceKey === `${resource}:${id}`) return null;
+    const filtered = entry.payload.records.filter((r) => String(r.id || '') !== id);
+    if (filtered.length === 0) return null;
+    return { ...entry, payload: { ...entry.payload, records: filtered } };
+  });
+
+  const op: TaskflowQueuedOp = { kind: 'delete', resource, id };
+  try {
+    const res = await fetch(
+      `/api/data/taskflow?resource=${resource}&id=${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    );
+    if (!res.ok) {
+      const fail = await classifyHttpFailure(res, `eliminar ${resource} en TaskFlow`);
+      if (fail.terminal) {
+        taskflowSyncQueue.notifyFatal(fail.errorMessage);
+      } else {
+        taskflowSyncQueue.enqueue(op, { coalesceKey: `del:${resource}:${id}` });
+      }
+    }
+  } catch {
+    taskflowSyncQueue.enqueue(op, { coalesceKey: `del:${resource}:${id}` });
   }
 }
 
@@ -42,7 +154,7 @@ async function deleteTaskflowResource(resource: 'items' | 'lists' | 'postits', i
 // 1. TRANSFORMADORES: TAREAS (TaskFlowItem <-> Supabase taskflow_items)
 // ==============================================================================
 
-function toSupabaseItemPayload(item: TaskFlowItem) {
+function toSupabaseItemPayload(item: TaskFlowItem): Record<string, unknown> {
   return {
     id: item.id,
     type: item.type || 'task',
@@ -103,33 +215,41 @@ function fromSupabaseItem(row: any): TaskFlowItem {
   };
 }
 
+function hasPendingResourceInQueue(resource: TaskflowResource): boolean {
+  return taskflowSyncQueue.getQueue().some((q) => q.payload.resource === resource);
+}
+
 /**
- * Carga tareas y reuniones desde Supabase (con sincronización inicial y fallback a local)
+ * Carga tareas y reuniones desde Supabase (priorizando cambios locales pendientes si la cola aún está activa).
  */
 export async function getTaskFlowItemsFromDb(): Promise<TaskFlowItem[]> {
-  try {
-    const data = await fetchTaskflowResource('items');
-    if (data) {
-      if (data.length > 0) {
-        const parsed = data.map(fromSupabaseItem);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY_ITEMS_V2, JSON.stringify(parsed));
-        }
-        return parsed;
-      } else {
-        console.info('Poblando tareas iniciales en tabla taskflow_items...');
-        await upsertTaskflowResource('items', SEED_TASKFLOW_ITEMS.map(toSupabaseItemPayload));
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY_ITEMS_V2, JSON.stringify(SEED_TASKFLOW_ITEMS));
-        }
-        return SEED_TASKFLOW_ITEMS;
-      }
-    }
-  } catch (err) {
-    console.warn('Aviso al cargar tareas de servidor, usando local:', err);
+  if (hasPendingResourceInQueue('items')) {
+    await syncPendingTaskflowOperations();
   }
 
-  // Fallback a localStorage
+  if (!hasPendingResourceInQueue('items')) {
+    try {
+      const data = await fetchTaskflowResource('items');
+      if (data) {
+        if (data.length > 0) {
+          const parsed = data.map(fromSupabaseItem);
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(STORAGE_KEY_ITEMS_V2, JSON.stringify(parsed));
+          }
+          return parsed;
+        } else {
+          await upsertTaskflowResource('items', SEED_TASKFLOW_ITEMS.map(toSupabaseItemPayload));
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(STORAGE_KEY_ITEMS_V2, JSON.stringify(SEED_TASKFLOW_ITEMS));
+          }
+          return SEED_TASKFLOW_ITEMS;
+        }
+      }
+    } catch (err) {
+      console.warn('Aviso al cargar tareas de servidor, usando local:', err);
+    }
+  }
+
   if (typeof window !== 'undefined') {
     try {
       const stored = localStorage.getItem(STORAGE_KEY_ITEMS_V2);
@@ -139,24 +259,19 @@ export async function getTaskFlowItemsFromDb(): Promise<TaskFlowItem[]> {
           return parsed;
         }
       }
-    } catch { }
+    } catch {}
   }
 
   return SEED_TASKFLOW_ITEMS;
 }
 
 /**
- * Guarda o actualiza una tarea en Supabase y en localStorage
+ * Guarda o actualiza una tarea en Supabase (o en cola local fiable) y en localStorage.
  */
-export async function saveTaskFlowItemToDb(item: TaskFlowItem, allItems?: TaskFlowItem[]): Promise<TaskFlowItem> {
-  const payload = toSupabaseItemPayload(item);
-
-  try {
-    await upsertTaskflowResource('items', [payload]);
-  } catch (err) {
-    console.warn('Error conectando con servidor para tarea:', err);
-  }
-
+export async function saveTaskFlowItemToDb(
+  item: TaskFlowItem,
+  allItems?: TaskFlowItem[]
+): Promise<TaskFlowItem> {
   if (typeof window !== 'undefined' && allItems) {
     try {
       localStorage.setItem(STORAGE_KEY_ITEMS_V2, JSON.stringify(allItems));
@@ -166,20 +281,16 @@ export async function saveTaskFlowItemToDb(item: TaskFlowItem, allItems?: TaskFl
     }
   }
 
+  const payload = toSupabaseItemPayload(item);
+  await upsertTaskflowResource('items', [payload], `items:${item.id}`);
   return item;
 }
 
 /**
- * Guarda una lista completa de tareas en Supabase (por bloques) y en localStorage
+ * Guarda una lista completa de tareas en Supabase (o cola local fiable) y en localStorage.
  */
 export async function batchSaveTaskFlowItemsToDb(items: TaskFlowItem[]): Promise<void> {
   if (!items || items.length === 0) return;
-
-  try {
-    await upsertTaskflowResource('items', items.map(toSupabaseItemPayload));
-  } catch (err) {
-    console.warn('Error en batchSaveTaskFlowItemsToDb:', err);
-  }
 
   if (typeof window !== 'undefined') {
     try {
@@ -189,18 +300,17 @@ export async function batchSaveTaskFlowItemsToDb(items: TaskFlowItem[]): Promise
       console.error(e);
     }
   }
+
+  await upsertTaskflowResource('items', items.map(toSupabaseItemPayload), 'batch:items');
 }
 
 /**
- * Elimina una tarea por ID en Supabase y localmente
+ * Elimina una tarea por ID en Supabase (con cola fiable ante desconexión) y localmente.
  */
-export async function deleteTaskFlowItemFromDb(id: string, remainingItems?: TaskFlowItem[]): Promise<void> {
-  try {
-    await deleteTaskflowResource('items', id);
-  } catch (err) {
-    console.warn('Error al borrar tarea de servidor:', err);
-  }
-
+export async function deleteTaskFlowItemFromDb(
+  id: string,
+  remainingItems?: TaskFlowItem[]
+): Promise<void> {
   if (typeof window !== 'undefined' && remainingItems) {
     try {
       localStorage.setItem(STORAGE_KEY_ITEMS_V2, JSON.stringify(remainingItems));
@@ -209,6 +319,8 @@ export async function deleteTaskFlowItemFromDb(id: string, remainingItems?: Task
       console.error(e);
     }
   }
+
+  await deleteTaskflowResource('items', id);
 }
 
 // ==============================================================================
@@ -216,35 +328,41 @@ export async function deleteTaskFlowItemFromDb(id: string, remainingItems?: Task
 // ==============================================================================
 
 export async function getTaskListsFromDb(): Promise<TaskList[]> {
-  try {
-    const data = await fetchTaskflowResource('lists');
-    if (data) {
-      if (data.length > 0) {
-        const parsed: TaskList[] = data.map((d) => ({
-          id: d.id,
-          name: d.name,
-          color: d.color,
-          createdAt: d.created_at,
-        }));
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY_LISTS_V1, JSON.stringify(parsed));
+  if (hasPendingResourceInQueue('lists')) {
+    await syncPendingTaskflowOperations();
+  }
+
+  if (!hasPendingResourceInQueue('lists')) {
+    try {
+      const data = await fetchTaskflowResource('lists');
+      if (data) {
+        if (data.length > 0) {
+          const parsed: TaskList[] = data.map((d) => ({
+            id: d.id,
+            name: d.name,
+            color: d.color,
+            createdAt: d.created_at,
+          }));
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(STORAGE_KEY_LISTS_V1, JSON.stringify(parsed));
+          }
+          return parsed;
+        } else {
+          const payloads = DEFAULT_TASK_LISTS.map((l) => ({
+            id: l.id,
+            name: l.name,
+            color: l.color,
+          }));
+          await upsertTaskflowResource('lists', payloads, 'batch:lists');
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(STORAGE_KEY_LISTS_V1, JSON.stringify(DEFAULT_TASK_LISTS));
+          }
+          return DEFAULT_TASK_LISTS;
         }
-        return parsed;
-      } else {
-        const payloads = DEFAULT_TASK_LISTS.map((l) => ({
-          id: l.id,
-          name: l.name,
-          color: l.color,
-        }));
-        await upsertTaskflowResource('lists', payloads);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY_LISTS_V1, JSON.stringify(DEFAULT_TASK_LISTS));
-        }
-        return DEFAULT_TASK_LISTS;
       }
+    } catch (err) {
+      console.warn('Aviso al cargar listas de servidor:', err);
     }
-  } catch (err) {
-    console.warn('Aviso al cargar listas de servidor:', err);
   }
 
   if (typeof window !== 'undefined') {
@@ -253,35 +371,31 @@ export async function getTaskListsFromDb(): Promise<TaskList[]> {
       if (stored) {
         return JSON.parse(stored);
       }
-    } catch { }
+    } catch {}
   }
 
   return DEFAULT_TASK_LISTS;
 }
 
 export async function saveTaskListToDb(list: TaskList, allLists?: TaskList[]): Promise<void> {
-  try {
-    await upsertTaskflowResource('lists', [{
-      id: list.id,
-      name: list.name,
-      color: list.color,
-    }]);
-  } catch (err) {
-    console.warn('Error guardando lista en servidor:', err);
-  }
-
   if (typeof window !== 'undefined' && allLists) {
     try {
       localStorage.setItem(STORAGE_KEY_LISTS_V1, JSON.stringify(allLists));
-    } catch { }
+    } catch {}
   }
+
+  await upsertTaskflowResource(
+    'lists',
+    [{ id: list.id, name: list.name, color: list.color }],
+    `lists:${list.id}`
+  );
 }
 
 // ==============================================================================
 // 3. TRANSFORMADORES: POST-ITS (PostItItem <-> Supabase taskflow_postits)
 // ==============================================================================
 
-function toSupabasePostItPayload(p: PostItItem) {
+function toSupabasePostItPayload(p: PostItItem): Record<string, unknown> {
   return {
     id: p.id,
     title: p.title,
@@ -325,28 +439,38 @@ function fromSupabasePostIt(row: any): PostItItem {
 }
 
 /**
- * Carga post-its desde Supabase (con sincronización y fallback)
+ * Carga post-its desde Supabase preservando pendientes en cola local.
  */
 export async function getPostItsFromDb(seedFallback: PostItItem[]): Promise<PostItItem[]> {
-  try {
-    const data = await fetchTaskflowResource('postits');
-    if (data) {
-      if (data.length > 0) {
-        const parsed = data.map(fromSupabasePostIt);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY_POSTITS_V1, JSON.stringify(parsed));
+  if (hasPendingResourceInQueue('postits')) {
+    await syncPendingTaskflowOperations();
+  }
+
+  if (!hasPendingResourceInQueue('postits')) {
+    try {
+      const data = await fetchTaskflowResource('postits');
+      if (data) {
+        if (data.length > 0) {
+          const parsed = data.map(fromSupabasePostIt);
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(STORAGE_KEY_POSTITS_V1, JSON.stringify(parsed));
+          }
+          return parsed;
+        } else if (seedFallback.length > 0) {
+          await upsertTaskflowResource(
+            'postits',
+            seedFallback.map(toSupabasePostItPayload),
+            'batch:postits'
+          );
+          if (typeof window !== 'undefined') {
+            localStorage.setItem(STORAGE_KEY_POSTITS_V1, JSON.stringify(seedFallback));
+          }
+          return seedFallback;
         }
-        return parsed;
-      } else if (seedFallback.length > 0) {
-        await upsertTaskflowResource('postits', seedFallback.map(toSupabasePostItPayload));
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY_POSTITS_V1, JSON.stringify(seedFallback));
-        }
-        return seedFallback;
       }
+    } catch (err) {
+      console.warn('Aviso cargando post-its de servidor:', err);
     }
-  } catch (err) {
-    console.warn('Aviso cargando post-its de servidor:', err);
   }
 
   if (typeof window !== 'undefined') {
@@ -358,24 +482,16 @@ export async function getPostItsFromDb(seedFallback: PostItItem[]): Promise<Post
           return parsed;
         }
       }
-    } catch { }
+    } catch {}
   }
 
   return seedFallback;
 }
 
 /**
- * Guarda o actualiza un post-it en Supabase y localmente
+ * Guarda o actualiza un post-it en Supabase (o cola fiable) y localmente.
  */
 export async function savePostItToDb(postIt: PostItItem, allPostIts?: PostItItem[]): Promise<void> {
-  const payload = toSupabasePostItPayload(postIt);
-
-  try {
-    await upsertTaskflowResource('postits', [payload]);
-  } catch (err) {
-    console.warn('Error al guardar post-it en servidor:', err);
-  }
-
   if (typeof window !== 'undefined' && allPostIts) {
     try {
       localStorage.setItem(STORAGE_KEY_POSTITS_V1, JSON.stringify(allPostIts));
@@ -384,19 +500,15 @@ export async function savePostItToDb(postIt: PostItItem, allPostIts?: PostItItem
       console.error(e);
     }
   }
+
+  await upsertTaskflowResource('postits', [toSupabasePostItPayload(postIt)], `postits:${postIt.id}`);
 }
 
 /**
- * Guarda un lote de post-its en Supabase (ej. auto-alinear o reposicionamiento)
+ * Guarda un lote de post-its en Supabase (o cola fiable).
  */
 export async function batchSavePostItsToDb(postIts: PostItItem[]): Promise<void> {
   if (!postIts || postIts.length === 0) return;
-
-  try {
-    await upsertTaskflowResource('postits', postIts.map(toSupabasePostItPayload));
-  } catch (err) {
-    console.warn('Error en batchSavePostItsToDb:', err);
-  }
 
   if (typeof window !== 'undefined') {
     try {
@@ -406,18 +518,17 @@ export async function batchSavePostItsToDb(postIts: PostItItem[]): Promise<void>
       console.error(e);
     }
   }
+
+  await upsertTaskflowResource('postits', postIts.map(toSupabasePostItPayload), 'batch:postits');
 }
 
 /**
- * Elimina un post-it por ID en Supabase y localmente
+ * Elimina un post-it por ID en Supabase (o cola fiable) y localmente.
  */
-export async function deletePostItFromDb(id: string, remainingPostIts?: PostItItem[]): Promise<void> {
-  try {
-    await deleteTaskflowResource('postits', id);
-  } catch (err) {
-    console.warn('Error al borrar post-it en servidor:', err);
-  }
-
+export async function deletePostItFromDb(
+  id: string,
+  remainingPostIts?: PostItItem[]
+): Promise<void> {
   if (typeof window !== 'undefined' && remainingPostIts) {
     try {
       localStorage.setItem(STORAGE_KEY_POSTITS_V1, JSON.stringify(remainingPostIts));
@@ -426,5 +537,6 @@ export async function deletePostItFromDb(id: string, remainingPostIts?: PostItIt
       console.error(e);
     }
   }
-}
 
+  await deleteTaskflowResource('postits', id);
+}

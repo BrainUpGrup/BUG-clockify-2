@@ -1368,6 +1368,44 @@ export async function listEmailLogs(companyId: string, limit = 100): Promise<Cli
     .slice(0, limit);
 }
 
+/**
+ * Cuenta cuántos recordatorios exitosos de descarga se han enviado por cada versionId.
+ * Se utiliza para aplicar cadencia semanal tras los primeros avisos y respetar el tope máximo.
+ */
+export async function listDownloadReminderCountsByVersion(): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+
+  if (await isSupabaseV3Ready()) {
+    const supabase = createDataSupabaseClient()!;
+    const { data, error } = await supabase
+      .from('client_email_logs')
+      .select('related_version_ids')
+      .eq('event_type', 'download_reminder_24h')
+      .eq('status', 'sent');
+
+    if (!error && Array.isArray(data)) {
+      for (const row of data as Array<{ related_version_ids?: unknown }>) {
+        if (!Array.isArray(row.related_version_ids)) continue;
+        for (const vid of row.related_version_ids) {
+          const key = String(vid || '').trim();
+          if (key) counts.set(key, (counts.get(key) || 0) + 1);
+        }
+      }
+      return counts;
+    }
+  }
+
+  const db = readLocalDb();
+  for (const log of db.emailLogs) {
+    if (log.event_type !== 'download_reminder_24h' || log.status !== 'sent') continue;
+    for (const vid of log.related_version_ids || []) {
+      const key = String(vid || '').trim();
+      if (key) counts.set(key, (counts.get(key) || 0) + 1);
+    }
+  }
+  return counts;
+}
+
 export function getActiveV3StorageProvider(): ClientStorageProvider {
   return getActiveStorageMode();
 }

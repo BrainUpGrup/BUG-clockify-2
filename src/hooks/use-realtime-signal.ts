@@ -136,22 +136,27 @@ function subscribeSharedTopic(
   };
 }
 
+export const DEFAULT_REALTIME_IDLE_DISCONNECT_MS = 60 * 1000;
+
 interface UseRealtimeSignalOptions {
   userId?: string | null;
   channelKey: RealtimeChannelKey;
   enabled?: boolean;
+  idleDisconnectMs?: number;
   onSignal: (payload: RealtimeSignalPayload) => void;
   onReconnect?: () => void;
 }
 
 /**
  * Suscripción WebSocket multiplexada (Supabase Realtime Broadcast sobre tópicos HMAC opacos)
- * con soporte multi-pestaña local y estado reactivo para evitar el polling repetitivo.
+ * con soporte multi-pestaña local y desconexión automática tras inactividad en pestañas ocultas
+ * para proteger la cuota gratuita de conexiones simultáneas de Supabase Realtime.
  */
 export function useRealtimeSignal({
   userId,
   channelKey,
   enabled = true,
+  idleDisconnectMs = DEFAULT_REALTIME_IDLE_DISCONNECT_MS,
   onSignal,
   onReconnect,
 }: UseRealtimeSignalOptions): RealtimeConnectionStatus {
@@ -168,10 +173,13 @@ export function useRealtimeSignal({
     }
 
     let cancelled = false;
+    let connectGen = 0;
+    let wasIdleDisconnected = false;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
     const expectedKind: RealtimeSignalKind = channelKey;
     const unsubscribes: Array<() => void> = [];
 
-    // Canal local BroadcastChannel para sincronización instantánea entre pestañas del mismo navegador
+    // Canal local BroadcastChannel para sincronización instantánea entre pestañas del mismo navegador (sin consumo en servidor)
     let bc: BroadcastChannel | null = null;
     if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
       try {
@@ -186,10 +194,33 @@ export function useRealtimeSignal({
       }
     }
 
-    async function connect() {
+    const clearIdleTimer = () => {
+      if (idleTimer) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+      }
+    };
+
+    const disconnectRemoteChannels = (markIdle = false) => {
+      connectGen += 1;
+      if (unsubscribes.length > 0) {
+        unsubscribes.splice(0).forEach((fn) => fn());
+      }
+      if (markIdle && !cancelled) {
+        wasIdleDisconnected = true;
+        setStatus('idle');
+      }
+    };
+
+    async function connect(triggerReconnectCallback = false) {
+      const myGen = ++connectGen;
+      if (unsubscribes.length > 0) {
+        unsubscribes.splice(0).forEach((fn) => fn());
+      }
+
       setStatus('connecting');
       const data = await fetchUserRealtimeTopics(userId!);
-      if (cancelled) return;
+      if (cancelled || myGen !== connectGen) return;
 
       if (!data || !data.realtimeAvailable) {
         setStatus('fallback');
@@ -208,19 +239,23 @@ export function useRealtimeSignal({
         return;
       }
 
+      if (triggerReconnectCallback) {
+        onReconnectRef.current?.();
+      }
+
       const topicStatuses = new Map<string, RealtimeConnectionStatus>();
 
       for (const topic of targetTopics) {
         topicStatuses.set(topic, 'connecting');
         const unsub = subscribeSharedTopic(topic, {
           onSignal: (payload) => {
-            if (cancelled) return;
+            if (cancelled || myGen !== connectGen) return;
             if (payload.kind === expectedKind) {
               onSignalRef.current(payload);
             }
           },
           onStatus: (topicStatus, isReconnect) => {
-            if (cancelled) return;
+            if (cancelled || myGen !== connectGen) return;
             topicStatuses.set(topic, topicStatus);
             const values = Array.from(topicStatuses.values());
             if (values.some((v) => v === 'subscribed')) {
@@ -239,18 +274,56 @@ export function useRealtimeSignal({
       }
     }
 
-    connect();
+    const scheduleIdleDisconnect = () => {
+      if (idleDisconnectMs <= 0) return;
+      clearIdleTimer();
+      idleTimer = setTimeout(() => {
+        idleTimer = null;
+        if (!cancelled && typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          disconnectRemoteChannels(true);
+        }
+      }, idleDisconnectMs);
+    };
+
+    const handleVisibilityChange = () => {
+      if (typeof document === 'undefined' || cancelled) return;
+      if (document.visibilityState === 'hidden') {
+        scheduleIdleDisconnect();
+      } else {
+        clearIdleTimer();
+        if (wasIdleDisconnected) {
+          wasIdleDisconnected = false;
+          connect(true);
+        }
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      if (document.visibilityState === 'hidden' && idleDisconnectMs > 0) {
+        wasIdleDisconnected = true;
+        setStatus('idle');
+      } else {
+        connect(false);
+      }
+    } else {
+      connect(false);
+    }
 
     return () => {
       cancelled = true;
+      clearIdleTimer();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       if (bc) {
         try {
           bc.close();
         } catch {}
       }
-      unsubscribes.forEach((fn) => fn());
+      disconnectRemoteChannels(false);
     };
-  }, [userId, channelKey, enabled]);
+  }, [userId, channelKey, enabled, idleDisconnectMs]);
 
   return status;
 }

@@ -6,6 +6,10 @@ import {
 } from '@/lib/email/gmail-service';
 import { getAlertUrgency } from '@/lib/hosting-service';
 import { createDataSupabaseClient } from '@/lib/supabase/server';
+import {
+  calculateMonthWorkdayPace,
+  evaluateCompanyQuota,
+} from '@/lib/quota-math';
 import { formatMinutes } from '@/lib/utils';
 import type { HostingAlert, HostingService, NotificationStages } from '@/types/hosting';
 
@@ -34,6 +38,17 @@ export interface WeeklyQuotaCronResult {
   simulated?: boolean;
   emailSent: boolean;
   error?: string;
+}
+
+export interface DailyRetentionCleanupResult {
+  executed: boolean;
+  skippedReason?: string;
+  periodKey: string;
+  retentionDays: number;
+  rateLimitsDeleted: number;
+  emailLogsDeleted: number;
+  readNotificationsDeleted: number;
+  warnings: string[];
 }
 
 const MONTH_NAMES_ES = [
@@ -85,6 +100,15 @@ function getIsoWeekKeyFromYmd(ymd: string): string {
   return `${date.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 }
 
+function addDaysToYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
 function calculateDaysRemainingMadrid(expirationDateStr: string, madridYmd: string): number {
   if (!expirationDateStr || !expirationDateStr.includes('-')) return 9999;
   const [ey, em, ed] = expirationDateStr.slice(0, 10).split('-').map(Number);
@@ -93,19 +117,6 @@ function calculateDaysRemainingMadrid(expirationDateStr: string, madridYmd: stri
   const expUtc = Date.UTC(ey, em - 1, ed);
   const todayUtc = Date.UTC(ty, tm - 1, td);
   return Math.round((expUtc - todayUtc) / 86400000);
-}
-
-function calculateMonthWorkingPace(year: number, month: number, day: number): number {
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  let total = 0;
-  let elapsed = 0;
-  for (let d = 1; d <= daysInMonth; d++) {
-    const wd = new Date(Date.UTC(year, month - 1, d)).getUTCDay();
-    if (wd === 0 || wd === 6) continue;
-    total++;
-    if (d <= day) elapsed++;
-  }
-  return total > 0 ? (elapsed / total) * 100 : 100;
 }
 
 function normalizeStages(stages: unknown): NotificationStages {
@@ -154,10 +165,16 @@ export async function runStagedHostingCron(options?: {
     };
   }
 
+  const { ymd: madridToday } = getMadridClockParts();
+  const horizonYmd = addDaysToYmd(madridToday, 95);
+
   const { data: rows, error } = await supabase
     .from('hosting_services')
-    .select('*')
+    .select(
+      'id, name, service_type, provider, client_name, expiration_date, auto_renew, status, notification_stages, last_notified_at'
+    )
     .eq('status', 'active')
+    .lte('expiration_date', horizonYmd)
     .order('expiration_date', { ascending: true });
 
   if (error) {
@@ -173,7 +190,6 @@ export async function runStagedHostingCron(options?: {
   }
 
   const services = (rows || []) as HostingService[];
-  const { ymd: madridToday } = getMadridClockParts();
   const stagedToNotify: Array<{
     alert: HostingAlert;
     effectiveStage: StageKey;
@@ -297,7 +313,7 @@ export async function runWeeklyQuotaSummaryCron(options?: {
   const { ymd: madridToday, year, month, day, weekdayShort } = getMadridClockParts();
   const weekKey = getIsoWeekKeyFromYmd(madridToday);
   const monthLabel = `${MONTH_NAMES_ES[month - 1] || `Mes ${month}`} ${year}`;
-  const expectedPercent = calculateMonthWorkingPace(year, month, day);
+  const expectedPercent = calculateMonthWorkdayPace(year, month, day);
 
   const supabase = createDataSupabaseClient();
   if (!supabase) {
@@ -423,43 +439,29 @@ export async function runWeeklyQuotaSummaryCron(options?: {
   const criticalItems: WeeklyQuotaSummaryItem[] = [];
   for (const c of cuotaCompanies) {
     const quotaHours = Number(c.monthly_hours_quota) || 0;
-    const targetMin = Math.round(quotaHours * 60);
-    if (targetMin <= 0) continue;
+    if (quotaHours <= 0) continue;
 
     const cuotaMin = cuotaMinsByCompany.get(c.id) || 0;
-    const deltaMin = cuotaMin - targetMin;
-    const percentDone = (cuotaMin / targetMin) * 100;
-    const absDelta = formatMinutes(Math.abs(deltaMin));
+    const evalRes = evaluateCompanyQuota({
+      monthlyHoursQuota: quotaHours,
+      cuotaMinutes: cuotaMin,
+      expectedPercent,
+      isMonthInProgress: true,
+    });
 
-    if (deltaMin > 0) {
+    if (
+      evalRes.status === 'over' ||
+      evalRes.status === 'limit' ||
+      evalRes.status === 'behind'
+    ) {
       criticalItems.push({
         companyName: c.name,
         quotaHours,
-        consumedFormatted: formatMinutes(cuotaMin),
-        percentDone: Math.round(percentDone),
-        deltaFormatted: `+${absDelta}`,
-        severity: 'over',
-        statusLabel: 'PASADOS DE CUOTA',
-      });
-    } else if (deltaMin < 0 && percentDone >= 85) {
-      criticalItems.push({
-        companyName: c.name,
-        quotaHours,
-        consumedFormatted: formatMinutes(cuotaMin),
-        percentDone: Math.round(percentDone),
-        deltaFormatted: `quedan ${absDelta}`,
-        severity: 'limit',
-        statusLabel: 'AL LÍMITE (>=85%)',
-      });
-    } else if (deltaMin < 0 && percentDone < expectedPercent - 10) {
-      criticalItems.push({
-        companyName: c.name,
-        quotaHours,
-        consumedFormatted: formatMinutes(cuotaMin),
-        percentDone: Math.round(percentDone),
-        deltaFormatted: `faltan ${absDelta}`,
-        severity: 'behind',
-        statusLabel: 'RETRASADA EN RITMO',
+        consumedFormatted: formatMinutes(evalRes.cuotaMin),
+        percentDone: Math.round(evalRes.percent),
+        deltaFormatted: evalRes.deltaLabel,
+        severity: evalRes.status,
+        statusLabel: evalRes.statusLabel,
       });
     }
   }
@@ -536,5 +538,132 @@ export async function runWeeklyQuotaSummaryCron(options?: {
     simulated: mailRes.simulated,
     emailSent: mailRes.success,
     error: mailRes.error,
+  };
+}
+
+/**
+ * Purga ligera diaria ejecutada dentro de `/api/hosting/cron` (sin añadir un cron adicional):
+ *  - Elimina ventanas expiradas (>24h) de `login_rate_limits`.
+ *  - Elimina registros mutables antiguos (>180 días) en `client_email_logs` y notificaciones leídas en `user_notifications`.
+ * Las tablas inmutables WORM (`audit_logs`, `client_file_movements`) no se borran para preservar su integridad forense.
+ */
+export async function runDailyRetentionCleanup(options?: {
+  force?: boolean;
+  retentionDays?: number;
+  nowMs?: number;
+}): Promise<DailyRetentionCleanupResult> {
+  const retentionDays = Math.max(30, options?.retentionDays ?? 180);
+  const nowMs = options?.nowMs ?? Date.now();
+  const { ymd: madridToday } = getMadridClockParts(new Date(nowMs));
+
+  const supabase = createDataSupabaseClient();
+  if (!supabase) {
+    return {
+      executed: false,
+      skippedReason: 'Base de datos no configurada',
+      periodKey: madridToday,
+      retentionDays,
+      rateLimitsDeleted: 0,
+      emailLogsDeleted: 0,
+      readNotificationsDeleted: 0,
+      warnings: [],
+    };
+  }
+
+  const force = Boolean(options?.force);
+  if (!force) {
+    try {
+      const { data: stateRow, error: stateErr } = await supabase
+        .from('automation_job_state')
+        .select('last_period_key')
+        .eq('job_key', 'daily_retention_cleanup')
+        .maybeSingle();
+
+      if (!stateErr && stateRow?.last_period_key === madridToday) {
+        return {
+          executed: false,
+          skippedReason: `Limpieza de retención ya ejecutada hoy (${madridToday})`,
+          periodKey: madridToday,
+          retentionDays,
+          rateLimitsDeleted: 0,
+          emailLogsDeleted: 0,
+          readNotificationsDeleted: 0,
+          warnings: [],
+        };
+      }
+    } catch {
+      // Continuar si automation_job_state aún no existe
+    }
+  }
+
+  const rateLimitCutoffIso = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString();
+  const logCutoffIso = new Date(nowMs - retentionDays * 24 * 60 * 60 * 1000).toISOString();
+  const warnings: string[] = [];
+
+  const isTableMissing = (err: { code?: string; message?: string } | null) => {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    return code === 'PGRST205' || code === '42P01' || msg.includes('does not exist');
+  };
+
+  const [rateRes, emailLogRes, notifRes] = await Promise.all([
+    supabase
+      .from('login_rate_limits')
+      .delete({ count: 'exact' })
+      .lt('window_started_at', rateLimitCutoffIso),
+    supabase
+      .from('client_email_logs')
+      .delete({ count: 'exact' })
+      .lt('created_at', logCutoffIso),
+    supabase
+      .from('user_notifications')
+      .delete({ count: 'exact' })
+      .eq('read', true)
+      .lt('created_at', logCutoffIso),
+  ]);
+
+  if (rateRes.error && !isTableMissing(rateRes.error)) {
+    warnings.push(`login_rate_limits: ${rateRes.error.message}`);
+  }
+  if (emailLogRes.error && !isTableMissing(emailLogRes.error)) {
+    warnings.push(`client_email_logs: ${emailLogRes.error.message}`);
+  }
+  if (notifRes.error && !isTableMissing(notifRes.error)) {
+    warnings.push(`user_notifications: ${notifRes.error.message}`);
+  }
+
+  const rateLimitsDeleted = rateRes.error ? 0 : rateRes.count ?? 0;
+  const emailLogsDeleted = emailLogRes.error ? 0 : emailLogRes.count ?? 0;
+  const readNotificationsDeleted = notifRes.error ? 0 : notifRes.count ?? 0;
+  const nowIso = new Date(nowMs).toISOString();
+
+  try {
+    await supabase.from('automation_job_state').upsert(
+      {
+        job_key: 'daily_retention_cleanup',
+        last_period_key: madridToday,
+        last_run_at: nowIso,
+        last_summary: {
+          retentionDays,
+          rateLimitsDeleted,
+          emailLogsDeleted,
+          readNotificationsDeleted,
+        },
+        updated_at: nowIso,
+      },
+      { onConflict: 'job_key' }
+    );
+  } catch {
+    // Ignorar si automation_job_state aún no fue migrada
+  }
+
+  return {
+    executed: true,
+    periodKey: madridToday,
+    retentionDays,
+    rateLimitsDeleted,
+    emailLogsDeleted,
+    readNotificationsDeleted,
+    warnings,
   };
 }

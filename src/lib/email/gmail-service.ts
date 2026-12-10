@@ -93,21 +93,69 @@ export async function getCoordinatorRecipients(): Promise<CoordinatorRecipient[]
 }
 
 /**
- * Inicializa el transporte de Nodemailer para Gmail SMTP.
+ * Detecta errores SMTP de cuota diaria o limitación temporal de envío de Gmail.
  */
-function createGmailTransporter() {
+export function isGmailQuotaError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { responseCode?: number; code?: string; message?: string; response?: string };
+  const msg = `${e.message || ''} ${e.response || ''}`.toLowerCase();
+  if (e.responseCode === 550 && (msg.includes('quota') || msg.includes('limit') || msg.includes('exceeded'))) {
+    return true;
+  }
+  if (e.responseCode === 421 && (msg.includes('limit') || msg.includes('quota') || msg.includes('try again later'))) {
+    return true;
+  }
+  return (
+    msg.includes('daily user sending quota exceeded') ||
+    msg.includes('daily sending quota exceeded') ||
+    msg.includes('you have reached a limit for sending mail')
+  );
+}
+
+let cachedTransporterKey: string | null = null;
+let cachedTransporter: ReturnType<typeof nodemailer.createTransport> | null = null;
+
+/**
+ * Obtiene o crea el transporte Nodemailer con pool reutilizable para evitar abrir
+ * múltiples conexiones TCP/TLS en envíos por lotes o ejecuciones cron.
+ */
+function createGmailTransporter(): ReturnType<typeof nodemailer.createTransport> | null {
   const { isConfigured, senderEmail } = getGmailConfigStatus();
+  const appPassword = process.env.GMAIL_APP_PASSWORD || '';
   if (!isConfigured || !senderEmail) {
     return null;
   }
 
-  return nodemailer.createTransport({
+  const key = `${senderEmail}:${appPassword}`;
+  if (cachedTransporter && cachedTransporterKey === key) {
+    return cachedTransporter;
+  }
+
+  if (cachedTransporter) {
+    try {
+      cachedTransporter.close();
+    } catch {
+      // Ignorar cierre previo
+    }
+  }
+
+  cachedTransporter = nodemailer.createTransport({
     service: 'gmail',
+    pool: true,
+    maxConnections: 2,
+    maxMessages: 40,
+    rateDelta: 1000,
+    rateLimit: 5,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
     auth: {
       user: senderEmail,
-      pass: process.env.GMAIL_APP_PASSWORD,
+      pass: appPassword,
     },
   });
+  cachedTransporterKey = key;
+  return cachedTransporter;
 }
 
 /**
@@ -501,6 +549,7 @@ export async function sendDirectEmail({
   recipient: string;
   simulated?: boolean;
   messageId?: string;
+  quotaExceeded?: boolean;
   error?: string;
 }> {
   const cleanTo = (to || '').trim().toLowerCase();
@@ -550,6 +599,7 @@ export async function sendDirectEmail({
     return {
       success: false,
       recipient: cleanTo,
+      quotaExceeded: isGmailQuotaError(err),
       error: err?.message || 'Error al enviar correo directo.',
     };
   }
