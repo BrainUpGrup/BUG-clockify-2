@@ -3,9 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { MonthlyReports } from '@/components/coordinator/monthly-reports';
-import { CompanyCrud } from '@/components/coordinator/company-crud';
-import { UserManagement } from '@/components/coordinator/user-management';
+import dynamic from 'next/dynamic';
 import { useAuth } from '@/context/auth-context';
 import { notify, flagAccessDenied } from '@/lib/feedback';
 import {
@@ -23,9 +21,34 @@ import {
   Clock,
   ArrowRight
 } from 'lucide-react';
-import { HubPermissionsMatrix } from '@/components/coordinator/hub-permissions-matrix';
 import { safeSetLocalStorage, safeGetLocalStorage } from '@/lib/utils';
 import { ParsedCompanyItem } from '@/lib/company-csv-service';
+
+function TabLoadingFallback({ label }: { label: string }) {
+  return (
+    <div className="w-full p-10 text-center text-xs font-bold uppercase tracking-wider text-[#8E0E75] bg-white rounded-2xl border-2 border-[#D8CFF0] flex items-center justify-center gap-3">
+      <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#D8CFF0] border-t-[#8E0E75]" />
+      <span>{label}</span>
+    </div>
+  );
+}
+
+const MonthlyReports = dynamic(
+  () => import('@/components/coordinator/monthly-reports').then((m) => m.MonthlyReports),
+  { loading: () => <TabLoadingFallback label="Cargando estadísticas e informes..." /> }
+);
+const CompanyCrud = dynamic(
+  () => import('@/components/coordinator/company-crud').then((m) => m.CompanyCrud),
+  { loading: () => <TabLoadingFallback label="Cargando gestión de empresas..." /> }
+);
+const UserManagement = dynamic(
+  () => import('@/components/coordinator/user-management').then((m) => m.UserManagement),
+  { loading: () => <TabLoadingFallback label="Cargando gestión de usuarios..." /> }
+);
+const HubPermissionsMatrix = dynamic(
+  () => import('@/components/coordinator/hub-permissions-matrix').then((m) => m.HubPermissionsMatrix),
+  { loading: () => <TabLoadingFallback label="Cargando matriz de permisos..." /> }
+);
 
 export default function CoordinatorDashboardPage() {
   const router = useRouter();

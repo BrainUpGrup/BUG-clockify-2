@@ -58,6 +58,7 @@ export function HostingNotificationsDrawer({
   // Estado de integración con Gmail
   const [gmailStatus, setGmailStatus] = useState<GmailStatusData | null>(null);
   const [isSendingBatch, setIsSendingBatch] = useState(false);
+  const [isRunningStagedAuto, setIsRunningStagedAuto] = useState(false);
   const [sendingServiceId, setSendingServiceId] = useState<string | null>(null);
 
   // Cargar estado de Gmail y coordinadores al abrir el drawer
@@ -150,6 +151,42 @@ export function HostingNotificationsDrawer({
       notify(err.message || 'Error al conectar con el servicio de correo.', { type: 'error' });
     } finally {
       setIsSendingBatch(false);
+    }
+  };
+
+  // Ejecutar revisión escalonada automática (90/60/30/15/7 días no notificados aún)
+  const handleRunStagedAuto = async () => {
+    setIsRunningStagedAuto(true);
+    try {
+      const res = await fetch('/api/notifications/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'hosting_staged_auto' }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        throw new Error(data.error || 'Error ejecutando revisión escalonada');
+      }
+      if (data.pendingAlertsCount === 0) {
+        notify('Todas las etapas pendientes (90/60/30/15/7d) ya habían sido notificadas.', { type: 'info' });
+      } else if (data.simulated) {
+        notify(
+          `Simulación escalonada lista: ${data.pendingAlertsCount} servicio(s) pendientes de aviso.`,
+          { type: 'info' }
+        );
+      } else {
+        notify(
+          `Envío escalonado completado: ${data.updatedServiceIds?.length ?? data.pendingAlertsCount} aviso(s) enviados y marcados.`,
+          { type: 'success' }
+        );
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('bug_hosting_updated'));
+        }
+      }
+    } catch (err: any) {
+      notify(err.message || 'Error ejecutando el chequeo escalonado.', { type: 'error' });
+    } finally {
+      setIsRunningStagedAuto(false);
     }
   };
 
@@ -342,6 +379,17 @@ export function HostingNotificationsDrawer({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={isRunningStagedAuto}
+              onClick={handleRunStagedAuto}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#D8CFF0] bg-[#F8F6FC] hover:bg-white text-[#191654] text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer disabled:opacity-40"
+              title="Enviar ahora los umbrales escalonados (90/60/30/15/7d) pendientes de avisar"
+            >
+              <Clock className="h-3 w-3 text-[#8E0E75]" />
+              <span>{isRunningStagedAuto ? 'Revisando...' : 'Auto Escalonado'}</span>
+            </button>
+
             <button
               type="button"
               disabled={isSendingBatch || filteredAlerts.length === 0}

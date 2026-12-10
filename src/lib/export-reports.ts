@@ -1,8 +1,14 @@
-import * as XLSX from 'xlsx';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import type jsPDF from 'jspdf';
 import type { TimeEntry, Company, Profile } from '@/types/database';
 import { formatMinutes } from './utils';
+
+async function loadPdfModules() {
+  const [{ default: jsPDFCtor }, { default: autoTableFn }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
+  return { jsPDF: jsPDFCtor, autoTable: autoTableFn };
+}
 
 /**
  * Sanitiza valores de texto para hojas Excel, neutralizando intentos de
@@ -631,8 +637,9 @@ export async function exportGeneralReportToPDF(params: {
   employees: Profile[];
   entries: TimeEntry[];
 }) {
+  const { jsPDF: jsPDFCtor, autoTable } = await loadPdfModules();
   const { monthName, year, companies, employees, entries } = params;
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const doc = new jsPDFCtor({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const logoBase64 = (await getIsotipoBase64()) || (await getLogoBase64());
 
   const monthNum = getMonthNumber(monthName);
@@ -1121,8 +1128,9 @@ export async function exportCompanyReportToPDF(
     entries: TimeEntry[];
   }
 ) {
+  const { jsPDF: jsPDFCtor, autoTable } = await loadPdfModules();
   const { monthName, year, entries } = params;
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const doc = new jsPDFCtor({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const logoBase64 = (await getIsotipoBase64()) || (await getLogoBase64());
 
   const monthNum = getMonthNumber(monthName);
@@ -1716,8 +1724,9 @@ export async function exportEmployeeReportToPDF(
     companies?: Company[];
   }
 ) {
+  const { jsPDF: jsPDFCtor, autoTable } = await loadPdfModules();
   const { monthName, year, entries, companies = [] } = params;
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const doc = new jsPDFCtor({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const logoBase64 = (await getIsotipoBase64()) || (await getLogoBase64());
 
   const monthNum = getMonthNumber(monthName);
@@ -2262,13 +2271,14 @@ export async function exportEmployeeReportToPDF(
  * 4. PLANTILLAS EXCEL CON SENTIDO HUMANO (CONSERVADAS ÍNTEGRAMENTE)
  * =========================================================================
  */
-export function exportGeneralReportToExcel(params: {
+export async function exportGeneralReportToExcel(params: {
   monthName: string;
   year: number;
   companies: Company[];
   employees: Profile[];
   entries: TimeEntry[];
 }) {
+  const XLSX = await import('xlsx');
   const { monthName, year, companies, employees, entries } = params;
   const wb = XLSX.utils.book_new();
 
@@ -2401,7 +2411,7 @@ export function exportGeneralReportToExcel(params: {
   XLSX.writeFile(wb, fileName);
 }
 
-export function exportCompanyReportToExcel(
+export async function exportCompanyReportToExcel(
   company: Company,
   params: {
     monthName: string;
@@ -2409,6 +2419,7 @@ export function exportCompanyReportToExcel(
     entries: TimeEntry[];
   }
 ) {
+  const XLSX = await import('xlsx');
   const { monthName, year, entries } = params;
   const companyEntries = entries.filter((e) => e.company_id === company.id);
   const wb = XLSX.utils.book_new();
@@ -2489,7 +2500,7 @@ export function exportCompanyReportToExcel(
   XLSX.writeFile(wb, fileName);
 }
 
-export function exportEmployeeReportToExcel(
+export async function exportEmployeeReportToExcel(
   employee: Profile,
   params: {
     monthName: string;
@@ -2497,6 +2508,7 @@ export function exportEmployeeReportToExcel(
     entries: TimeEntry[];
   }
 ) {
+  const XLSX = await import('xlsx');
   const { monthName, year, entries } = params;
   const empEntries = entries.filter((e) => e.user_id === employee.id);
   const wb = XLSX.utils.book_new();
@@ -2556,7 +2568,8 @@ export function exportEmployeeReportToExcel(
 /**
  * Aliases para compatibilidad hacia atrás
  */
-export function exportToExcel(entries: TimeEntry[], filters: ReportFilterOptions) {
+export async function exportToExcel(entries: TimeEntry[], filters: ReportFilterOptions) {
+  const XLSX = await import('xlsx');
   const detailedData = entries.map((entry, index) => ({
     '#': index + 1,
     'Fecha': entry.work_date,
@@ -2580,7 +2593,8 @@ export function exportToExcel(entries: TimeEntry[], filters: ReportFilterOptions
 
 
 export async function exportToPDF(entries: TimeEntry[], filters: ReportFilterOptions) {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const { jsPDF: jsPDFCtor, autoTable } = await loadPdfModules();
+  const doc = new jsPDFCtor({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const logoBase64 = (await getIsotipoBase64()) || (await getLogoBase64());
   const refCode = `BUG-EXP-${filters.year}-${getMonthNumber(filters.monthName)}`;
 

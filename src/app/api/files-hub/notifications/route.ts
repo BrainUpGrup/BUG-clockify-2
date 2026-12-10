@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireActiveUser } from '@/lib/api-auth';
+import { isManagerRole, requireActiveUser } from '@/lib/api-auth';
+import { emitStorageRealtimeSignal } from '@/lib/realtime-broadcast';
 import {
   simListNotificationsForUser,
   simMarkNotificationsRead,
@@ -54,6 +55,11 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const ids = Array.isArray(body?.ids) ? (body.ids as string[]) : undefined;
     await simMarkNotificationsRead(ids);
+    await emitStorageRealtimeSignal({
+      scope: 'notifications',
+      recipientUserId: profile.id,
+      recipientRole: isManagerRole(profile.role) ? 'coordinator' : 'employee',
+    });
     return NextResponse.json({ ok: true });
   } catch (err: any) {
     return NextResponse.json(

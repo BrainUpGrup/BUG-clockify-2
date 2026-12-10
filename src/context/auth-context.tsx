@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Profile, UserRole } from '@/types/database';
 import { createClient } from '@/lib/supabase/client';
+import { resetRealtimeTopicsCache } from '@/hooks/use-realtime-signal';
 import { MOCK_PROFILES } from '@/lib/mock-data';
 import { SUPER_ADMIN_EMAIL, isSuperAdminEmail } from '@/lib/admin-identity';
 
@@ -623,12 +624,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     await syncServerSession(null);
     persistUser(null);
+    resetRealtimeTopicsCache();
     setUser(null);
     setMustResetPassword(false);
   };
 
   // Cambio rápido de usuario para testing/demo
   const switchDemoUser = (targetProfile: Profile) => {
+    resetRealtimeTopicsCache();
     persistUser(targetProfile);
     setUser(targetProfile);
   };

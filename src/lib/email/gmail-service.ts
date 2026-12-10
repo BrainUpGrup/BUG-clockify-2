@@ -584,3 +584,165 @@ export function generateFileCorrectionEmailHtml(params: {
   return { html, text };
 }
 
+export interface WeeklyQuotaSummaryItem {
+  companyName: string;
+  quotaHours: number;
+  consumedFormatted: string;
+  percentDone: number;
+  deltaFormatted: string;
+  severity: 'over' | 'limit' | 'behind';
+  statusLabel: string;
+}
+
+function escapeHtmlEmail(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Maquetación HTML corporativa "La Abuela" para el resumen semanal de cuotas críticas (DM-01 + DM-13).
+ */
+export function generateWeeklyQuotaSummaryEmailHtml(params: {
+  monthLabel: string;
+  expectedPercent: number;
+  totalCuotaClients: number;
+  criticalItems: WeeklyQuotaSummaryItem[];
+}): { html: string; text: string } {
+  const overCount = params.criticalItems.filter((i) => i.severity === 'over').length;
+  const limitCount = params.criticalItems.filter((i) => i.severity === 'limit').length;
+  const behindCount = params.criticalItems.filter((i) => i.severity === 'behind').length;
+  const expectedRounded = Math.round(params.expectedPercent);
+
+  const rowsHtml = params.criticalItems
+    .slice(0, 40)
+    .map((item) => {
+      const badgeBg =
+        item.severity === 'over'
+          ? '#DC2626'
+          : item.severity === 'limit'
+          ? '#D97706'
+          : '#8E0E75';
+
+      return `
+        <tr style="border-bottom: 1px solid #E5E7EB;">
+          <td style="padding: 11px 14px; font-weight: 700; color: #191654; font-size: 13px;">
+            ${escapeHtmlEmail(item.companyName)}
+          </td>
+          <td style="padding: 11px 14px; font-size: 12px; color: #4B5563; text-align: center; font-variant-numeric: tabular-nums;">
+            ${item.quotaHours}h
+          </td>
+          <td style="padding: 11px 14px; font-size: 12px; font-weight: 700; color: #191654; text-align: center; font-variant-numeric: tabular-nums;">
+            ${escapeHtmlEmail(item.consumedFormatted)} (${item.percentDone}%)
+          </td>
+          <td style="padding: 11px 14px; font-size: 12px; font-weight: 700; color: #4B5563; text-align: center; font-variant-numeric: tabular-nums;">
+            ${escapeHtmlEmail(item.deltaFormatted)}
+          </td>
+          <td style="padding: 11px 14px; text-align: center;">
+            <span style="display: inline-block; padding: 4px 8px; border-radius: 6px; font-size: 10px; font-weight: 800; text-transform: uppercase; color: #FFFFFF; background-color: ${badgeBg};">
+              ${escapeHtmlEmail(item.statusLabel)}
+            </span>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const html = `
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Resumen Semanal de Cuotas Cr&iacute;ticas</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #F8F6FC; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #F8F6FC; padding: 24px 12px;">
+    <tr>
+      <td align="center">
+        <table width="680" cellpadding="0" cellspacing="0" style="max-width: 680px; width: 100%; background-color: #FFFFFF; border-radius: 16px; border: 1px solid #D8CFF0; overflow: hidden; box-shadow: 0 4px 12px rgba(25, 22, 84, 0.06);">
+          <tr>
+            <td style="background: linear-gradient(135deg, #191654 0%, #8E0E75 100%); padding: 24px 28px; color: #FFFFFF;">
+              <div style="font-size: 11px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; color: #E9D5FF; margin-bottom: 4px;">
+                Brain Up Grup &middot; Supervisi&oacute;n Semanal de Bolsas
+              </div>
+              <h1 style="margin: 0; font-size: 20px; font-weight: 900; letter-spacing: -0.4px; text-transform: uppercase; color: #FFFFFF;">
+                Resumen de Cuotas Cr&iacute;ticas &middot; ${escapeHtmlEmail(params.monthLabel)}
+              </h1>
+              <div style="font-size: 12px; color: #F3E8FF; margin-top: 6px;">
+                Ritmo laborable esperado hoy: <strong style="color: #FFFFFF;">${expectedRounded}%</strong> &middot; Clientes en cuota: <strong>${params.totalCuotaClients}</strong>
+              </div>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding: 18px 28px; background-color: #FAF8FE; border-bottom: 1px solid #E5E7EB;">
+              <table width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td align="center" style="padding: 8px; border-right: 1px solid #E5E7EB;">
+                    <div style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: #DC2626;">Pasados</div>
+                    <div style="font-size: 22px; font-weight: 900; color: #DC2626; margin-top: 4px;">${overCount}</div>
+                  </td>
+                  <td align="center" style="padding: 8px; border-right: 1px solid #E5E7EB;">
+                    <div style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: #D97706;">Al L&iacute;mite (&ge;85%)</div>
+                    <div style="font-size: 22px; font-weight: 900; color: #D97706; margin-top: 4px;">${limitCount}</div>
+                  </td>
+                  <td align="center" style="padding: 8px;">
+                    <div style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: #8E0E75;">Retrasadas</div>
+                    <div style="font-size: 22px; font-weight: 900; color: #8E0E75; margin-top: 4px;">${behindCount}</div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding: 24px 28px;">
+              ${
+                params.criticalItems.length === 0
+                  ? '<div style="padding: 24px; background-color: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 12px; text-align: center; color: #065F46; font-weight: 700; font-size: 13px;">Todas las empresas en cuota se mantienen dentro del ritmo esperado sin bolsas pasadas.</div>'
+                  : `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; width: 100%; border: 1px solid #E5E7EB; border-radius: 8px; overflow: hidden;">
+                      <thead>
+                        <tr style="background-color: #F8F6FC; border-bottom: 2px solid #D8CFF0; text-align: left;">
+                          <th style="padding: 10px 14px; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #4B5563;">Empresa</th>
+                          <th style="padding: 10px 14px; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #4B5563; text-align: center;">Cuota</th>
+                          <th style="padding: 10px 14px; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #4B5563; text-align: center;">Consumido</th>
+                          <th style="padding: 10px 14px; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #4B5563; text-align: center;">Balance</th>
+                          <th style="padding: 10px 14px; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #4B5563; text-align: center;">Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody>${rowsHtml}</tbody>
+                    </table>`
+              }
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding: 18px 28px; background-color: #F8F6FC; border-top: 1px solid #D8CFF0; text-align: center; font-size: 11px; color: #6B7280;">
+              Informe semanal autom&aacute;tico emitido exclusivamente al equipo de Coordinaci&oacute;n &middot; Brain Up Clockify
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+  `.trim();
+
+  const textLines = [
+    `RESUMEN SEMANAL DE CUOTAS CRÍTICAS - ${params.monthLabel}`,
+    `Ritmo esperado: ${expectedRounded}% | Pasados: ${overCount} | Al límite: ${limitCount} | Retrasadas: ${behindCount}`,
+    '',
+    ...params.criticalItems.map(
+      (i) =>
+        `- ${i.companyName}: ${i.consumedFormatted} / ${i.quotaHours}h (${i.percentDone}%) · ${i.statusLabel} (${i.deltaFormatted})`
+    ),
+  ];
+
+  return { html, text: textLines.join('\n') };
+}
+
+

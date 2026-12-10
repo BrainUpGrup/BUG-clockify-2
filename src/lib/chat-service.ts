@@ -1,5 +1,6 @@
 import { Channel, ChatMessage } from '@/types/chat';
 import { SEED_CHANNELS, SEED_MESSAGES } from './chat-mock-data';
+import { postLocalRealtimeSignal } from '@/hooks/use-realtime-signal';
 
 const STORAGE_KEY_CHANNELS = 'bug_chat_channels_v1';
 const STORAGE_KEY_MESSAGES = 'bug_chat_messages_v2';
@@ -205,6 +206,7 @@ export class ChatService {
       c.id === channelId ? { ...c, last_message_at: newMsg.created_at } : c
     );
     this.saveStoredChannels(updatedChannels);
+    postLocalRealtimeSignal({ kind: 'chat', scope: 'message', channelId, ts: Date.now() });
 
     return newMsg;
   }
@@ -233,6 +235,7 @@ export class ChatService {
       m.id === messageId ? { ...m, is_completed: isCompleted } : m
     );
     this.saveStoredMessages(updated);
+    postLocalRealtimeSignal({ kind: 'chat', scope: 'action', ts: Date.now() });
   }
 
   /**
@@ -259,6 +262,7 @@ export class ChatService {
       m.id === messageId ? { ...m, is_pinned: isPinned } : m
     );
     this.saveStoredMessages(updated);
+    postLocalRealtimeSignal({ kind: 'chat', scope: 'action', ts: Date.now() });
   }
 
   /**
@@ -297,6 +301,7 @@ export class ChatService {
         : m
     );
     this.saveStoredMessages(updated);
+    postLocalRealtimeSignal({ kind: 'chat', scope: 'action', ts: Date.now() });
   }
 
   /**
@@ -354,6 +359,7 @@ export class ChatService {
     const channels = this.getStoredChannels();
     const updated = [...channels, newChan];
     this.saveStoredChannels(updated);
+    postLocalRealtimeSignal({ kind: 'chat', scope: 'channel', channelId: newChan.id, ts: Date.now() });
 
     return newChan;
   }

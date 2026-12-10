@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireHubAppAccess } from '@/lib/server-hub-permissions';
 import { createDataSupabaseClient } from '@/lib/supabase/server';
+import { emitChatRealtimeSignal } from '@/lib/realtime-broadcast';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -202,6 +203,7 @@ export async function POST(req: NextRequest) {
         }
         return NextResponse.json({ error: error.message }, { status: 500 });
       }
+      await emitChatRealtimeSignal({ scope: 'message', channelId });
       return NextResponse.json({ success: true, tableReady: true, message: data });
     }
 
@@ -232,6 +234,7 @@ export async function POST(req: NextRequest) {
         }
         return NextResponse.json({ error: error.message }, { status: 500 });
       }
+      await emitChatRealtimeSignal({ scope: 'channel', channelId: data?.id });
       return NextResponse.json({ success: true, tableReady: true, channel: data });
     }
 
@@ -282,10 +285,12 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'Acción de actualización inválida.' }, { status: 400 });
     }
 
-    const { error } = await supabase
+    const { data: updatedMsg, error } = await supabase
       .from('messages')
       .update(updatePayload)
-      .eq('id', messageId);
+      .eq('id', messageId)
+      .select('channel_id')
+      .maybeSingle();
 
     if (error) {
       if (isMissingTableError(error)) {
@@ -294,6 +299,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
+    await emitChatRealtimeSignal({ scope: 'action', channelId: updatedMsg?.channel_id });
     return NextResponse.json({ success: true, tableReady: true });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Error actualizando mensaje' }, { status: 500 });

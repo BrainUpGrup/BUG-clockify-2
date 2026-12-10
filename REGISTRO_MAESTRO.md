@@ -3274,3 +3274,53 @@
      - **Ventana Flotante del Temporizador (`FloatingTimerCompanion`):** emerge desde el botón `Pin` de la `Navbar` al abrirse, alterna suavemente entre modo compacto y grande, y vuelve a plegarse en vuelo directo hacia el botón `Pin` al cerrarse (incluso tras arrastrarla a cualquier punto de la pantalla).
      - **Paneles Flotantes de la `Navbar` (`Avisos de Archivos` y `Perfil`):** ambos se despliegan y pliegan de forma simétrica desde y hacia su icono disparador.
 - **Validación y Pruebas:** Compilación TypeScript verificada mediante `npx tsc --noEmit` sin errores y auditoría DM-01 (Cero Emojis) aprobada en todos los archivos creados y modificados.
+
+---
+
+### v4.6.23 • Modularización de Componentes Pesados y Carga Diferida de Librerías (Rendimiento y Compilación)
+- **Fecha:** 2026-12-10
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Revisor Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Carga Diferida de Librerías Pesadas (`src/lib/export-reports.ts`, `src/lib/client-area/exports.ts`):**
+     - Eliminados los `import` estáticos de `xlsx`, `jspdf` y `jspdf-autotable` del paquete inicial de cliente. Ahora se cargan mediante `import()` dinámico bajo demanda únicamente al pulsar exportar Excel o PDF (convirtiendo las funciones de exportación de informes generales, de empresa, empleado y movimientos en asíncronas, manteniendo intacta la separación mensual de PDF de coordinación ya existente).
+  2. **Code-Splitting de Rutas Principales (`src/app/dashboard/coordinator/page.tsx`, `src/app/apps/archivos/page.tsx`, `src/app/apps/taskflow/page.tsx`):**
+     - Migrados a `next/dynamic` los módulos de pestaña/vista (`MonthlyReports`, `CompanyCrud`, `UserManagement`, `HubPermissionsMatrix`, `PmWorkspace`, `EmployeeUploaderView`, `NativeCalendar`, `PostItBoard`, `TaskListView` y `TaskModal`).
+     - En la rama de trabajo `oficina-3d-prueba`, aplicado `next/dynamic(..., { ssr: false })` en `src/app/apps/oficina/page.tsx` para diferir la carga de `Office3DCanvas` (`three`) y `OfficeSeatPanel`.
+  3. **Modularización de `MonthlyReports` (`src/components/coordinator/monthly-reports.tsx`):**
+     - Extraídas las subvistas dinámicas y tipos compartidos a `src/components/coordinator/reports/` (`report-helpers.ts`, `general-stats-view.tsx`, `company-stats-view.tsx`, `employee-stats-view.tsx`).
+  4. **Modularización de `NativeCalendar` (`src/components/taskflow/native-calendar.tsx`):**
+     - Extraídos `ColorStripItem` (`src/components/taskflow/color-strip-item.tsx`), constantes (`src/components/taskflow/views/calendar-constants.ts`) y las 4 vistas cargadas dinámicamente con `next/dynamic` (`week-view.tsx`, `day-view.tsx`, `month-view.tsx`, `year-view.tsx`).
+  5. **Modularización de `PmWorkspace` (`src/components/client-area/pm-workspace.tsx`):**
+     - Dividido por vistas, pestañas y modales bajo demanda en `src/components/client-area/`: `pm-shared.tsx`, `pm-portfolio-view.tsx`, `pm-company-files-tab.tsx`, `pm-company-movements-tab.tsx` (con `import('@/lib/client-area/exports')` al pulsar exportar), `pm-company-profile-tab.tsx` y `pm-republish-modal.tsx`, cargando también dinámicamente `PublishModal`, `FilePreviewModal` y `ClientAccessManager`.
+  6. **Modularización del Panel Super Admin (`src/app/dashboard/admin/page.tsx`):**
+     - Dividido por subpestañas y modales en `src/components/admin/`: `admin-shared.ts`, `admin-users-tab.tsx`, `admin-create-user-tab.tsx`, `admin-audit-tab.tsx`, `admin-health-tab.tsx`, `admin-edit-user-modal.tsx` y `admin-otp-reset-modal.tsx`, cargados mediante `next/dynamic`.
+- **Validación y Pruebas:**
+  - `npx tsc --noEmit` en `main` (`BUG clockify`): 0 errores.
+  - `npx tsc --noEmit` en worktree `oficina-3d-prueba` (`BUG-clockify-oficina-3d`): 0 errores.
+  - `npm run build` (`Next.js 14.2.35`): compilación, linting, validación de tipos y 25/25 páginas generadas sin errores (`/apps/archivos` 2.69 kB, `/dashboard/admin` 6.86 kB, `/dashboard/coordinator` 8.76 kB, `/apps/taskflow` 19 kB).
+  - Auditoría DM-01 (Cero Emojis): aprobada en los archivos intervenidos y modularizados.
+
+---
+
+### v4.7.0 • Cronómetro Multi-Dispositivo en Supabase, WebSockets Reales (Chat & Brain Storage) y Cron Automático de Hosting & Cuotas
+- **Fecha:** 2026-12-10
+- **Autor:** Equipo de Agentes (Jefe + Backend + Frontend + Seguridad + Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Migración SQL y Señalización Realtime Zero-Trust (`migration_v4_7_sync_and_cron.sql`, `src/lib/realtime-broadcast.ts`, `src/app/api/realtime/topics/route.ts`, `src/hooks/use-realtime-signal.ts`):**
+     - Creadas `public.active_timers` (sesión activa del cronómetro por usuario) y `public.automation_job_state` (idempotencia de ejecuciones diarias y semanales de cron), ambas protegidas con políticas RLS `using (false) with check (false)` exclusivas de servidor.
+     - Implementado motor de señalización WebSocket sobre **Supabase Realtime Broadcast** con tópicos opacos firmados mediante HMAC-SHA256 (`GET /api/realtime/topics` exclusivo para usuarios activos y filtrado por rol/usuario), sin exponer contenido de mensajes, nombres de archivos ni correos en el canal WebSocket.
+     - Añadida caché compartida de tópicos en cliente (`resetRealtimeTopicsCache()` al cerrar o cambiar sesión) y multiplexación de suscripciones más soporte local entre pestañas con `BroadcastChannel`.
+  2. **Cronómetro Sincronizado entre Dispositivos (`src/app/api/data/active-timer/route.ts`, `src/context/timer-context.tsx`, `src/app/dashboard/employee/page.tsx`):**
+     - Nuevo endpoint `/api/data/active-timer` (`GET`, `PUT`, `DELETE`) autenticado con `requireHubAppAccess('clockify')` y aislado por `user_id = profile.id`.
+     - Actualizado `TimerProvider` para persistir inicio, cambios de cliente/descripción (con debounce) y detención del cronómetro en `active_timers`, hidratar al instante el contador en otro ordenador o móvil y sincronizar paradas remotas vía WebSocket y recuperación de visibilidad/foco evitando imputaciones duplicadas.
+  3. **WebSockets Reales en Brain Chat y Avisos de Brain Storage (`src/app/apps/chat/page.tsx`, `src/lib/chat-service.ts`, `src/components/navbar.tsx`, `src/components/client-area/pm-workspace.tsx`, API routes de `chat`, `files-hub` y `client-area`):**
+     - Eliminado el polling continuo de 10 s en Brain Chat y 30 s en la campana de avisos de Brain Storage (`Navbar`); sustituidos por escucha WebSocket directa con resincronización al reconectar o recuperar visibilidad (manteniendo intervalo de respaldo únicamente si el WebSocket cae a modo `fallback`).
+     - Emisión automática de señales Realtime desde `/api/data/chat`, `/api/files-hub/internal`, `/api/files-hub/internal/review`, `/api/files-hub/notifications`, `/api/files-hub/portal/[token]/briefing`, `/api/files-hub/portal/[token]/feedback`, `/api/client-area/upload/complete` y `/api/client-area/pm/publish`.
+  4. **Cron Automático Diario de Hosting & Dominios + Resumen Semanal de Cuotas Críticas (`vercel.json`, `src/lib/cron/hosting-and-quota-automation.ts`, `src/app/api/hosting/cron/route.ts`, `src/app/api/notifications/email/route.ts`, `src/lib/email/gmail-service.ts`, `src/components/hosting/hosting-notifications-drawer.tsx`, `.env.example`):**
+     - Añadido `/api/hosting/cron` a `vercel.json` (`15 8 * * *`, junto a `/api/client-area/cron` en `0 8 * * *`), protegido con `Authorization: Bearer CRON_SECRET` (`crypto.timingSafeEqual`) o sesión autenticada de coordinación/admin.
+     - Automatizado el aviso escalonado diario por umbrales de `90 / 60 / 30 / 15 / 7` días en `hosting_services` marcando `notification_stages` tras cada envío real para evitar duplicados, más un botón de ejecución bajo demanda en el panel de alertas de Hosting (`Auto Escalonado`).
+     - Automatizado el envío semanal (lunes en `Europe/Madrid`, deduplicado por semana ISO en `automation_job_state`) de un informe HTML corporativo sin emojis dirigido exclusivamente a coordinadores con las cuotas críticas de clientes (`PASADOS`, `AL LÍMITE >=85%` y `RETRASADAS` respecto al ritmo de días laborables).
+- **Validación y Pruebas:**
+  - `npx tsc --noEmit`: 0 errores.
+  - `npm run build` (`Next.js 14.2.35`): compilación, lint, validación de tipos y 25/25 páginas generadas sin errores, incluyendo `/api/data/active-timer`, `/api/hosting/cron` y `/api/realtime/topics`.
+  - Auditoría DM-01 (Cero Emojis): 0 emojis en los 27 archivos creados y modificados.

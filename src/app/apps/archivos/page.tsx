@@ -1,10 +1,35 @@
 'use client';
 
 import React, { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { Eye } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
-import { EmployeeUploaderView } from '@/components/client-area/employee-uploader-view';
-import { PmWorkspace } from '@/components/client-area/pm-workspace';
+
+function ViewLoader({ label }: { label: string }) {
+  return (
+    <div className="flex-1 min-h-0 flex items-center justify-center">
+      <div className="flex items-center gap-3 px-5 py-3 rounded-2xl bg-white border-2 border-[#D8CFF0] shadow-xs">
+        <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#D8CFF0] border-t-[#8E0E75]" />
+        <span className="text-xs font-extrabold uppercase tracking-wider text-[#191654]">
+          {label}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+const PmWorkspace = dynamic(
+  () => import('@/components/client-area/pm-workspace').then((m) => m.PmWorkspace),
+  { loading: () => <ViewLoader label="Cargando panel de Project Manager..." /> }
+);
+
+const EmployeeUploaderView = dynamic(
+  () =>
+    import('@/components/client-area/employee-uploader-view').then(
+      (m) => m.EmployeeUploaderView
+    ),
+  { loading: () => <ViewLoader label="Cargando zona de envío..." /> }
+);
 
 export default function ArchivosHubPage() {
   const { user, isLoading } = useAuth();

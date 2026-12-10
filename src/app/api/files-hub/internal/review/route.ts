@@ -3,6 +3,7 @@ import { requireActiveUser } from '@/lib/api-auth';
 import { createDataSupabaseClient } from '@/lib/supabase/server';
 import { simReviewWorkFile } from '@/lib/files-portal/simulator-store';
 import { generateFileCorrectionEmailHtml, sendDirectEmail } from '@/lib/email/gmail-service';
+import { emitStorageRealtimeSignal } from '@/lib/realtime-broadcast';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -95,6 +96,13 @@ export async function POST(req: NextRequest) {
         recipient: emailRes.recipient,
       };
     }
+
+    await emitStorageRealtimeSignal({
+      scope: 'files_hub',
+      recipientUserId: result.file.uploaded_by,
+      recipientRole: 'coordinator',
+      companyId: result.file.company_id,
+    });
 
     return NextResponse.json({
       ok: true,

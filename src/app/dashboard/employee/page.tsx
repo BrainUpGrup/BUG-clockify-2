@@ -208,10 +208,23 @@ export default function EmployeeDashboardPage() {
     };
 
     const handleEntrySynced = (e: Event) => {
-      const custom = e as CustomEvent<{ tempId: string; realEntry: TimeEntry }>;
-      if (custom.detail) {
+      const custom = e as CustomEvent<{ tempId: string; realEntry: TimeEntry } | undefined>;
+      if (custom.detail?.tempId && custom.detail?.realEntry) {
         const { tempId, realEntry } = custom.detail;
         setEntries((prev) => prev.map((entry) => (entry.id === tempId ? realEntry : entry)));
+        return;
+      }
+
+      if (isSupabaseConnected) {
+        fetch('/api/data/time-entries?limit=500', { cache: 'no-store' })
+          .then((r) => r.json())
+          .then((json) => {
+            if (json?.success && Array.isArray(json.entries)) {
+              setEntries(json.entries as TimeEntry[]);
+              safeSetLocalStorage(`bug_clockify_cache_entries_${currentUserId}`, json.entries, 200);
+            }
+          })
+          .catch(() => {});
       }
     };
 
@@ -226,7 +239,7 @@ export default function EmployeeDashboardPage() {
       window.removeEventListener('bug_clockify_entry_synced', handleEntrySynced);
       window.removeEventListener('message', handleMessageEvent);
     };
-  }, [user]);
+  }, [user, isSupabaseConnected]);
 
   // Mantener sincronizada la empresa seleccionada con TimerContext (tanto al volver de otra página
   // como cuando cambia desde el widget flotante o Navbar), sin reiniciar nunca el cliente en curso.

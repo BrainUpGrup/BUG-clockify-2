@@ -3,9 +3,6 @@
  * Todas las fechas se presentan en hora oficial Europe/Madrid.
  */
 
-import * as XLSX from 'xlsx';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import { ClientAreaCompany, ClientFileMovement, ClientMovementEventType } from '@/types/client-area';
 import { formatMadridDateTime } from '@/lib/client-area/time';
 
@@ -41,11 +38,12 @@ function sanitizeExcelCell(val: string): string {
   return /^[=+\-@]/.test(s) ? `'${s}` : s;
 }
 
-export function exportMovementsToExcel(params: {
+export async function exportMovementsToExcel(params: {
   company: ClientAreaCompany;
   movements: ClientFileMovement[];
   periodLabel: string;
 }) {
+  const XLSX = await import('xlsx');
   const rows = params.movements.map((m, idx) => ({
     '#': idx + 1,
     'Fecha y hora (Europe/Madrid)': formatMadridDateTime(m.created_at, false),
@@ -85,11 +83,15 @@ export function exportMovementsToExcel(params: {
   XLSX.writeFile(wb, fileName);
 }
 
-export function exportMovementsToPDF(params: {
+export async function exportMovementsToPDF(params: {
   company: ClientAreaCompany;
   movements: ClientFileMovement[];
   periodLabel: string;
 }) {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const indigo: [number, number, number] = [25, 22, 84];
   const purple: [number, number, number] = [142, 14, 117];

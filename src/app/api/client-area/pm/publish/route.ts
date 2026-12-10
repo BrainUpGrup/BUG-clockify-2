@@ -20,6 +20,7 @@ import {
   PublicationPreviewItem,
 } from '@/lib/client-area/email';
 import { ExpiryPreset, ClientPublicationVersion } from '@/types/client-area';
+import { emitStorageRealtimeSignal } from '@/lib/realtime-broadcast';
 
 export const dynamic = 'force-dynamic';
 
@@ -236,6 +237,12 @@ export async function POST(req: NextRequest) {
         },
       });
     }
+
+    await emitStorageRealtimeSignal({
+      scope: 'client_area',
+      recipientRole: 'all',
+      companyId: company.id,
+    });
 
     return NextResponse.json({
       ok: true,

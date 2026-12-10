@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireActiveUser } from '@/lib/api-auth';
 import { validateUploadedFile } from '@/lib/files-portal/security';
+import { emitStorageRealtimeSignal } from '@/lib/realtime-broadcast';
 import { getSimulatedDriveTree, getStorageDiagnostics } from '@/lib/storage/drive-adapter';
 import {
   ensureSimulatorInitialized,
@@ -121,6 +122,11 @@ export async function POST(req: NextRequest) {
         buffer,
         uploadedByContact: contactName || profile.full_name || 'Agencia Brain Up',
       });
+      await emitStorageRealtimeSignal({
+        scope: 'files_hub',
+        recipientRole: 'coordinator',
+        companyId: companyId || 'demo-company-brainup-001',
+      });
       return NextResponse.json({ ok: true, briefing: savedBriefing, isBriefing: true }, { status: 201 });
     }
 
@@ -137,6 +143,11 @@ export async function POST(req: NextRequest) {
       replaceWorkFileId,
     });
 
+    await emitStorageRealtimeSignal({
+      scope: 'files_hub',
+      recipientRole: 'coordinator',
+      companyId: saved.company_id,
+    });
     return NextResponse.json({ ok: true, file: saved }, { status: 201 });
   } catch (err: any) {
     console.error('Error en POST /api/files-hub/internal:', err);
@@ -177,6 +188,11 @@ export async function DELETE(req: NextRequest) {
     }
 
     await simDeleteInternalFile(id);
+    await emitStorageRealtimeSignal({
+      scope: 'files_hub',
+      recipientRole: 'all',
+      companyId: target.company_id,
+    });
     return NextResponse.json({ ok: true });
   } catch (err: any) {
     console.error('Error en DELETE /api/files-hub/internal:', err);

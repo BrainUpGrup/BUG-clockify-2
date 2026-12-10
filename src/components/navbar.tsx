@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
 import { isSuperAdminEmail } from '@/lib/admin-identity';
+import { useRealtimeSignal } from '@/hooks/use-realtime-signal';
 import { 
   Clock, 
   BarChart3, 
@@ -352,16 +353,51 @@ export function Navbar() {
     }
   }, [user]);
 
+  const storageSocketStatus = useRealtimeSignal({
+    userId: user?.id,
+    channelKey: 'storage',
+    enabled: Boolean(user?.id),
+    onSignal: () => {
+      loadFileNotifications();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('bug_storage_realtime_sync'));
+      }
+    },
+    onReconnect: () => {
+      loadFileNotifications();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('bug_storage_realtime_sync'));
+      }
+    },
+  });
+
   React.useEffect(() => {
     loadFileNotifications();
-    const timer = setInterval(loadFileNotifications, 30000);
     const onHubUpdate = () => loadFileNotifications();
-    window.addEventListener('bug_files_hub_updated', onHubUpdate);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener('bug_files_hub_updated', onHubUpdate);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        loadFileNotifications();
+      }
     };
-  }, [loadFileNotifications, pathname]);
+    window.addEventListener('bug_files_hub_updated', onHubUpdate);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    // Respaldo conservador únicamente cuando el WebSocket no está suscrito
+    const timer =
+      storageSocketStatus === 'fallback'
+        ? setInterval(() => {
+            if (document.visibilityState === 'visible') {
+              loadFileNotifications();
+            }
+          }, 60000)
+        : null;
+
+    return () => {
+      if (timer) clearInterval(timer);
+      window.removeEventListener('bug_files_hub_updated', onHubUpdate);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [loadFileNotifications, pathname, storageSocketStatus]);
 
   const markAllFileNotificationsRead = async () => {
     try {

@@ -23,6 +23,7 @@ import {
   buildPmActivityEmail,
   dispatchClientAreaEmail,
 } from '@/lib/client-area/email';
+import { emitStorageRealtimeSignal } from '@/lib/realtime-broadcast';
 
 export const dynamic = 'force-dynamic';
 
@@ -210,6 +211,12 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      await emitStorageRealtimeSignal({
+        scope: 'client_area',
+        recipientRole: 'coordinator',
+        companyId: company.id,
+      });
+
       return NextResponse.json({ ok: true, version });
     }
 
@@ -249,6 +256,12 @@ export async function POST(req: NextRequest) {
             : 'Archivo enviado a la cola privada de Project Manager',
         relative_path: validation.sanitizedRelativePath,
       },
+    });
+
+    await emitStorageRealtimeSignal({
+      scope: 'client_area',
+      recipientRole: 'coordinator',
+      companyId: company.id,
     });
 
     return NextResponse.json({

@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, Suspense, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
 import { useNotifications } from '@/context/notifications-context';
 import { useLayoutCollapse } from '@/context/layout-collapse-context';
+import { useRealtimeSignal } from '@/hooks/use-realtime-signal';
 import { MOCK_COMPANIES, MOCK_PROFILES } from '@/lib/mock-data';
 import { Company, Profile } from '@/types/database';
 import { Channel, ChatMessage } from '@/types/chat';
@@ -21,7 +22,7 @@ import { flagAccessDenied } from '@/lib/feedback';
 function BrainUpChatContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, isSupabaseConnected } = useAuth();
   const { addNotification } = useNotifications();
   const { isLayoutCollapsed } = useLayoutCollapse();
 
@@ -146,7 +147,7 @@ function BrainUpChatContent() {
   }, [selectedChannelId]);
 
   // Recargar todos los action items y fijados en paralelo (1 sola consulta, sin N+1)
-  const refreshGlobalItems = async () => {
+  const refreshGlobalItems = useCallback(async () => {
     try {
       const [actions, allChans, pinned] = await Promise.all([
         ChatService.getActionItems(user?.id),
@@ -160,25 +161,63 @@ function BrainUpChatContent() {
     } catch (err) {
       console.warn('Error refreshing global chat items:', err);
     }
-  };
+  }, [user?.id]);
 
   useEffect(() => {
     refreshGlobalItems();
-  }, [selectedChannelId]);
+  }, [selectedChannelId, refreshGlobalItems]);
 
-  // Sincronización periódica segura a través de /api/data/chat (compatible con Zero-Trust RLS)
-  useEffect(() => {
-    if (!user) return;
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      if (selectedChannelId) {
-        ChatService.getMessages(selectedChannelId).then(setMessages).catch(() => {});
+  const selectedChannelIdRef = useRef<string | null>(selectedChannelId);
+  selectedChannelIdRef.current = selectedChannelId;
+
+  const syncChatFromSignal = useCallback(
+    (targetChannelId?: string) => {
+      const activeId = selectedChannelIdRef.current;
+      if (activeId && (!targetChannelId || targetChannelId === activeId)) {
+        ChatService.getMessages(activeId).then(setMessages).catch(() => {});
       }
       refreshGlobalItems();
-    }, 10000);
+    },
+    [refreshGlobalItems]
+  );
 
-    return () => clearInterval(interval);
-  }, [selectedChannelId, user]);
+  // Entrega instantánea WebSocket por Supabase Realtime (cero polling mientras está suscrito)
+  const chatSocketStatus = useRealtimeSignal({
+    userId: user?.id,
+    channelKey: 'chat',
+    enabled: Boolean(user?.id),
+    onSignal: (payload) => {
+      syncChatFromSignal(payload.channelId);
+    },
+    onReconnect: () => {
+      syncChatFromSignal();
+    },
+  });
+
+  // Resincronizar al recuperar visibilidad o foco; respaldo periódico solo si WebSocket está en modo fallback
+  useEffect(() => {
+    if (!user) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncChatFromSignal();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    let fallbackInterval: ReturnType<typeof setInterval> | null = null;
+    if (chatSocketStatus === 'fallback') {
+      fallbackInterval = setInterval(() => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+          syncChatFromSignal();
+        }
+      }, 45000);
+    }
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (fallbackInterval) clearInterval(fallbackInterval);
+    };
+  }, [user, chatSocketStatus, syncChatFromSignal]);
 
   // Manejar selección de canal
   const handleSelectChannel = (channelId: string) => {

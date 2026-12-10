@@ -3,6 +3,10 @@
     {
       "path": "/api/client-area/cron",
       "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/hosting/cron",
+      "schedule": "15 8 * * *"
     }
   ]
 }

@@ -7,6 +7,7 @@ import {
   simGetPortalByToken,
   simRecordClientDeliverableFeedback,
 } from '@/lib/files-portal/simulator-store';
+import { emitStorageRealtimeSignal } from '@/lib/realtime-broadcast';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -55,6 +56,12 @@ export async function POST(
       deliverableId,
       feedbackStatus,
       feedbackNote,
+    });
+
+    await emitStorageRealtimeSignal({
+      scope: 'files_hub',
+      recipientRole: 'coordinator',
+      companyId: portal.companyId,
     });
 
     return NextResponse.json({ ok: true, deliverable: updated });

@@ -7,6 +7,10 @@ import {
   generateHostingAlertsEmailHtml, 
   generateSingleServiceAlertEmailHtml 
 } from '@/lib/email/gmail-service';
+import {
+  runStagedHostingCron,
+  runWeeklyQuotaSummaryCron,
+} from '@/lib/cron/hosting-and-quota-automation';
 import { HostingAlert, HostingService } from '@/types/hosting';
 
 /**
@@ -138,6 +142,26 @@ export async function POST(req: NextRequest) {
 
       const result = await sendCoordinatorEmail({ subject, html, text: message });
       return NextResponse.json(result);
+    }
+
+    // 5. Ejecución bajo demanda del envío escalonado automático (90/60/30/15/7 días)
+    if (action === 'hosting_staged_auto') {
+      const result = await runStagedHostingCron({
+        markWhenSimulated: Boolean(body.markWhenSimulated),
+      });
+      return NextResponse.json({
+        success: result.emailSent || result.pendingAlertsCount === 0,
+        ...result,
+      });
+    }
+
+    // 6. Ejecución bajo demanda del resumen semanal de cuotas críticas
+    if (action === 'quota_weekly_summary') {
+      const result = await runWeeklyQuotaSummaryCron({ force: true });
+      return NextResponse.json({
+        success: result.emailSent || result.criticalCount === 0,
+        ...result,
+      });
     }
 
     return NextResponse.json({ error: 'Acción no reconocida.' }, { status: 400 });

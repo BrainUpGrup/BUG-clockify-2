@@ -3,6 +3,7 @@
 import React, { useState, useEffect, Suspense, useMemo, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useAuth } from '@/context/auth-context';
 import { useTimer } from '@/context/timer-context';
 import { MOCK_COMPANIES, MOCK_PROFILES } from '@/lib/mock-data';
@@ -18,11 +19,48 @@ import {
   DEFAULT_TASK_LISTS,
   downloadAllEventsIcs 
 } from '@/lib/calendar-export';
-import { NativeCalendar } from '@/components/taskflow/native-calendar';
-import { PostItBoard } from '@/components/taskflow/post-it-board';
-import { TaskListView } from '@/components/taskflow/task-list-view';
-import { TaskModal } from '@/components/taskflow/task-modal';
 import { PostItItem } from '@/types/postit';
+
+const NativeCalendar = dynamic(
+  () => import('@/components/taskflow/native-calendar').then((m) => m.NativeCalendar),
+  {
+    loading: () => (
+      <div className="flex-1 min-h-0 flex items-center justify-center bg-white rounded-2xl border-2 border-[#D8CFF0]">
+        <span className="text-xs font-bold uppercase tracking-wider text-[#8E0E75]">
+          Cargando calendario...
+        </span>
+      </div>
+    ),
+  }
+);
+const PostItBoard = dynamic(
+  () => import('@/components/taskflow/post-it-board').then((m) => m.PostItBoard),
+  {
+    loading: () => (
+      <div className="flex-1 min-h-0 flex items-center justify-center bg-white rounded-2xl border-2 border-[#D8CFF0]">
+        <span className="text-xs font-bold uppercase tracking-wider text-[#8E0E75]">
+          Cargando mural de post-its...
+        </span>
+      </div>
+    ),
+  }
+);
+const TaskListView = dynamic(
+  () => import('@/components/taskflow/task-list-view').then((m) => m.TaskListView),
+  {
+    loading: () => (
+      <div className="flex-1 min-h-0 flex items-center justify-center bg-white rounded-2xl border-2 border-[#D8CFF0]">
+        <span className="text-xs font-bold uppercase tracking-wider text-[#8E0E75]">
+          Cargando listado...
+        </span>
+      </div>
+    ),
+  }
+);
+const TaskModal = dynamic(
+  () => import('@/components/taskflow/task-modal').then((m) => m.TaskModal),
+  { ssr: false }
+);
 import { useNotifications } from '@/context/notifications-context';
 import { 
   CheckSquare, 
@@ -1027,19 +1065,21 @@ function TaskFlowContent() {
 
       </main>
 
-      {/* Modal Unificado de Creación y Edición */}
-      <TaskModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        onSave={handleSaveItem}
-        editingItem={editingItem}
-        defaultDate={modalDefaultDate}
-        companies={companies}
-        profiles={profiles}
-        currentUserName={currentUserName}
-        taskLists={taskLists}
-        onCreateList={handleCreateList}
-      />
+      {/* Modal Unificado de Creación y Edición (carga diferida al abrir) */}
+      {isModalOpen && (
+        <TaskModal
+          isOpen={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+          onSave={handleSaveItem}
+          editingItem={editingItem}
+          defaultDate={modalDefaultDate}
+          companies={companies}
+          profiles={profiles}
+          currentUserName={currentUserName}
+          taskLists={taskLists}
+          onCreateList={handleCreateList}
+        />
+      )}
     </div>
   );
 }
