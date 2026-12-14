@@ -12,10 +12,10 @@ export const dynamic = 'force-dynamic';
  */
 export async function PUT(
   req: NextRequest,
-  context: { params: { uploadId: string } }
+  context: { params: Promise<{ uploadId: string }> }
 ) {
   try {
-    const uploadId = context.params.uploadId;
+    const { uploadId } = await context.params;
     const pending = getPendingLocalUpload(uploadId);
     if (!pending) {
       return NextResponse.json({ error: 'Sesión de subida no encontrada o caducada.' }, { status: 404 });

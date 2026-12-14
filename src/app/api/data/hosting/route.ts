@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireHubAppAccess } from '@/lib/server-hub-permissions';
 import { createDataSupabaseClient } from '@/lib/supabase/server';
+import { INITIAL_HOSTING_SERVICES } from '@/lib/hosting-seed-data';
+import { toSupabaseHostingPayload } from '@/lib/hosting-helpers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -8,6 +10,7 @@ export const dynamic = 'force-dynamic';
 /**
  * GET /api/data/hosting
  * Devuelve servicios de hosting/dominios ordenados por fecha de expiración.
+ * Si la tabla está vacía, siembra en el servidor los 153 servicios iniciales (sin incluir 90 KB en el bundle cliente).
  */
 export async function GET(req: NextRequest) {
   const { errorResponse } = await requireHubAppAccess(req, 'hosting');
@@ -27,7 +30,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ success: true, services: data || [] });
+  if (!data || data.length === 0) {
+    const payloads = INITIAL_HOSTING_SERVICES.map(toSupabaseHostingPayload);
+    const chunkSize = 50;
+    for (let i = 0; i < payloads.length; i += chunkSize) {
+      await supabase.from('hosting_services').upsert(payloads.slice(i, i + chunkSize));
+    }
+    return NextResponse.json({ success: true, services: INITIAL_HOSTING_SERVICES, seeded: true });
+  }
+
+  return NextResponse.json({ success: true, services: data });
 }
 
 /**

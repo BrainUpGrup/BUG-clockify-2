@@ -1,8 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createAdminSupabaseClient } from '@/lib/supabase/server';
+import {
+  checkRateLimit,
+  getClientIp,
+  recordFailedAttempt,
+} from '@/lib/security/rate-limit';
 
-const VALID_INVITE_CODES = new Set(['brainup', 'brainupgrup']);
+function getAllowedInviteCodes(): Set<string> {
+  const fromEnv = process.env.REGISTRATION_INVITE_CODES?.trim();
+  const rawList = fromEnv ? fromEnv.split(',') : ['brainup', 'brainupgrup'];
+  return new Set(rawList.map((c) => c.trim().toLowerCase()).filter(Boolean));
+}
 
 function getAnonSupabaseClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -20,6 +29,16 @@ function getAnonSupabaseClient() {
  */
 export async function POST(req: NextRequest) {
   try {
+    const clientIp = getClientIp(req);
+    const regRateKey = `register:${clientIp}`;
+    const regRate = await checkRateLimit(regRateKey, { maxAttempts: 5, windowMs: 10 * 60 * 1000 });
+    if (regRate.blocked) {
+      return NextResponse.json(
+        { error: `Demasiadas solicitudes de registro. Inténtalo de nuevo en ${regRate.remainingSeconds} segundos.` },
+        { status: 429 }
+      );
+    }
+
     const body = await req.json();
     const fullName = String(body?.fullName || '').trim();
     const email = String(body?.email || '').trim().toLowerCase();
@@ -27,7 +46,8 @@ export async function POST(req: NextRequest) {
     const department = String(body?.department || 'Creatividad & Operaciones').trim();
     const inviteToken = String(body?.inviteToken || '').trim().toLowerCase();
 
-    if (!VALID_INVITE_CODES.has(inviteToken)) {
+    if (!getAllowedInviteCodes().has(inviteToken)) {
+      await recordFailedAttempt(regRateKey, { windowMs: 10 * 60 * 1000 });
       return NextResponse.json(
         { error: 'Se requiere un enlace oficial de invitación válido de coordinación.' },
         { status: 403 }

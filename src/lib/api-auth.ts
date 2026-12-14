@@ -47,7 +47,7 @@ export async function requireActiveUser(req?: NextRequest): Promise<Authenticate
     // 2. Fallback: Sesión nativa JWT de Supabase Auth
     let user: { id: string; email?: string } | null = null;
     try {
-      const supabase = createServerSupabaseClient();
+      const supabase = await createServerSupabaseClient();
       const { data, error: authError } = await supabase.auth.getUser();
       if (!authError && data?.user) {
         user = data.user;

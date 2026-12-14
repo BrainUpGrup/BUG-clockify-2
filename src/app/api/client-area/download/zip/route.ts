@@ -13,6 +13,8 @@ import { buildZipBuffer, ZipEntryInput } from '@/lib/client-area/zip-stream';
 import { isVersionExpired } from '@/lib/client-area/time';
 
 export const dynamic = 'force-dynamic';
+const MAX_ZIP_FILES = 60;
+const MAX_ZIP_TOTAL_BYTES = 200 * 1024 * 1024;
 
 /**
  * POST /api/client-area/download/zip
@@ -68,9 +70,25 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (selected.length > MAX_ZIP_FILES) {
+      return NextResponse.json(
+        { error: `El paquete ZIP admite un máximo de ${MAX_ZIP_FILES} archivos por descarga.` },
+        { status: 413 }
+      );
+    }
+
+    const declaredBytes = selected.reduce((sum, v) => sum + (Number(v.size_bytes) || 0), 0);
+    if (declaredBytes > MAX_ZIP_TOTAL_BYTES) {
+      return NextResponse.json(
+        { error: 'El tamaño acumulado supera el límite de 200 MB por descarga ZIP. Descarga por subcarpetas.' },
+        { status: 413 }
+      );
+    }
+
     const zipEntries: ZipEntryInput[] = [];
     const includedVersions = [];
     const nowIso = new Date().toISOString();
+    let accumulatedBytes = 0;
 
     for (const ver of selected) {
       const buf = await readV3DriveFileBuffer({
@@ -79,6 +97,14 @@ export async function POST(req: NextRequest) {
         localRelFolder: ver.drive_folder_path,
       });
       if (!buf) continue;
+
+      accumulatedBytes += buf.byteLength;
+      if (accumulatedBytes > MAX_ZIP_TOTAL_BYTES) {
+        return NextResponse.json(
+          { error: 'El tamaño real de los archivos supera el límite de 200 MB por descarga ZIP.' },
+          { status: 413 }
+        );
+      }
 
       const folderLabel = buildFolderPathLabel(ver.folder_id, folders).replace(/\s*\/\s*/g, '/');
       zipEntries.push({

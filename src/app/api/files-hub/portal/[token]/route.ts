@@ -9,6 +9,12 @@ import {
   simGetPortalByToken,
   simVerifyPortalPin,
 } from '@/lib/files-portal/simulator-store';
+import {
+  checkRateLimit,
+  getClientIp,
+  recordFailedAttempt,
+  resetFailedAttempts,
+} from '@/lib/security/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -20,9 +26,10 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(
   req: NextRequest,
-  { params }: { params: { token: string } }
+  context: { params: Promise<{ token: string }> }
 ) {
-  const token = (params.token || '').trim();
+  const resolvedParams = await context.params;
+  const token = (resolvedParams.token || '').trim();
   const portal = await simGetPortalByToken(token);
 
   if (!portal.exists || !portal.companyId) {
@@ -79,9 +86,10 @@ export async function GET(
  */
 export async function POST(
   req: NextRequest,
-  { params }: { params: { token: string } }
+  context: { params: Promise<{ token: string }> }
 ) {
-  const token = (params.token || '').trim();
+  const resolvedParams = await context.params;
+  const token = (resolvedParams.token || '').trim();
   try {
     const body = await req.json();
     const pin = String(body?.pin || '').trim();
@@ -90,13 +98,26 @@ export async function POST(
       return NextResponse.json({ ok: false, error: 'Introduce tu código PIN de acceso.' }, { status: 400 });
     }
 
+    const clientIp = getClientIp(req);
+    const pinRateKey = `portal_pin:${token}|${clientIp}`;
+    const pinRate = await checkRateLimit(pinRateKey, { maxAttempts: 5, windowMs: 5 * 60 * 1000 });
+    if (pinRate.blocked) {
+      return NextResponse.json(
+        { ok: false, error: `Demasiados intentos de PIN. Espera ${pinRate.remainingSeconds} segundos.` },
+        { status: 429 }
+      );
+    }
+
     const result = await simVerifyPortalPin(token, pin);
     if (!result.ok || !result.companyId) {
+      await recordFailedAttempt(pinRateKey, { windowMs: 5 * 60 * 1000 });
       return NextResponse.json(
         { ok: false, error: result.error || 'Acceso denegado.' },
         { status: 401 }
       );
     }
+
+    await resetFailedAttempts(pinRateKey);
 
     const signedCookie = await signClientPortalSession({
       companyId: result.companyId,

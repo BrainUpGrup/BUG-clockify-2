@@ -158,6 +158,15 @@ function createGmailTransporter(): ReturnType<typeof nodemailer.createTransport>
   return cachedTransporter;
 }
 
+function escapeHtmlEmail(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /**
  * Maquetación HTML corporativa "La Abuela" para el resumen de alertas de Hosting & Dominios.
  * Cumple DM-01 (Cero emojis), DM-13 (Paleta corporativa: #191654, #8E0E75, #F8F6FC, #D8CFF0).
@@ -187,16 +196,16 @@ export function generateHostingAlertsEmailHtml(
       return `
         <tr style="border-bottom: 1px solid #E5E7EB;">
           <td style="padding: 12px 14px; font-weight: 700; color: #1F2937; font-size: 13px;">
-            ${a.service.name}
+            ${escapeHtmlEmail(a.service.name)}
             <div style="font-size: 11px; color: #6B7280; font-weight: 400; margin-top: 2px;">
-              Tipo: ${a.service.service_type} &middot; Prov: ${a.service.provider || 'Cdmon'}
+              Tipo: ${escapeHtmlEmail(a.service.service_type)} &middot; Prov: ${escapeHtmlEmail(a.service.provider || 'Cdmon')}
             </div>
           </td>
           <td style="padding: 12px 14px; color: #4B5563; font-size: 12px; font-weight: 600;">
-            ${a.service.client_name || 'Sin asignar'}
+            ${escapeHtmlEmail(a.service.client_name || 'Sin asignar')}
           </td>
           <td style="padding: 12px 14px; color: #374151; font-size: 12px; font-family: monospace;">
-            ${a.service.expiration_date.split('-').reverse().join('/')}
+            ${escapeHtmlEmail(a.service.expiration_date.split('-').reverse().join('/'))}
           </td>
           <td style="padding: 12px 14px; text-align: center;">
             <span style="display: inline-block; padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 800; text-transform: uppercase; color: #FFFFFF; background-color: ${badgeBg};">
@@ -237,7 +246,7 @@ export function generateHostingAlertsEmailHtml(
                       Centro de Notificaciones &amp; Renovaciones
                     </h1>
                     <div style="font-size: 12px; color: #F3E8FF; margin-top: 6px;">
-                      Filtro aplicado: <strong style="color: #FFFFFF;">${stageLabel}</strong> &middot; Notificaci&oacute;n confidencial para Coordinadores
+                      Filtro aplicado: <strong style="color: #FFFFFF;">${escapeHtmlEmail(stageLabel)}</strong> &middot; Notificaci&oacute;n confidencial para Coordinadores
                     </div>
                   </td>
                   <td align="right" valign="middle">
@@ -360,7 +369,7 @@ export function generateSingleServiceAlertEmailHtml(
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <title>Alerta Crítica: ${service.name}</title>
+  <title>Alerta Crítica: ${escapeHtmlEmail(service.name)}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #F8F6FC; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #F8F6FC; padding: 24px 12px;">
@@ -375,10 +384,10 @@ export function generateSingleServiceAlertEmailHtml(
                 Alerta Cr&iacute;tica de Coordinaci&oacute;n
               </div>
               <h1 style="margin: 0; font-size: 20px; font-weight: 900; letter-spacing: -0.5px; text-transform: uppercase; color: #FFFFFF;">
-                ${service.name}
+                ${escapeHtmlEmail(service.name)}
               </h1>
               <div style="font-size: 12px; color: #F3E8FF; margin-top: 6px;">
-                Cliente asignado: <strong style="color: #FFFFFF;">${service.client_name || 'No asignado'}</strong>
+                Cliente asignado: <strong style="color: #FFFFFF;">${escapeHtmlEmail(service.client_name || 'No asignado')}</strong>
               </div>
             </td>
           </tr>
@@ -619,11 +628,11 @@ export function generateFileCorrectionEmailHtml(params: {
         <h2 style="margin: 0; font-size: 16px;">Corrección Requerida en Archivo • Brain Up IaiaHub</h2>
       </div>
       <div style="padding: 16px 4px; color: #292929; font-size: 14px; line-height: 1.5;">
-        <p style="margin-top: 0;">Hola <strong>${params.workerName}</strong>,</p>
-        <p><strong>${params.reviewerName}</strong> ha revisado tu entrega para <strong>${params.companyName}</strong> y solicita una corrección antes de validarla:</p>
+        <p style="margin-top: 0;">Hola <strong>${escapeHtmlEmail(params.workerName)}</strong>,</p>
+        <p><strong>${escapeHtmlEmail(params.reviewerName)}</strong> ha revisado tu entrega para <strong>${escapeHtmlEmail(params.companyName)}</strong> y solicita una corrección antes de validarla:</p>
         <div style="background: #FFFFFF; border-left: 4px solid #DC2626; padding: 12px 14px; border-radius: 6px; margin: 12px 0;">
-          <div style="font-size: 12px; color: #6B7280; margin-bottom: 4px;">Pieza: <strong>${params.fileTitle}</strong> (${params.fileName})</div>
-          <div style="font-size: 14px; color: #991B1B; font-weight: bold;">"${params.reason}"</div>
+          <div style="font-size: 12px; color: #6B7280; margin-bottom: 4px;">Pieza: <strong>${escapeHtmlEmail(params.fileTitle)}</strong> (${escapeHtmlEmail(params.fileName)})</div>
+          <div style="font-size: 14px; color: #991B1B; font-weight: bold;">"${escapeHtmlEmail(params.reason)}"</div>
         </div>
         <p style="margin-bottom: 0;">Accede al módulo <strong>Brain Storage & Entregables</strong> en IaiaHub para subir la nueva versión corregida.</p>
       </div>
@@ -642,15 +651,6 @@ export interface WeeklyQuotaSummaryItem {
   deltaFormatted: string;
   severity: 'over' | 'limit' | 'behind';
   statusLabel: string;
-}
-
-function escapeHtmlEmail(str: string): string {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 /**

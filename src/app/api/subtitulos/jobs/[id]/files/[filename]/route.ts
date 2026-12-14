@@ -1,28 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { subtitulosClient, SubtitulosApiError } from '@/lib/subtitulos-client';
-import { requireActiveUser } from '@/lib/api-auth';
+import { requireHubAppAccess } from '@/lib/server-hub-permissions';
 
 export const dynamic = 'force-dynamic';
 
 interface RouteContext {
-  params: {
+  params: Promise<{
     id: string;
     filename: string;
-  };
+  }>;
 }
 
-export async function GET(req: NextRequest, { params }: RouteContext) {
-  const { errorResponse } = await requireActiveUser(req);
+export async function GET(req: NextRequest, context: RouteContext) {
+  const { errorResponse } = await requireHubAppAccess(req, 'subtitulos');
   if (errorResponse) return errorResponse;
 
   try {
-    const upstreamRes = await subtitulosClient.fetchFileResponse(params.id, params.filename);
+    const { id, filename } = await context.params;
+    const upstreamRes = await subtitulosClient.fetchFileResponse(id, filename);
 
     const headers = new Headers();
     const contentType = upstreamRes.headers.get('content-type') || 'application/octet-stream';
     const contentDisposition =
       upstreamRes.headers.get('content-disposition') ||
-      `attachment; filename="${params.filename}"`;
+      `attachment; filename="${filename}"`;
     const contentLength = upstreamRes.headers.get('content-length');
 
     headers.set('Content-Type', contentType);

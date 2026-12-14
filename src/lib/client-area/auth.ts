@@ -4,6 +4,7 @@
  */
 
 import { ClientAreaSessionPayload } from '@/types/client-area';
+import { resolveServerHmacSecret } from '@/lib/auth/session-secret';
 import { sanitizeStorageName } from '@/lib/files-portal/security';
 
 export const CLIENT_AREA_COOKIE_NAME = 'iaiahub_client_area_session';
@@ -322,13 +323,7 @@ function base64UrlToUint8(base64url: string): Uint8Array {
 }
 
 function getClientAreaSecret(): string {
-  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim() !== '') {
-    return `iaiahub_client_area_v3:${process.env.SESSION_SECRET.trim()}`;
-  }
-  if (process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY.trim() !== '') {
-    return `iaiahub_client_area_v3:${process.env.SUPABASE_SERVICE_ROLE_KEY.trim()}`;
-  }
-  return 'iaiahub_client_area_v3:brainup-grup-isolated-client-secret-2026';
+  return resolveServerHmacSecret('iaiahub_client_area_v3');
 }
 
 async function getClientAreaHmacKey(usage: 'sign' | 'verify'): Promise<CryptoKey> {

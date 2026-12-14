@@ -29,9 +29,9 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(
   req: NextRequest,
-  context: { params: { versionId: string } }
+  context: { params: Promise<{ versionId: string }> }
 ) {
-  const versionId = context.params.versionId;
+  const { versionId } = await context.params;
   const disposition = req.nextUrl.searchParams.get('disposition') === 'inline' ? 'inline' : 'attachment';
   const source = req.nextUrl.searchParams.get('source') === 'queue' ? 'queue' : 'publication';
 
@@ -55,13 +55,19 @@ export async function GET(
     }
 
     const headers = new Headers();
-    headers.set('Content-Type', qItem.mime_type || 'application/octet-stream');
+    const qMime = qItem.mime_type || 'application/octet-stream';
+    const isQueueSvg = qMime.toLowerCase().includes('svg') || qItem.file_name.toLowerCase().endsWith('.svg');
+    const safeQueueDisposition = isQueueSvg ? 'attachment' : disposition;
+    headers.set('Content-Type', isQueueSvg ? 'image/svg+xml' : qMime);
     headers.set(
       'Content-Disposition',
-      `${disposition}; filename="${encodeURIComponent(qItem.file_name)}"; filename*=UTF-8''${encodeURIComponent(qItem.file_name)}`
+      `${safeQueueDisposition}; filename="${encodeURIComponent(qItem.file_name)}"; filename*=UTF-8''${encodeURIComponent(qItem.file_name)}`
     );
     headers.set('Cache-Control', 'private, no-store');
     headers.set('X-Content-Type-Options', 'nosniff');
+    if (isQueueSvg) {
+      headers.set('Content-Security-Policy', "sandbox; default-src 'none'");
+    }
     if (streamRes.contentLength) headers.set('Content-Length', String(streamRes.contentLength));
 
     return new NextResponse(streamRes.stream, { status: 200, headers });
@@ -308,17 +314,20 @@ export async function GET(
   }
 
   const headers = new Headers();
-  const safeMime =
-    (version.mime_type || '').toLowerCase().includes('svg') && disposition === 'inline'
-      ? 'image/svg+xml'
-      : version.mime_type || 'application/octet-stream';
+  const rawMime = version.mime_type || 'application/octet-stream';
+  const isSvg = rawMime.toLowerCase().includes('svg') || version.file_name.toLowerCase().endsWith('.svg');
+  const safeDisposition = isSvg ? 'attachment' : disposition;
+  const safeMime = isSvg ? 'image/svg+xml' : rawMime;
   headers.set('Content-Type', safeMime);
   headers.set(
     'Content-Disposition',
-    `${disposition}; filename="${encodeURIComponent(version.file_name)}"; filename*=UTF-8''${encodeURIComponent(version.file_name)}`
+    `${safeDisposition}; filename="${encodeURIComponent(version.file_name)}"; filename*=UTF-8''${encodeURIComponent(version.file_name)}`
   );
   headers.set('Cache-Control', 'private, no-store');
   headers.set('X-Content-Type-Options', 'nosniff');
+  if (isSvg) {
+    headers.set('Content-Security-Policy', "sandbox; default-src 'none'");
+  }
   if (streamRes.contentLength) {
     headers.set('Content-Length', String(streamRes.contentLength));
   }

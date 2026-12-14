@@ -3,7 +3,7 @@ import { UserRole } from '@/types/database';
 
 /** Usuario del Hub autenticado por cookie de Supabase (Route Handlers). */
 export async function getHubUser(): Promise<{ id: string; role: UserRole } | null> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();

@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { subtitulosClient, SubtitulosApiError } from '@/lib/subtitulos-client';
-import { requireActiveUser } from '@/lib/api-auth';
+import { requireHubAppAccess } from '@/lib/server-hub-permissions';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const { errorResponse } = await requireActiveUser(req);
+  const { errorResponse } = await requireHubAppAccess(req, 'subtitulos');
   if (errorResponse) return errorResponse;
 
   try {
@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const { errorResponse } = await requireActiveUser(req);
+  const { errorResponse } = await requireHubAppAccess(req, 'subtitulos');
   if (errorResponse) return errorResponse;
 
   try {

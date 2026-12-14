@@ -21,10 +21,11 @@ type AllowedScope = 'internal' | 'internal_version' | 'client_deliverable' | 'cl
  */
 export async function GET(
   req: NextRequest,
-  { params }: { params: { scope: string; id: string } }
+  context: { params: Promise<{ scope: string; id: string }> }
 ) {
-  const scope = params.scope as AllowedScope;
-  const id = params.id;
+  const resolvedParams = await context.params;
+  const scope = resolvedParams.scope as AllowedScope;
+  const id = resolvedParams.id;
   const isDownload = req.nextUrl.searchParams.get('download') === '1';
 
   if (
@@ -109,9 +110,10 @@ export async function GET(
     'Content-Length': String(buffer.byteLength),
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'private, max-age=300',
-    'Content-Disposition': isDownload
-      ? `attachment; filename="${safeName}"`
-      : `inline; filename="${safeName}"`,
+    'Content-Disposition':
+      isDownload || isSvg
+        ? `attachment; filename="${safeName}"`
+        : `inline; filename="${safeName}"`,
   };
 
   // Protección XSS para vistas previas SVG

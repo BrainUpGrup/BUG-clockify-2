@@ -18,9 +18,10 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(
   req: NextRequest,
-  { params }: { params: { token: string } }
+  context: { params: Promise<{ token: string }> }
 ) {
-  const token = (params.token || '').trim();
+  const resolvedParams = await context.params;
+  const token = (resolvedParams.token || '').trim();
   const portal = await simGetPortalByToken(token);
 
   if (!portal.exists || !portal.isEnabled || !portal.companyId) {

@@ -8,6 +8,7 @@
  */
 
 import { ClientPortalSessionPayload } from '@/types/files-portal';
+import { resolveServerHmacSecret } from '@/lib/auth/session-secret';
 
 export const CLIENT_PORTAL_COOKIE_NAME = 'bug_client_portal_session';
 
@@ -241,10 +242,7 @@ function base64UrlToUint8Array(base64url: string): Uint8Array {
 }
 
 function getPortalSessionSecret(): string {
-  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim() !== '') {
-    return `client_portal:${process.env.SESSION_SECRET.trim()}`;
-  }
-  return 'client_portal:brainup-grup-hmac-sha256-isolated-portal-2026';
+  return resolveServerHmacSecret('client_portal');
 }
 
 async function getPortalHmacKey(usage: 'sign' | 'verify'): Promise<CryptoKey> {

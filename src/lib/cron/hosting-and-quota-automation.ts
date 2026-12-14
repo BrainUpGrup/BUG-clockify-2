@@ -4,7 +4,7 @@ import {
   sendCoordinatorEmail,
   type WeeklyQuotaSummaryItem,
 } from '@/lib/email/gmail-service';
-import { getAlertUrgency } from '@/lib/hosting-service';
+import { getAlertUrgency } from '@/lib/hosting-helpers';
 import { createDataSupabaseClient } from '@/lib/supabase/server';
 import {
   calculateMonthWorkdayPace,

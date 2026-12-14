@@ -1,7 +1,7 @@
 import type jsPDF from 'jspdf';
 import type { TimeEntry, Company, Profile } from '@/types/database';
 import { formatMinutes } from './utils';
-import { loadPdfModules, loadXlsxModule } from './export-loaders';
+import { exportSheetsToExcelFile, loadPdfModules } from './export-loaders';
 
 /**
  * Sanitiza valores de texto para hojas Excel, neutralizando intentos de
@@ -2271,9 +2271,7 @@ export async function exportGeneralReportToExcel(params: {
   employees: Profile[];
   entries: TimeEntry[];
 }) {
-  const XLSX = await loadXlsxModule();
   const { monthName, year, companies, employees, entries } = params;
-  const wb = XLSX.utils.book_new();
 
   // Hoja 1: Resumen de Cuotas y Balances
   const quotaSummaryData = companies.map((c) => {
@@ -2322,21 +2320,6 @@ export async function exportGeneralReportToExcel(params: {
     };
   });
 
-  const wsQuota = XLSX.utils.json_to_sheet(quotaSummaryData);
-  wsQuota['!cols'] = [
-    { wch: 30 },
-    { wch: 14 },
-    { wch: 18 },
-    { wch: 22 },
-    { wch: 24 },
-    { wch: 24 },
-    { wch: 22 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 30 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsQuota, 'Balance Cuotas Clientes');
-
   // Hoja 2: Listado Detallado de Actividades
   const detailedData = entries.map((e, idx) => ({
     '#': idx + 1,
@@ -2349,20 +2332,6 @@ export async function exportGeneralReportToExcel(params: {
     'Duración (Horas)': parseFloat((e.duration_minutes / 60).toFixed(2)),
     'Duración Formato': formatMinutes(e.duration_minutes),
   }));
-
-  const wsDetail = XLSX.utils.json_to_sheet(detailedData);
-  wsDetail['!cols'] = [
-    { wch: 6 },
-    { wch: 14 },
-    { wch: 26 },
-    { wch: 28 },
-    { wch: 30 },
-    { wch: 20 },
-    { wch: 55 },
-    { wch: 16 },
-    { wch: 18 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsDetail, 'Registro Detallado');
 
   // Hoja 3: Resumen por Empleado
   const empSummaryData = employees.map((emp) => {
@@ -2387,21 +2356,24 @@ export async function exportGeneralReportToExcel(params: {
     };
   });
 
-  const wsEmp = XLSX.utils.json_to_sheet(empSummaryData);
-  wsEmp['!cols'] = [
-    { wch: 26 },
-    { wch: 28 },
-    { wch: 16 },
-    { wch: 18 },
-    { wch: 18 },
-    { wch: 16 },
-    { wch: 20 },
-    { wch: 14 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsEmp, 'Rendimiento por Empleado');
-
   const fileName = `BUG_Clockify_Excel_General_${monthName}_${year}.xlsx`.replace(/\s+/g, '_');
-  XLSX.writeFile(wb, fileName);
+  await exportSheetsToExcelFile(fileName, [
+    {
+      name: 'Balance Cuotas Clientes',
+      rows: quotaSummaryData,
+      colWidths: [30, 14, 18, 22, 24, 24, 22, 16, 16, 30],
+    },
+    {
+      name: 'Registro Detallado',
+      rows: detailedData,
+      colWidths: [6, 14, 26, 28, 30, 20, 55, 16, 18],
+    },
+    {
+      name: 'Rendimiento por Empleado',
+      rows: empSummaryData,
+      colWidths: [26, 28, 16, 18, 18, 16, 20, 14],
+    },
+  ]);
 }
 
 export async function exportCompanyReportToExcel(
@@ -2412,10 +2384,8 @@ export async function exportCompanyReportToExcel(
     entries: TimeEntry[];
   }
 ) {
-  const XLSX = await loadXlsxModule();
   const { monthName, year, entries } = params;
   const companyEntries = entries.filter((e) => e.company_id === company.id);
-  const wb = XLSX.utils.book_new();
 
   const cuotaMin = companyEntries
     .filter((e) => e.compute_type === 'cuota')
@@ -2462,10 +2432,6 @@ export async function exportCompanyReportToExcel(
     { 'Concepto': 'Dictamen de Balance de Cuota', 'Valor': balanceMsg },
   ];
 
-  const wsResumen = XLSX.utils.json_to_sheet(resumen);
-  wsResumen['!cols'] = [{ wch: 38 }, { wch: 45 }];
-  XLSX.utils.book_append_sheet(wb, wsResumen, 'Ficha Cliente y Cuota');
-
   // Hoja 2: Listado Detallado de Tareas
   const detalle = companyEntries.map((e, idx) => ({
     '#': idx + 1,
@@ -2477,20 +2443,11 @@ export async function exportCompanyReportToExcel(
     'Formato': formatMinutes(e.duration_minutes),
   }));
 
-  const wsDetalle = XLSX.utils.json_to_sheet(detalle);
-  wsDetalle['!cols'] = [
-    { wch: 6 },
-    { wch: 14 },
-    { wch: 28 },
-    { wch: 22 },
-    { wch: 60 },
-    { wch: 12 },
-    { wch: 16 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsDetalle, 'Tareas Realizadas');
-
   const fileName = `BUG_Clockify_Excel_${company.name}_${monthName}_${year}.xlsx`.replace(/\s+/g, '_');
-  XLSX.writeFile(wb, fileName);
+  await exportSheetsToExcelFile(fileName, [
+    { name: 'Ficha Cliente y Cuota', rows: resumen, colWidths: [38, 45] },
+    { name: 'Tareas Realizadas', rows: detalle, colWidths: [6, 14, 28, 22, 60, 12, 16] },
+  ]);
 }
 
 export async function exportEmployeeReportToExcel(
@@ -2501,10 +2458,8 @@ export async function exportEmployeeReportToExcel(
     entries: TimeEntry[];
   }
 ) {
-  const XLSX = await loadXlsxModule();
   const { monthName, year, entries } = params;
   const empEntries = entries.filter((e) => e.user_id === employee.id);
-  const wb = XLSX.utils.book_new();
 
   const totalMin = empEntries.reduce((sum, e) => sum + e.duration_minutes, 0);
   const cuotaMin = empEntries
@@ -2527,10 +2482,6 @@ export async function exportEmployeeReportToExcel(
     { 'Parámetro': 'Total Tareas Registradas', 'Información': `${empEntries.length} tareas` },
   ];
 
-  const wsResumen = XLSX.utils.json_to_sheet(resumen);
-  wsResumen['!cols'] = [{ wch: 32 }, { wch: 45 }];
-  XLSX.utils.book_append_sheet(wb, wsResumen, 'Ficha Rendimiento');
-
   // Hoja 2: Detalle de Horas
   const detalle = empEntries.map((e, idx) => ({
     '#': idx + 1,
@@ -2542,27 +2493,17 @@ export async function exportEmployeeReportToExcel(
     'Formato': formatMinutes(e.duration_minutes),
   }));
 
-  const wsDetalle = XLSX.utils.json_to_sheet(detalle);
-  wsDetalle['!cols'] = [
-    { wch: 6 },
-    { wch: 14 },
-    { wch: 30 },
-    { wch: 22 },
-    { wch: 60 },
-    { wch: 12 },
-    { wch: 16 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsDetalle, 'Actividad Detallada');
-
   const fileName = `BUG_Clockify_Excel_${employee.full_name}_${monthName}_${year}.xlsx`.replace(/\s+/g, '_');
-  XLSX.writeFile(wb, fileName);
+  await exportSheetsToExcelFile(fileName, [
+    { name: 'Ficha Rendimiento', rows: resumen, colWidths: [32, 45] },
+    { name: 'Actividad Detallada', rows: detalle, colWidths: [6, 14, 30, 22, 60, 12, 16] },
+  ]);
 }
 
 /**
  * Aliases para compatibilidad hacia atrás
  */
 export async function exportToExcel(entries: TimeEntry[], filters: ReportFilterOptions) {
-  const XLSX = await loadXlsxModule();
   const detailedData = entries.map((entry, index) => ({
     '#': index + 1,
     'Fecha': entry.work_date,
@@ -2574,11 +2515,8 @@ export async function exportToExcel(entries: TimeEntry[], filters: ReportFilterO
     'Tiempo': formatMinutes(entry.duration_minutes),
   }));
 
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.json_to_sheet(detailedData);
-  XLSX.utils.book_append_sheet(wb, ws, 'Informe');
   const fileName = `BUG_Clockify_Informe_${filters.monthName}_${filters.year}.xlsx`.replace(/\s+/g, '_');
-  XLSX.writeFile(wb, fileName);
+  await exportSheetsToExcelFile(fileName, [{ name: 'Informe', rows: detailedData }]);
 }
 
 

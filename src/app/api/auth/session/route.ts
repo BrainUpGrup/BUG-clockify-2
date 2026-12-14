@@ -4,121 +4,12 @@ import { createDataSupabaseClient } from '@/lib/supabase/server';
 import { signSessionToken, verifySessionToken, SESSION_COOKIE_NAME } from '@/lib/auth/session';
 import { UserRole, ProfileStatus, Profile } from '@/types/database';
 import { SUPER_ADMIN_EMAIL, isSuperAdminEmail } from '@/lib/admin-identity';
-
-// Rate Limiter híbrido: persistente en Supabase (`public.login_rate_limits`) para Vercel serverless
-// con fallback en memoria RAM si la tabla aún no existe o en modo desarrollo sin Supabase.
-const loginRateLimitMap = new Map<string, { count: number; firstAttempt: number }>();
-const MAX_FAILED_ATTEMPTS = 5;
-const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minuto
-
-function isMissingRateLimitTableError(error: any): boolean {
-  const code = String(error?.code || '');
-  const msg = String(error?.message || '').toLowerCase();
-  return code === 'PGRST205' || code === '42P01' || msg.includes('login_rate_limits');
-}
-
-function checkMemoryRateLimit(key: string): { blocked: boolean; remainingSeconds: number } {
-  const now = Date.now();
-  const entry = loginRateLimitMap.get(key);
-  if (!entry) return { blocked: false, remainingSeconds: 0 };
-  if (now - entry.firstAttempt > RATE_LIMIT_WINDOW_MS) {
-    loginRateLimitMap.delete(key);
-    return { blocked: false, remainingSeconds: 0 };
-  }
-  if (entry.count >= MAX_FAILED_ATTEMPTS) {
-    const remaining = Math.ceil((RATE_LIMIT_WINDOW_MS - (now - entry.firstAttempt)) / 1000);
-    return { blocked: true, remainingSeconds: Math.max(1, remaining) };
-  }
-  return { blocked: false, remainingSeconds: 0 };
-}
-
-function recordMemoryFailedAttempt(key: string) {
-  const now = Date.now();
-  const entry = loginRateLimitMap.get(key);
-  if (!entry || now - entry.firstAttempt > RATE_LIMIT_WINDOW_MS) {
-    loginRateLimitMap.set(key, { count: 1, firstAttempt: now });
-  } else {
-    entry.count += 1;
-  }
-}
-
-async function checkRateLimit(key: string): Promise<{ blocked: boolean; remainingSeconds: number }> {
-  const dataSupabase = createDataSupabaseClient();
-  if (dataSupabase) {
-    try {
-      const { data, error } = await dataSupabase
-        .from('login_rate_limits')
-        .select('attempts, window_started_at')
-        .eq('rate_key', key)
-        .maybeSingle();
-
-      if (!error) {
-        if (!data) return { blocked: false, remainingSeconds: 0 };
-        const startedMs = new Date(data.window_started_at).getTime();
-        const now = Date.now();
-        if (Number.isNaN(startedMs) || now - startedMs > RATE_LIMIT_WINDOW_MS) {
-          return { blocked: false, remainingSeconds: 0 };
-        }
-        if ((data.attempts || 0) >= MAX_FAILED_ATTEMPTS) {
-          const remaining = Math.ceil((RATE_LIMIT_WINDOW_MS - (now - startedMs)) / 1000);
-          return { blocked: true, remainingSeconds: Math.max(1, remaining) };
-        }
-        return { blocked: false, remainingSeconds: 0 };
-      }
-
-      if (!isMissingRateLimitTableError(error)) {
-        console.warn('Aviso lectura login_rate_limits:', error.message);
-      }
-    } catch {
-      // fallback a memoria
-    }
-  }
-  return checkMemoryRateLimit(key);
-}
-
-async function recordFailedAttempt(key: string): Promise<void> {
-  recordMemoryFailedAttempt(key);
-  const dataSupabase = createDataSupabaseClient();
-  if (!dataSupabase) return;
-
-  try {
-    const nowIso = new Date().toISOString();
-    const { data, error } = await dataSupabase
-      .from('login_rate_limits')
-      .select('attempts, window_started_at')
-      .eq('rate_key', key)
-      .maybeSingle();
-
-    if (error && isMissingRateLimitTableError(error)) return;
-
-    const startedMs = data?.window_started_at ? new Date(data.window_started_at).getTime() : 0;
-    const isExpired = !data || Number.isNaN(startedMs) || Date.now() - startedMs > RATE_LIMIT_WINDOW_MS;
-
-    await dataSupabase.from('login_rate_limits').upsert(
-      {
-        rate_key: key,
-        attempts: isExpired ? 1 : (data.attempts || 0) + 1,
-        window_started_at: isExpired ? nowIso : data.window_started_at,
-        updated_at: nowIso,
-      },
-      { onConflict: 'rate_key' }
-    );
-  } catch {
-    // mantener resiliencia
-  }
-}
-
-async function resetFailedAttempts(key: string): Promise<void> {
-  loginRateLimitMap.delete(key);
-  const dataSupabase = createDataSupabaseClient();
-  if (!dataSupabase) return;
-
-  try {
-    await dataSupabase.from('login_rate_limits').delete().eq('rate_key', key);
-  } catch {
-    // ignorar si la tabla no existe aún
-  }
-}
+import {
+  checkRateLimit,
+  getClientIp,
+  recordFailedAttempt,
+  resetFailedAttempts,
+} from '@/lib/security/rate-limit';
 
 export async function GET(req: NextRequest) {
   const sessionToken = req.cookies.get(SESSION_COOKIE_NAME)?.value;
@@ -219,7 +110,7 @@ export async function POST(req: NextRequest) {
 
     const cleanEmail = String(email).trim().toLowerCase();
     const cleanPass = String(password).trim();
-    const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+    const clientIp = getClientIp(req);
     const rateLimitKey = `${cleanEmail}|${clientIp}`;
 
     // Comprobación de Rate Limiting persistente (por correo+IP y global por correo)
@@ -332,7 +223,7 @@ export async function POST(req: NextRequest) {
             p_severity: 'warning',
           });
         }
-      } catch {}
+      } catch { }
 
       return NextResponse.json(
         { error: 'Correo o contraseña incorrectos. Verifica tus credenciales.' },
@@ -437,7 +328,7 @@ export async function POST(req: NextRequest) {
           p_severity: 'info',
         });
       }
-    } catch {}
+    } catch { }
 
     return res;
   } catch (err) {

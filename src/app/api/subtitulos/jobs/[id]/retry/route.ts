@@ -1,21 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { subtitulosClient, SubtitulosApiError } from '@/lib/subtitulos-client';
-import { requireActiveUser } from '@/lib/api-auth';
+import { requireHubAppAccess } from '@/lib/server-hub-permissions';
 
 export const dynamic = 'force-dynamic';
 
 interface RouteContext {
-  params: {
+  params: Promise<{
     id: string;
-  };
+  }>;
 }
 
-export async function POST(req: NextRequest, { params }: RouteContext) {
-  const { errorResponse } = await requireActiveUser(req);
+export async function POST(req: NextRequest, context: RouteContext) {
+  const { errorResponse } = await requireHubAppAccess(req, 'subtitulos');
   if (errorResponse) return errorResponse;
 
   try {
-    const job = await subtitulosClient.retryJob(params.id);
+    const { id } = await context.params;
+    const job = await subtitulosClient.retryJob(id);
     return NextResponse.json(job, { status: 202 });
   } catch (error: any) {
     const status = error instanceof SubtitulosApiError ? error.status : 500;

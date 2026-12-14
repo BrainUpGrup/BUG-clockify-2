@@ -1,17 +1,50 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { slackApi, getBotInstallation } from '@/lib/slack/client';
+import { requireHubAppAccess } from '@/lib/server-hub-permissions';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const ALLOWED_SLACK_HOSTS = new Set([
+  'files.slack.com',
+  'files-pri.slack.com',
+  'files-origin.slack.com',
+]);
+
+function isAllowedSlackFileUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      ALLOWED_SLACK_HOSTS.has(host) ||
+      host.endsWith('.slack.com') ||
+      host.endsWith('.slack-edge.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function GET(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  context: { params: Promise<{ id: string }> }
 ) {
+  const { errorResponse } = await requireHubAppAccess(req, 'chat');
+  if (errorResponse) return errorResponse;
+
   try {
-    const fileId = params.id;
+    const { id: rawFileId } = await context.params;
+    const safeFileId = (rawFileId || '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64) || 'archivo';
     const url = req.nextUrl.searchParams.get('url');
     const isDownload = req.nextUrl.searchParams.get('download') === '1';
+
+    if (url && !url.startsWith('data:') && !isAllowedSlackFileUrl(url)) {
+      return NextResponse.json(
+        { error: 'URL de archivo externa no permitida.' },
+        { status: 400 }
+      );
+    }
 
     let slackToken = process.env.SLACK_BOT_TOKEN;
     if (!slackToken) {
@@ -26,7 +59,7 @@ export async function GET(
     let downloadUrl: string | null | undefined = url;
 
     // Si no vino la URL directa por parámetro, consultar a la API de Slack info del archivo
-    if (!downloadUrl && slackToken && fileId) {
+    if (!downloadUrl && slackToken && rawFileId) {
       try {
         const fileInfo = await slackApi<{
           ok: boolean;
@@ -36,7 +69,7 @@ export async function GET(
             url_private?: string;
             mimetype?: string;
           };
-        }>('files.info', { file: fileId }, slackToken);
+        }>('files.info', { file: rawFileId }, slackToken);
 
         if (fileInfo.ok && fileInfo.file) {
           downloadUrl = fileInfo.file.url_private_download || fileInfo.file.url_private;
@@ -58,17 +91,26 @@ export async function GET(
       const [header, base64Data] = downloadUrl.split(',');
       const mime = header.match(/:(.*?);/)?.[1] || 'application/octet-stream';
       const buffer = Buffer.from(base64Data, 'base64');
-
-      return new NextResponse(buffer, {
-        headers: {
-          'Content-Type': mime,
-          'Content-Length': String(buffer.byteLength),
-          'Content-Disposition': isDownload
-            ? `attachment; filename="adjunto_${fileId}"`
+      const isSvg = mime.toLowerCase().includes('svg');
+      const headers: Record<string, string> = {
+        'Content-Type': mime,
+        'Content-Length': String(buffer.byteLength),
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Disposition':
+          isDownload || isSvg
+            ? `attachment; filename="adjunto_${safeFileId}"`
             : 'inline',
-          'Cache-Control': 'public, max-age=86400, immutable',
-        },
-      });
+        'Cache-Control': 'private, max-age=3600',
+      };
+      if (isSvg) {
+        headers['Content-Security-Policy'] = "sandbox; default-src 'none'";
+      }
+
+      return new NextResponse(buffer, { headers });
+    }
+
+    if (!isAllowedSlackFileUrl(downloadUrl)) {
+      return NextResponse.json({ error: 'Origen de descarga no autorizado.' }, { status: 400 });
     }
 
     // Petición autenticada a Slack con el Bearer Token
@@ -87,20 +129,25 @@ export async function GET(
     const contentType = res.headers.get('content-type') || 'application/octet-stream';
     const contentLength = res.headers.get('content-length');
     const body = res.body;
+    const isSvg = contentType.toLowerCase().includes('svg');
 
     const responseHeaders: Record<string, string> = {
       'Content-Type': contentType,
-      'Cache-Control': 'public, max-age=86400, immutable',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, max-age=3600',
     };
 
     if (contentLength) {
       responseHeaders['Content-Length'] = contentLength;
     }
 
-    if (isDownload) {
-      responseHeaders['Content-Disposition'] = `attachment; filename="slack_file_${fileId}"`;
+    if (isDownload || isSvg) {
+      responseHeaders['Content-Disposition'] = `attachment; filename="slack_file_${safeFileId}"`;
     } else {
       responseHeaders['Content-Disposition'] = 'inline';
+    }
+    if (isSvg) {
+      responseHeaders['Content-Security-Policy'] = "sandbox; default-src 'none'";
     }
 
     return new NextResponse(body as any, {

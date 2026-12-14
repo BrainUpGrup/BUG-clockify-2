@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/context/auth-context';
@@ -16,14 +17,34 @@ import {
   calculateDaysRemaining,
   exportHostingToCSV,
   markNotificationSent,
-  batchSaveHostingServices
+  batchSaveHostingServices,
+  getPendingHostingSyncCount,
+  syncPendingHostingOperations,
+  initHostingSyncListeners,
+  HOSTING_QUEUE_FLUSHED_EVENT,
 } from '@/lib/hosting-service';
 import { HostingStats } from '@/components/hosting/hosting-stats';
-import { HostingNotificationsDrawer } from '@/components/hosting/hosting-notifications-drawer';
-import { HostingModal } from '@/components/hosting/hosting-modal';
-import { HostingEmailModal } from '@/components/hosting/hosting-email-modal';
-import { HostingImportModal } from '@/components/hosting/hosting-import-modal';
-import { HostingRenewalConfirmModal } from '@/components/hosting/hosting-renewal-confirm-modal';
+
+const HostingNotificationsDrawer = dynamic(
+  () => import('@/components/hosting/hosting-notifications-drawer').then((m) => m.HostingNotificationsDrawer),
+  { ssr: false }
+);
+const HostingModal = dynamic(
+  () => import('@/components/hosting/hosting-modal').then((m) => m.HostingModal),
+  { ssr: false }
+);
+const HostingEmailModal = dynamic(
+  () => import('@/components/hosting/hosting-email-modal').then((m) => m.HostingEmailModal),
+  { ssr: false }
+);
+const HostingImportModal = dynamic(
+  () => import('@/components/hosting/hosting-import-modal').then((m) => m.HostingImportModal),
+  { ssr: false }
+);
+const HostingRenewalConfirmModal = dynamic(
+  () => import('@/components/hosting/hosting-renewal-confirm-modal').then((m) => m.HostingRenewalConfirmModal),
+  { ssr: false }
+);
 import { notify } from '@/lib/feedback';
 import { 
   Server, 
@@ -98,6 +119,8 @@ export default function HostingPage() {
   const [emailServiceTarget, setEmailServiceTarget] = useState<{ service: HostingService; days: number } | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [renewalConfirmService, setRenewalConfirmService] = useState<HostingService | null>(null);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [isRetryingSync, setIsRetryingSync] = useState(false);
 
   // Protección de ruta
   useEffect(() => {
@@ -121,11 +144,30 @@ export default function HostingPage() {
 
   useEffect(() => {
     loadData();
+    setPendingSyncCount(getPendingHostingSyncCount());
 
     const handleUpdate = () => loadData();
+    const cleanupSync = initHostingSyncListeners((count) => setPendingSyncCount(count));
     window.addEventListener('bug_hosting_updated', handleUpdate);
-    return () => window.removeEventListener('bug_hosting_updated', handleUpdate);
+    window.addEventListener(HOSTING_QUEUE_FLUSHED_EVENT, handleUpdate);
+    return () => {
+      cleanupSync();
+      window.removeEventListener('bug_hosting_updated', handleUpdate);
+      window.removeEventListener(HOSTING_QUEUE_FLUSHED_EVENT, handleUpdate);
+    };
   }, []);
+
+  const handleManualRetrySync = async () => {
+    if (isRetryingSync) return;
+    setIsRetryingSync(true);
+    try {
+      await syncPendingHostingOperations();
+      setPendingSyncCount(getPendingHostingSyncCount());
+      await loadData();
+    } finally {
+      setIsRetryingSync(false);
+    }
+  };
 
   // Métricas y Alertas calculadas en tiempo real
   const metrics = useMemo(() => computeHostingMetrics(services), [services]);
@@ -354,6 +396,19 @@ export default function HostingPage() {
 
           {/* Acciones Principales */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {pendingSyncCount > 0 && (
+              <button
+                type="button"
+                onClick={handleManualRetrySync}
+                disabled={isRetryingSync}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] xl:text-xs font-extrabold tracking-tight transition-colors cursor-pointer whitespace-nowrap"
+                title="Cambios pendientes de sincronizar con Supabase. Pulsa para reintentar ahora."
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isRetryingSync ? 'animate-spin' : ''}`} />
+                <span>{pendingSyncCount} pendiente{pendingSyncCount > 1 ? 's' : ''}</span>
+              </button>
+            )}
+
             {/* Botón Centro de Notificaciones */}
             <button
               type="button"

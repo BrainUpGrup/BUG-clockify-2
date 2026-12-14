@@ -1,22 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { subtitulosClient, SubtitulosApiError } from '@/lib/subtitulos-client';
 import { SubtitulosCorrection } from '@/types/subtitulos';
-import { requireActiveUser } from '@/lib/api-auth';
+import { requireHubAppAccess } from '@/lib/server-hub-permissions';
 
 export const dynamic = 'force-dynamic';
 
 interface RouteContext {
-  params: {
+  params: Promise<{
     id: string;
-  };
+  }>;
 }
 
-export async function GET(req: NextRequest, { params }: RouteContext) {
-  const { errorResponse } = await requireActiveUser(req);
+export async function GET(req: NextRequest, context: RouteContext) {
+  const { errorResponse } = await requireHubAppAccess(req, 'subtitulos');
   if (errorResponse) return errorResponse;
 
   try {
-    const reviewData = await subtitulosClient.getReview(params.id);
+    const { id } = await context.params;
+    const reviewData = await subtitulosClient.getReview(id);
     return NextResponse.json(reviewData);
   } catch (error: any) {
     const status = error instanceof SubtitulosApiError ? error.status : 500;
@@ -27,13 +28,14 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
   }
 }
 
-export async function PUT(req: NextRequest, { params }: RouteContext) {
-  const { errorResponse } = await requireActiveUser(req);
+export async function PUT(req: NextRequest, context: RouteContext) {
+  const { errorResponse } = await requireHubAppAccess(req, 'subtitulos');
   if (errorResponse) return errorResponse;
 
   try {
+    const { id } = await context.params;
     const corrections = (await req.json()) as SubtitulosCorrection[];
-    const updatedJob = await subtitulosClient.updateReview(params.id, corrections);
+    const updatedJob = await subtitulosClient.updateReview(id, corrections);
     return NextResponse.json(updatedJob);
   } catch (error: any) {
     const status = error instanceof SubtitulosApiError ? error.status : 500;

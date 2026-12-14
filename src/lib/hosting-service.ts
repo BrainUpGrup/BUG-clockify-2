@@ -1,136 +1,148 @@
+'use client';
+
 import { HostingService, HostingMetrics, HostingAlert, NotificationStages, ServiceType } from '@/types/hosting';
-import { INITIAL_HOSTING_SERVICES } from '@/lib/hosting-seed-data';
+import {
+  calculateDaysRemaining,
+  getAlertUrgency,
+  toSupabaseHostingPayload,
+} from '@/lib/hosting-helpers';
+import {
+  classifyHttpFailure,
+  createReliableSyncQueue,
+} from '@/lib/services/offline-sync-queue';
+import { safeGetLocalStorage, safeSetLocalStorage } from '@/lib/utils';
+
+export { calculateDaysRemaining, getAlertUrgency, toSupabaseHostingPayload };
 
 const STORAGE_KEY_HOSTING = 'bug_hosting_services_cache';
+export const HOSTING_QUEUE_FLUSHED_EVENT = 'bug_hosting_queue_flushed';
 
-/**
- * Calcula los días restantes hasta la fecha de expiración respecto a la fecha actual.
- * Devuelve un número entero: negativo si ya caducó, positivo si aún quedan días.
- */
-export function calculateDaysRemaining(expirationDateStr: string): number {
-  if (!expirationDateStr) return 0;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+type HostingSyncOperation =
+  | { type: 'save'; service: HostingService }
+  | { type: 'batch'; services: HostingService[] }
+  | { type: 'delete'; id: string };
 
-  const expDate = new Date(expirationDateStr);
-  expDate.setHours(0, 0, 0, 0);
+export const hostingSyncQueue = createReliableSyncQueue<HostingSyncOperation>({
+  storageKey: 'bug_hosting_pending_sync_v1',
+  statusEventName: 'bug_hosting_sync_status',
+  flushedEventName: HOSTING_QUEUE_FLUSHED_EVENT,
+  offlineWarningMessage: 'Sin conexión estable. Cambios de Hosting guardados en cola para sincronizar.',
+  syncedRecoveryMessage: 'Cambios pendientes de Hosting sincronizados con la nube.',
+  processItem: async (entry) => {
+    try {
+      if (entry.payload.type === 'save') {
+        const res = await fetch('/api/data/hosting', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ record: toSupabaseHostingPayload(entry.payload.service) }),
+        });
+        if (!res.ok) {
+          const classified = await classifyHttpFailure(res, 'guardar servicio de Hosting');
+          return { status: classified.terminal ? 'fatal' : 'retry', error: classified.errorMessage };
+        }
+        return { status: 'ok' };
+      }
 
-  const diffTime = expDate.getTime() - today.getTime();
-  return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      if (entry.payload.type === 'batch') {
+        const res = await fetch('/api/data/hosting', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ records: entry.payload.services.map(toSupabaseHostingPayload) }),
+        });
+        if (!res.ok) {
+          const classified = await classifyHttpFailure(res, 'importar lote de Hosting');
+          return { status: classified.terminal ? 'fatal' : 'retry', error: classified.errorMessage };
+        }
+        return { status: 'ok' };
+      }
+
+      const res = await fetch(`/api/data/hosting?id=${encodeURIComponent(entry.payload.id)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const classified = await classifyHttpFailure(res, 'eliminar servicio de Hosting');
+        return { status: classified.terminal ? 'fatal' : 'retry', error: classified.errorMessage };
+      }
+      return { status: 'ok' };
+    } catch (err) {
+      return {
+        status: 'retry',
+        error: err instanceof Error ? err.message : 'Error de red',
+      };
+    }
+  },
+});
+
+export function getPendingHostingSyncCount(): number {
+  return hostingSyncQueue.getPendingCount();
+}
+
+export async function syncPendingHostingOperations(): Promise<{ synced: number; remaining: number }> {
+  return hostingSyncQueue.flush();
+}
+
+export function initHostingSyncListeners(onStatusChange?: (pendingCount: number) => void): () => void {
+  return hostingSyncQueue.initListeners(onStatusChange);
+}
+
+function mergePendingHostingOperations(serverList: HostingService[]): HostingService[] {
+  const pending = hostingSyncQueue.getQueue();
+  if (pending.length === 0) return serverList;
+
+  const map = new Map(serverList.map((s) => [s.id, s]));
+  for (const op of pending) {
+    if (op.payload.type === 'save') {
+      map.set(op.payload.service.id, op.payload.service);
+    } else if (op.payload.type === 'batch') {
+      for (const s of op.payload.services) {
+        map.set(s.id, s);
+      }
+    } else if (op.payload.type === 'delete') {
+      map.delete(op.payload.id);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) =>
+    (a.expiration_date || '').localeCompare(b.expiration_date || '')
+  );
 }
 
 /**
- * Determina el nivel de urgencia y la clave de notificación según los días restantes.
- */
-export function getAlertUrgency(daysRemaining: number): {
-  urgency: HostingAlert['urgency'];
-  stageKey: HostingAlert['stageKey'];
-} {
-  if (daysRemaining < 0) {
-    return { urgency: 'expired', stageKey: null };
-  }
-  if (daysRemaining <= 7) {
-    return { urgency: 'critical_7', stageKey: '7' };
-  }
-  if (daysRemaining <= 15) {
-    return { urgency: 'warning_15', stageKey: '15' };
-  }
-  if (daysRemaining <= 30) {
-    return { urgency: 'notice_30', stageKey: '30' };
-  }
-  if (daysRemaining <= 60) {
-    return { urgency: 'pre_60', stageKey: '60' };
-  }
-  if (daysRemaining <= 90) {
-    return { urgency: 'pre_90', stageKey: '90' };
-  }
-  return { urgency: 'future', stageKey: null };
-}
-
-/**
- * Sanitiza y prepara un servicio para inserción o actualización limpia en Supabase.
- */
-export function toSupabaseHostingPayload(s: HostingService) {
-  return {
-    id: s.id,
-    name: s.name,
-    service_type: s.service_type || 'Hosting',
-    renewal_cycle: s.renewal_cycle || 'Anual',
-    expiration_date: s.expiration_date,
-    auto_renew: Boolean(s.auto_renew),
-    payment_method: s.payment_method || 'Manual / No configurado',
-    provider: s.provider || 'Cdmon',
-    parent_id: s.parent_id && s.parent_id.trim() !== '' ? s.parent_id.trim() : null,
-    client_name: s.client_name || null,
-    company_id: s.company_id && s.company_id.trim() !== '' ? s.company_id.trim() : null,
-    price_cost: Number(s.price_cost) || 0,
-    price_client: Number(s.price_client) || 0,
-    status: s.status || 'active',
-    notes: s.notes || null,
-    last_notified_at: s.last_notified_at || null,
-    notification_stages: s.notification_stages || { '7': false, '15': false, '30': false, '60': false, '90': false },
-    created_at: s.created_at || new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  };
-}
-
-/**
- * Obtiene la lista completa de servicios desde Supabase o caché local (con fallback a la semilla Cdmon)
+ * Obtiene la lista completa de servicios desde Supabase (con siembra automática en servidor)
+ * o desde caché local si el equipo está temporalmente sin conexión.
  */
 export async function getHostingServices(): Promise<HostingService[]> {
+  if (typeof window !== 'undefined' && hostingSyncQueue.getPendingCount() > 0) {
+    await hostingSyncQueue.flush();
+  }
+
   // 1. Cargar mediante API autenticada de servidor
   try {
     const res = await fetch('/api/data/hosting', { cache: 'no-store' });
-    const json = await res.json();
+    const json = await res.json().catch(() => null);
     if (res.ok && json?.success && Array.isArray(json.services)) {
-      const data = json.services as HostingService[];
-      if (data.length > 0) {
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY_HOSTING, JSON.stringify(data));
-        }
-        return data;
-      } else {
-        // La tabla existe pero aún está vacía: sincronizar los 153 servicios de Cdmon mediante servidor
-        console.info('Poblando 153 servicios Cdmon en tabla hosting_services...');
-        const payloads = INITIAL_HOSTING_SERVICES.map(toSupabaseHostingPayload);
-        await fetch('/api/data/hosting', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ records: payloads }),
-        });
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(STORAGE_KEY_HOSTING, JSON.stringify(INITIAL_HOSTING_SERVICES));
-        }
-        return INITIAL_HOSTING_SERVICES;
+      const merged = mergePendingHostingOperations(json.services as HostingService[]);
+      if (typeof window !== 'undefined') {
+        safeSetLocalStorage(STORAGE_KEY_HOSTING, merged);
       }
+      return merged;
     }
   } catch (err) {
-    console.warn('API /api/data/hosting no disponible, recurriendo a almacenamiento local:', err);
+    console.warn('API /api/data/hosting no disponible, recurriendo a caché local:', err);
   }
 
-  // 2. Fallback a almacenamiento local o semilla inicial de 153 servicios
+  // 2. Fallback seguro a caché local
   if (typeof window !== 'undefined') {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY_HOSTING);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-      // Inicializar por primera vez con los 153 servicios oficiales de Cdmon
-      localStorage.setItem(STORAGE_KEY_HOSTING, JSON.stringify(INITIAL_HOSTING_SERVICES));
-      return INITIAL_HOSTING_SERVICES;
-    } catch (e) {
-      console.warn('Error leyendo localStorage de hosting:', e);
+    const stored = safeGetLocalStorage<HostingService[]>(STORAGE_KEY_HOSTING, []);
+    if (Array.isArray(stored) && stored.length > 0) {
+      return mergePendingHostingOperations(stored);
     }
   }
 
-  return INITIAL_HOSTING_SERVICES;
+  return [];
 }
 
 /**
- * Guarda o actualiza un servicio en Supabase y localmente
+ * Guarda o actualiza un servicio en Supabase (con cola fiable ante fallos de red) y localmente.
  */
 export async function saveHostingService(service: HostingService): Promise<HostingService> {
   const updatedService: HostingService = {
@@ -138,51 +150,59 @@ export async function saveHostingService(service: HostingService): Promise<Hosti
     updated_at: new Date().toISOString(),
   };
 
-  const payload = toSupabaseHostingPayload(updatedService);
+  if (typeof window !== 'undefined') {
+    const list = safeGetLocalStorage<HostingService[]>(STORAGE_KEY_HOSTING, []);
+    const idx = list.findIndex((s) => s.id === updatedService.id);
+    if (idx >= 0) {
+      list[idx] = updatedService;
+    } else {
+      list.unshift(updatedService);
+    }
+    safeSetLocalStorage(STORAGE_KEY_HOSTING, list);
+    window.dispatchEvent(new CustomEvent('bug_hosting_updated'));
+  }
 
-  // Guardar mediante API autenticada de servidor
+  const payload = toSupabaseHostingPayload(updatedService);
   try {
     const res = await fetch('/api/data/hosting', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ record: payload }),
     });
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      console.warn('Aviso al guardar en /api/data/hosting:', errData?.error || res.status);
-    }
-  } catch (err) {
-    console.warn('No se pudo guardar en servidor, guardando en local:', err);
-  }
-
-  // Guardar en localStorage
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY_HOSTING);
-      const list: HostingService[] = stored ? JSON.parse(stored) : [...INITIAL_HOSTING_SERVICES];
-      const idx = list.findIndex((s) => s.id === updatedService.id);
-      if (idx >= 0) {
-        list[idx] = updatedService;
+    if (res.ok) {
+      hostingSyncQueue.removeWhere((e) => e.coalesceKey === `save:${updatedService.id}`);
+    } else {
+      const classified = await classifyHttpFailure(res, 'guardar servicio de Hosting');
+      if (classified.terminal) {
+        hostingSyncQueue.notifyFatal(classified.errorMessage);
       } else {
-        list.unshift(updatedService);
+        hostingSyncQueue.enqueue(
+          { type: 'save', service: updatedService },
+          { coalesceKey: `save:${updatedService.id}` }
+        );
       }
-      localStorage.setItem(STORAGE_KEY_HOSTING, JSON.stringify(list));
-      window.dispatchEvent(new CustomEvent('bug_hosting_updated'));
-    } catch (e) {
-      console.warn('Error guardando en localStorage:', e);
     }
+  } catch {
+    hostingSyncQueue.enqueue(
+      { type: 'save', service: updatedService },
+      { coalesceKey: `save:${updatedService.id}` }
+    );
   }
 
   return updatedService;
 }
 
 /**
- * Guarda múltiples servicios en Supabase (en bloques) y localmente (usado en importación CSV)
+ * Guarda múltiples servicios en Supabase (con cola fiable) y localmente (usado en importación CSV).
  */
 export async function batchSaveHostingServices(services: HostingService[]): Promise<void> {
   if (!services || services.length === 0) return;
 
-  // 1. Guardar mediante API autenticada en servidor
+  if (typeof window !== 'undefined') {
+    safeSetLocalStorage(STORAGE_KEY_HOSTING, services);
+    window.dispatchEvent(new CustomEvent('bug_hosting_updated'));
+  }
+
   try {
     const payloads = services.map(toSupabaseHostingPayload);
     const res = await fetch('/api/data/hosting', {
@@ -191,50 +211,47 @@ export async function batchSaveHostingServices(services: HostingService[]): Prom
       body: JSON.stringify({ records: payloads }),
     });
     if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      console.warn('Error guardando lote de hostings en servidor:', errData?.error || res.status);
+      const classified = await classifyHttpFailure(res, 'importar lote de Hosting');
+      if (classified.terminal) {
+        hostingSyncQueue.notifyFatal(classified.errorMessage);
+      } else {
+        hostingSyncQueue.enqueue({ type: 'batch', services }, { coalesceKey: 'batch:latest' });
+      }
     }
-  } catch (err) {
-    console.warn('Error en batchSaveHostingServices para servidor:', err);
-  }
-
-  // 2. Guardar en localStorage
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem(STORAGE_KEY_HOSTING, JSON.stringify(services));
-      window.dispatchEvent(new CustomEvent('bug_hosting_updated'));
-    } catch (e) {
-      console.warn('Error guardando en localStorage:', e);
-    }
+  } catch {
+    hostingSyncQueue.enqueue({ type: 'batch', services }, { coalesceKey: 'batch:latest' });
   }
 }
 
 /**
- * Elimina un servicio por ID en Supabase y localmente
+ * Elimina un servicio por ID en Supabase (con cola fiable) y localmente.
  */
 export async function deleteHostingService(id: string): Promise<boolean> {
-  try {
-    const res = await fetch(`/api/data/hosting?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      console.warn('Aviso al borrar en /api/data/hosting:', errData?.error || res.status);
-    }
-  } catch (err) {
-    console.warn('Error al borrar en servidor:', err);
+  if (typeof window !== 'undefined') {
+    const list = safeGetLocalStorage<HostingService[]>(STORAGE_KEY_HOSTING, []);
+    const filtered = list.filter((s) => s.id !== id);
+    safeSetLocalStorage(STORAGE_KEY_HOSTING, filtered);
+    window.dispatchEvent(new CustomEvent('bug_hosting_updated'));
   }
 
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY_HOSTING);
-      if (stored) {
-        const list: HostingService[] = JSON.parse(stored);
-        const filtered = list.filter((s) => s.id !== id);
-        localStorage.setItem(STORAGE_KEY_HOSTING, JSON.stringify(filtered));
-        window.dispatchEvent(new CustomEvent('bug_hosting_updated'));
+  try {
+    const res = await fetch(`/api/data/hosting?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (res.ok) {
+      hostingSyncQueue.removeWhere(
+        (e) => e.coalesceKey === `save:${id}` || e.coalesceKey === `delete:${id}`
+      );
+    } else {
+      const classified = await classifyHttpFailure(res, 'eliminar servicio de Hosting');
+      if (classified.terminal) {
+        hostingSyncQueue.notifyFatal(classified.errorMessage);
+      } else {
+        hostingSyncQueue.removeWhere((e) => e.coalesceKey === `save:${id}`);
+        hostingSyncQueue.enqueue({ type: 'delete', id }, { coalesceKey: `delete:${id}` });
       }
-    } catch (e) {
-      console.warn('Error eliminando de localStorage:', e);
     }
+  } catch {
+    hostingSyncQueue.removeWhere((e) => e.coalesceKey === `save:${id}`);
+    hostingSyncQueue.enqueue({ type: 'delete', id }, { coalesceKey: `delete:${id}` });
   }
 
   return true;

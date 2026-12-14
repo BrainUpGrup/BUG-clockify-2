@@ -143,7 +143,7 @@ export function createReliableSyncQueue<TPayload>(
 
   const flush = async (): Promise<{ synced: number; remaining: number }> => {
     if (typeof window === 'undefined') return { synced: 0, remaining: 0 };
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       return { synced: 0, remaining: getPendingCount() };
     }
     if (isFlushing) {

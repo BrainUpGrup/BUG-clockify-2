@@ -31,13 +31,13 @@ export const dynamic = 'force-dynamic';
  */
 export async function PATCH(
   req: NextRequest,
-  context: { params: { companyId: string } }
+  context: { params: Promise<{ companyId: string }> }
 ) {
   const auth = await requireRole(req, ['coordinator', 'admin']);
   if (auth.errorResponse || !auth.profile) return auth.errorResponse!;
 
   try {
-    const companyId = context.params.companyId;
+    const { companyId } = await context.params;
     const company = await getClientAreaCompany(companyId);
     if (!company) {
       return NextResponse.json({ error: 'Empresa no encontrada.' }, { status: 404 });

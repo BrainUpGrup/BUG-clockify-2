@@ -32,13 +32,13 @@ const VALID_PRESETS = new Set<ExpiryPreset>(['24h', '7d', '1m', 'indefinite']);
  */
 export async function PATCH(
   req: NextRequest,
-  context: { params: { id: string } }
+  context: { params: Promise<{ id: string }> }
 ) {
   const auth = await requireRole(req, ['coordinator', 'admin']);
   if (auth.errorResponse || !auth.profile) return auth.errorResponse!;
 
   try {
-    const versionId = context.params.id;
+    const { id: versionId } = await context.params;
     const version = await getPublicationVersionById(versionId);
     if (!version) {
       return NextResponse.json({ error: 'Publicación no encontrada.' }, { status: 404 });

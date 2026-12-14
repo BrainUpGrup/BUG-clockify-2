@@ -1,21 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { subtitulosClient, SubtitulosApiError } from '@/lib/subtitulos-client';
-import { requireActiveUser } from '@/lib/api-auth';
+import { requireHubAppAccess } from '@/lib/server-hub-permissions';
 
 export const dynamic = 'force-dynamic';
 
 interface RouteContext {
-  params: {
+  params: Promise<{
     id: string;
-  };
+  }>;
 }
 
-export async function GET(req: NextRequest, { params }: RouteContext) {
-  const { errorResponse } = await requireActiveUser(req);
+export async function GET(req: NextRequest, context: RouteContext) {
+  const { errorResponse } = await requireHubAppAccess(req, 'subtitulos');
   if (errorResponse) return errorResponse;
 
   try {
-    const job = await subtitulosClient.getJob(params.id);
+    const { id } = await context.params;
+    const job = await subtitulosClient.getJob(id);
     return NextResponse.json(job);
   } catch (error: any) {
     const status = error instanceof SubtitulosApiError ? error.status : 500;
@@ -26,12 +27,13 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
   }
 }
 
-export async function DELETE(req: NextRequest, { params }: RouteContext) {
-  const { errorResponse } = await requireActiveUser(req);
+export async function DELETE(req: NextRequest, context: RouteContext) {
+  const { errorResponse } = await requireHubAppAccess(req, 'subtitulos');
   if (errorResponse) return errorResponse;
 
   try {
-    await subtitulosClient.deleteJob(params.id);
+    const { id } = await context.params;
+    await subtitulosClient.deleteJob(id);
     return new NextResponse(null, { status: 204 });
   } catch (error: any) {
     const status = error instanceof SubtitulosApiError ? error.status : 500;

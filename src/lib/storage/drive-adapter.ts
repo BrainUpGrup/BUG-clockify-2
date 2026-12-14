@@ -178,11 +178,11 @@ export async function moveFileToDriveZone(params: {
   }
 
   const currentAbsFile = findSimFileInFolder(params.currentFolderPath, params.driveFileId);
-  if (currentAbsFile && fs.existsSync(currentAbsFile)) {
+  if (currentAbsFile && fs.existsSync(/*turbopackIgnore: true*/ currentAbsFile)) {
     const fileNameOnDisk = path.basename(currentAbsFile);
     const targetAbsFile = resolveSafeSimPath(path.join(targetRelFolder, fileNameOnDisk));
-    fs.mkdirSync(path.dirname(targetAbsFile), { recursive: true });
-    fs.renameSync(currentAbsFile, targetAbsFile);
+    fs.mkdirSync(/*turbopackIgnore: true*/ path.dirname(targetAbsFile), { recursive: true });
+    fs.renameSync(/*turbopackIgnore: true*/ currentAbsFile, targetAbsFile);
   }
 
   return { driveFolderPath: targetRelFolder };
@@ -216,10 +216,10 @@ export async function copyFileToClientDeliverablesZone(params: {
 
   const sourceAbsFile = findSimFileInFolder(params.sourceFolderPath, params.sourceDriveFileId);
   const targetAbsFile = resolveSafeSimPath(path.join(targetRelFolder, storedName));
-  fs.mkdirSync(path.dirname(targetAbsFile), { recursive: true });
+  fs.mkdirSync(/*turbopackIgnore: true*/ path.dirname(targetAbsFile), { recursive: true });
 
-  if (sourceAbsFile && fs.existsSync(sourceAbsFile)) {
-    fs.copyFileSync(sourceAbsFile, targetAbsFile);
+  if (sourceAbsFile && fs.existsSync(/*turbopackIgnore: true*/ sourceAbsFile)) {
+    fs.copyFileSync(/*turbopackIgnore: true*/ sourceAbsFile, targetAbsFile);
   } else {
     // Fallback de seguridad si se creó como registro demo sin binario previo
     fs.writeFileSync(
@@ -248,10 +248,10 @@ export async function readFileFromDrive(params: {
   }
 
   const absFile = findSimFileInFolder(params.driveFolderPath, params.driveFileId);
-  if (!absFile || !fs.existsSync(absFile)) {
+  if (!absFile || !fs.existsSync(/*turbopackIgnore: true*/ absFile)) {
     return null;
   }
-  return fs.readFileSync(absFile);
+  return fs.readFileSync(/*turbopackIgnore: true*/ absFile);
 }
 
 /**
@@ -267,8 +267,8 @@ export async function deleteFileFromDrive(params: {
   }
 
   const absFile = findSimFileInFolder(params.driveFolderPath, params.driveFileId);
-  if (absFile && fs.existsSync(absFile)) {
-    fs.unlinkSync(absFile);
+  if (absFile && fs.existsSync(/*turbopackIgnore: true*/ absFile)) {
+    fs.unlinkSync(/*turbopackIgnore: true*/ absFile);
   }
 }
 
@@ -756,10 +756,10 @@ export async function verifyV3DriveFile(params: {
 }): Promise<{ exists: boolean; sizeBytes: number; name?: string; mimeType?: string }> {
   if (params.provider === 'simulator') {
     const abs = findLocalV3File(params.localRelFolder, params.driveFileId);
-    if (!abs || !fs.existsSync(abs)) {
+    if (!abs || !fs.existsSync(/*turbopackIgnore: true*/ abs)) {
       return { exists: false, sizeBytes: 0 };
     }
-    const stat = fs.statSync(abs);
+    const stat = fs.statSync(/*turbopackIgnore: true*/ abs);
     return {
       exists: stat.size > 0,
       sizeBytes: stat.size,
@@ -802,11 +802,11 @@ export async function moveV3DriveFile(params: {
   if (params.provider === 'simulator') {
     const src = findLocalV3File(params.currentLocalFolder, params.driveFileId);
     const dstDir = resolveSafeSimPath(path.join('v3', params.targetLocalFolder));
-    fs.mkdirSync(dstDir, { recursive: true });
-    if (src && fs.existsSync(src)) {
+    fs.mkdirSync(/*turbopackIgnore: true*/ dstDir, { recursive: true });
+    if (src && fs.existsSync(/*turbopackIgnore: true*/ src)) {
       const dst = path.join(dstDir, path.basename(src));
-      if (path.resolve(src) !== path.resolve(dst)) {
-        fs.renameSync(src, dst);
+      if (path.resolve(/*turbopackIgnore: true*/ src) !== path.resolve(/*turbopackIgnore: true*/ dst)) {
+        fs.renameSync(/*turbopackIgnore: true*/ src, dst);
       }
     }
     return { driveFolderPath: params.targetLocalFolder };
@@ -858,9 +858,9 @@ export async function streamV3DriveFile(params: {
 }): Promise<{ stream: ReadableStream<Uint8Array>; contentLength?: number } | null> {
   if (params.provider === 'simulator') {
     const abs = findLocalV3File(params.localRelFolder, params.driveFileId);
-    if (!abs || !fs.existsSync(abs)) return null;
-    const stat = fs.statSync(abs);
-    const nodeStream = fs.createReadStream(abs);
+    if (!abs || !fs.existsSync(/*turbopackIgnore: true*/ abs)) return null;
+    const stat = fs.statSync(/*turbopackIgnore: true*/ abs);
+    const nodeStream = fs.createReadStream(/*turbopackIgnore: true*/ abs);
     const webStream = Readable.toWeb(nodeStream) as unknown as ReadableStream<Uint8Array>;
     return { stream: webStream, contentLength: stat.size };
   }
@@ -892,8 +892,8 @@ export async function readV3DriveFileBuffer(params: {
 }): Promise<Buffer | null> {
   if (params.provider === 'simulator') {
     const abs = findLocalV3File(params.localRelFolder, params.driveFileId);
-    if (!abs || !fs.existsSync(abs)) return null;
-    return fs.readFileSync(abs);
+    if (!abs || !fs.existsSync(/*turbopackIgnore: true*/ abs)) return null;
+    return fs.readFileSync(/*turbopackIgnore: true*/ abs);
   }
 
   const token = await getGoogleDriveAccessToken();
@@ -918,8 +918,8 @@ export async function deleteV3DriveFile(params: {
 }): Promise<void> {
   if (params.provider === 'simulator') {
     const abs = findLocalV3File(params.localRelFolder, params.driveFileId);
-    if (abs && fs.existsSync(abs)) {
-      fs.unlinkSync(abs);
+    if (abs && fs.existsSync(/*turbopackIgnore: true*/ abs)) {
+      fs.unlinkSync(/*turbopackIgnore: true*/ abs);
     }
     return;
   }

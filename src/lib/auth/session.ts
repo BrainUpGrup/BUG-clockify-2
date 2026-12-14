@@ -3,6 +3,8 @@
  * Compatible con Edge Runtime (Next.js Middleware), Node.js (Route Handlers) y Browser.
  */
 
+import { resolveServerHmacSecret } from '@/lib/auth/session-secret';
+
 export interface SessionPayload {
   id: string;
   email: string;
@@ -50,14 +52,7 @@ function base64UrlToString(base64url: string): string {
 }
 
 function getSessionSecret(): string {
-  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim() !== '') {
-    return process.env.SESSION_SECRET.trim();
-  }
-  if (process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.SUPABASE_SERVICE_ROLE_KEY.trim() !== '') {
-    return process.env.SUPABASE_SERVICE_ROLE_KEY.trim();
-  }
-  // En desarrollo/local de contingencia: salting interno estático no adivinable
-  return 'brainup-grup-hmac-sha256-internal-vault-secret-key-2026-secure';
+  return resolveServerHmacSecret();
 }
 
 async function getHmacKey(usage: 'sign' | 'verify'): Promise<CryptoKey> {

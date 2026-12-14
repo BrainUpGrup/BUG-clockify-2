@@ -10,6 +10,12 @@ import {
   updateClientAccount,
 } from '@/lib/client-area/store';
 import { attachClientAreaCookie } from '@/lib/client-area/server-auth';
+import {
+  checkRateLimit,
+  getClientIp,
+  recordFailedAttempt,
+  resetFailedAttempts,
+} from '@/lib/security/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,10 +36,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const clientIp = getClientIp(req);
+    const ipKey = `client_login:${email}|${clientIp}`;
+    const emailKey = `client_login_email:${email}`;
+    const [ipStatus, emailStatus] = await Promise.all([
+      checkRateLimit(ipKey),
+      checkRateLimit(emailKey),
+    ]);
+    const activeBlock = ipStatus.blocked ? ipStatus : emailStatus;
+    if (activeBlock.blocked) {
+      return NextResponse.json(
+        { error: `Demasiados intentos fallidos. Espera ${activeBlock.remainingSeconds} segundos.` },
+        { status: 429 }
+      );
+    }
+
     const account = await getClientAccountByEmail(email);
     const genericError = 'Correo o contraseña incorrectos. Si es tu primer acceso, utiliza el enlace de invitación enviado por Brain Up Grup.';
 
     if (!account || account.status === 'revoked') {
+      await Promise.all([recordFailedAttempt(ipKey), recordFailedAttempt(emailKey)]);
       return NextResponse.json({ error: genericError }, { status: 401 });
     }
 
@@ -53,8 +75,11 @@ export async function POST(req: NextRequest) {
 
     const valid = await verifyClientPassword(password, account.password_hash);
     if (!valid) {
+      await Promise.all([recordFailedAttempt(ipKey), recordFailedAttempt(emailKey)]);
       return NextResponse.json({ error: genericError }, { status: 401 });
     }
+
+    await Promise.all([resetFailedAttempts(ipKey), resetFailedAttempts(emailKey)]);
 
     const company = await getClientAreaCompany(account.company_id);
     if (!company || !company.is_active) {

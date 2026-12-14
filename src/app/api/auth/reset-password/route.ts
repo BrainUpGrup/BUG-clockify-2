@@ -1,6 +1,13 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createDataSupabaseClient, createServerSupabaseClient } from '@/lib/supabase/server';
 import { verifySessionToken, SESSION_COOKIE_NAME } from '@/lib/auth/session';
+import {
+  checkRateLimit,
+  getClientIp,
+  recordFailedAttempt,
+  resetFailedAttempts,
+} from '@/lib/security/rate-limit';
 import {
   getTempPasswordForEmail,
   setTempPasswordForUser,
@@ -23,7 +30,7 @@ async function resolveCaller(req: NextRequest): Promise<{ id: string; email: str
 
   // 1. Prioridad: Sesión criptográfica de Supabase Auth
   try {
-    const serverSupabase = createServerSupabaseClient();
+    const serverSupabase = await createServerSupabaseClient();
     const { data: { user } } = await serverSupabase.auth.getUser();
     if (user && user.id) {
       const { data: prof } = await supabase
@@ -60,7 +67,7 @@ function generateReadableOTP(): string {
   const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
   let code = '';
   for (let i = 0; i < 4; i++) {
-    code += chars.charAt(Math.floor(Math.random() * chars.length));
+    code += chars.charAt(crypto.randomInt(0, chars.length));
   }
   return `BU-${code}-2026`;
 }
@@ -231,6 +238,16 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ valid: false, error: 'La contraseña es requerida.' }, { status: 400 });
       }
 
+      const clientIp = getClientIp(req);
+      const otpRateKey = `otp_verify:${cleanEmail}|${clientIp}`;
+      const otpRate = await checkRateLimit(otpRateKey, { maxAttempts: 5, windowMs: 5 * 60 * 1000 });
+      if (otpRate.blocked) {
+        return NextResponse.json(
+          { valid: false, error: `Demasiados intentos fallidos. Espera ${otpRate.remainingSeconds} segundos.` },
+          { status: 429 }
+        );
+      }
+
       // Primero contrastar de forma segura con la RPC authenticate_employee (SECURITY DEFINER)
       if (supabase) {
         try {
@@ -240,6 +257,7 @@ export async function POST(req: NextRequest) {
           });
 
           if (!rpcErr && rpcRes && rpcRes.success === true && rpcRes.user) {
+            await resetFailedAttempts(otpRateKey);
             return NextResponse.json({
               valid: true,
               email: cleanEmail,
@@ -258,6 +276,7 @@ export async function POST(req: NextRequest) {
         : false;
 
       if (isValid) {
+        await resetFailedAttempts(otpRateKey);
         let fetchedProfile = null;
         if (supabase) {
           try {
@@ -279,6 +298,7 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      await recordFailedAttempt(otpRateKey, { windowMs: 5 * 60 * 1000 });
       return NextResponse.json({
         valid: false,
         error: 'Contraseña temporal no válida o ya utilizada.',

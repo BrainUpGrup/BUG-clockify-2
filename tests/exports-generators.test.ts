@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { loadXlsxModule } from '@/lib/export-loaders';
+import { loadExcelJsModule } from '@/lib/export-loaders';
 import {
   exportMovementsToExcel,
   exportMovementsToPDF,
@@ -98,7 +98,7 @@ describe('Generadores de PDF y Excel', () => {
   });
 
   it('genera libros .xlsx válidos para informe general, empresa y empleado', async () => {
-    const XLSX = await loadXlsxModule();
+    const ExcelJS = await loadExcelJsModule();
 
     await exportGeneralReportToExcel({
       monthName: 'Diciembre',
@@ -125,16 +125,26 @@ describe('Generadores de PDF y Excel', () => {
 
     const genFile = xlsxFiles.find((f) => f.includes('Excel_General_'));
     assert.ok(genFile);
-    const wb = XLSX.read(fs.readFileSync(path.join(tmpDir, genFile)), { type: 'buffer' });
-    assert.ok(wb.SheetNames.includes('Balance Cuotas Clientes'));
-    assert.ok(wb.SheetNames.includes('Registro Detallado'));
-    assert.ok(wb.SheetNames.includes('Rendimiento por Empleado'));
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(path.join(tmpDir, genFile));
+    const sheetNames = wb.worksheets.map((s) => s.name);
+    assert.ok(sheetNames.includes('Balance Cuotas Clientes'));
+    assert.ok(sheetNames.includes('Registro Detallado'));
+    assert.ok(sheetNames.includes('Rendimiento por Empleado'));
 
-    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets['Balance Cuotas Clientes']);
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0]['Empresa / Cliente'], 'Cliente Cuota Alpha');
-    assert.equal(rows[0]['Horas Cuota Consumidas'], 3);
-    assert.equal(rows[0]['Horas Puntuales / Extras'], 1.5);
+    const ws = wb.getWorksheet('Balance Cuotas Clientes')!;
+    const headerRow = ws.getRow(1);
+    const dataRow = ws.getRow(2);
+    const colIdx = (title: string) => {
+      for (let i = 1; i <= headerRow.cellCount; i++) {
+        if (String(headerRow.getCell(i).value) === title) return i;
+      }
+      return -1;
+    };
+    assert.equal(ws.rowCount, 2);
+    assert.equal(dataRow.getCell(colIdx('Empresa / Cliente')).value, 'Cliente Cuota Alpha');
+    assert.equal(dataRow.getCell(colIdx('Horas Cuota Consumidas')).value, 3);
+    assert.equal(dataRow.getCell(colIdx('Horas Puntuales / Extras')).value, 1.5);
   });
 
   it('genera documentos PDF A4 válidos (%PDF-) para general, empresa y empleado', async () => {
@@ -173,7 +183,7 @@ describe('Generadores de PDF y Excel', () => {
   });
 
   it('exporta historial de movimientos del Área de Clientes a Excel y PDF válidos', async () => {
-    const XLSX = await loadXlsxModule();
+    const ExcelJS = await loadExcelJsModule();
 
     const clientComp: ClientAreaCompany = {
       id: 'comp-1',
@@ -218,11 +228,20 @@ describe('Generadores de PDF y Excel', () => {
     assert.ok(xlsxFile);
     assert.ok(pdfFile);
 
-    const wb = XLSX.read(fs.readFileSync(path.join(tmpDir, xlsxFile)), { type: 'buffer' });
-    assert.ok(wb.SheetNames.includes('Movimientos'));
-    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets['Movimientos']);
-    assert.equal(rows[0]['Archivo'], 'arte-final.pdf');
-    assert.equal(rows[0]['Movimiento'], 'Publicado para cliente');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(path.join(tmpDir, xlsxFile));
+    const ws = wb.getWorksheet('Movimientos');
+    assert.ok(ws);
+    const headerRow = ws.getRow(1);
+    const dataRow = ws.getRow(2);
+    const colIdx = (title: string) => {
+      for (let i = 1; i <= headerRow.cellCount; i++) {
+        if (String(headerRow.getCell(i).value) === title) return i;
+      }
+      return -1;
+    };
+    assert.equal(dataRow.getCell(colIdx('Archivo')).value, 'arte-final.pdf');
+    assert.equal(dataRow.getCell(colIdx('Movimiento')).value, 'Publicado para cliente');
 
     const pdfBuf = fs.readFileSync(path.join(tmpDir, pdfFile));
     assert.equal(pdfBuf.subarray(0, 5).toString('ascii'), '%PDF-');

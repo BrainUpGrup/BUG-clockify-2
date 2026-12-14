@@ -3379,3 +3379,106 @@
   - `npm run test:ci`: `tsc --noEmit` con **0 errores** y **30/30 tests aprobados en 6 suites** (`pass 30`, `fail 0`, `skipped 0`).
   - `npm run build` (`Next.js 14.2.35`): compilación, lint, validación de tipos y generación de **25/25 páginas estáticas** sin errores ni advertencias.
   - Auditoría DM-01 (Cero Emojis): **0** coincidencias en los 16 archivos de código/tests intervenidos y en esta entrada de registro.
+
+---
+
+### v4.8.2 • Parche de Seguridad Fase 1 (Cierre SSRF/Slack, Eliminación Secretos Fallback, Sandbox SVG, Rate-Limit y HSTS/CSP)
+- **Fecha:** 2026-12-14
+- **Autor:** Equipo de Agentes (Jefe + Seguridad + Backend + Frontend)
+- **Alcance y Cambios Aplicados:**
+  1. **Blindaje de Endpoints Slack y Subtítulos (`src/app/api/slack/files/[id]/route.ts`, `src/app/api/slack/files/upload/route.ts`, `src/app/api/slack/channels/[id]/seen/route.ts`, `src/app/api/slack/summary/route.ts`, `src/app/api/slack/tasks/[id]/route.ts`, `src/app/api/subtitulos/jobs/**`):**
+     - Protegido `/api/slack/files/[id]` y `/api/slack/files/upload` con `requireHubAppAccess(req, 'chat')`, tope de subida de `50 MB` y lista blanca estricta de hostnames Slack (`https:` + `files.slack.com` / `*.slack.com` / `*.slack-edge.com`) impidiendo SSRF y fuga de `SLACK_BOT_TOKEN`.
+     - Actualizados `/api/slack/channels/[id]/seen`, `/api/slack/summary` y `/api/slack/tasks/[id]` para exigir `requireHubAppAccess(req, 'chat')` (en lugar de solo `auth.getUser()`).
+     - Actualizadas las 6 rutas bajo `/api/subtitulos/jobs*` de `requireActiveUser` a `requireHubAppAccess(req, 'subtitulos')`.
+  2. **Eliminación de Secretos Fallback en Producción (`src/lib/auth/session-secret.ts`, `src/lib/auth/session.ts`, `src/lib/client-area/auth.ts`, `src/lib/files-portal/security.ts`, `.env.example`):**
+     - Creado `resolveServerHmacSecret` compatible con Edge Runtime: en producción falla cerrado si faltan `SESSION_SECRET` y `SUPABASE_SERVICE_ROLE_KEY`, eliminando los literales estáticos de respaldo y documentando `SESSION_SECRET` en `.env.example`.
+  3. **Protección Anti-XSS en SVG (`src/app/api/client-area/download/[versionId]/route.ts`, `src/app/api/files-hub/content/[scope]/[id]/route.ts`, `src/app/api/slack/files/[id]/route.ts`):**
+     - Forzado `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` y `Content-Security-Policy: sandbox; default-src 'none'` siempre que se sirvan archivos `.svg` / `image/svg+xml`.
+  4. **Rate-Limit Compartido, OTP Criptográfico y Escape HTML (`src/lib/security/rate-limit.ts`, `src/app/api/auth/session/route.ts`, `src/app/api/client-area/auth/login/route.ts`, `src/app/api/auth/register/route.ts`, `src/app/api/auth/reset-password/route.ts`, `src/app/api/files-hub/portal/[token]/route.ts`, `src/lib/email/gmail-service.ts`):**
+     - Extraído rate-limiter híbrido (`login_rate_limits` + memoria) a `src/lib/security/rate-limit.ts` y aplicado a `/api/client-area/auth/login`, `/api/auth/register` (con soporte opcional `REGISTRATION_INVITE_CODES`), `/api/auth/reset-password` (`verify_temp_password`) y verificación de PIN en `/api/files-hub/portal/[token]`.
+     - Sustituido `Math.random()` por `crypto.randomInt` en `generateReadableOTP()` y escapado HTML (`escapeHtmlEmail`) en `generateHostingAlertsEmailHtml`, `generateSingleServiceAlertEmailHtml` y `generateFileCorrectionEmailHtml`.
+  5. **Cabeceras HTTP y Pruebas (`next.config.mjs`, `tests/security-hardening.test.ts`):**
+     - Añadidas `Strict-Transport-Security` y `Content-Security-Policy` en `next.config.mjs`.
+     - Creada suite `tests/security-hardening.test.ts` (5 pruebas cubriendo fail-closed en secretos, bloqueo de rutas Slack/Subtítulos, bloqueo SSRF, `429` en rate-limit y escape XSS en correos).
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` con **0 errores** y **35/35 tests aprobados en 7 suites** (`pass 35`, `fail 0`, `skipped 0`).
+  - `npm run build` (`Next.js 14.2.35`): compilación, lint, validación de tipos y generación de **25/25 páginas estáticas** sin errores.
+  - Auditoría DM-01 (Cero Emojis): **0** coincidencias en los 27 archivos intervenidos y en esta entrada de registro.
+
+---
+
+### v4.8.3 • Actualización de Dependencias de Seguridad Fase 2 (`next@16.5.1`, `jspdf@4.2.1`, `jspdf-autotable@5.0.9` y Migración `xlsx` -> `exceljs@4.4.0`)
+- **Fecha:** 2026-12-14
+- **Autor:** Equipo de Agentes (Jefe + Seguridad + Backend + Frontend)
+- **Alcance y Cambios Aplicados:**
+  1. **Eliminación de `xlsx` y Migración a `exceljs` (`package.json`, `src/lib/export-loaders.ts`, `src/lib/export-reports.ts`, `src/lib/client-area/exports.ts`, `tests/exports-generators.test.ts`):**
+     - Desinstalado `xlsx` (`0.18.5`, sin parche para Prototype Pollution / ReDoS) e instalado `exceljs@^4.4.0`.
+     - Implementado helper unificado `loadExcelJsModule` y `exportSheetsToExcelFile` en `src/lib/export-loaders.ts` manteniendo intactas las pestañas, cabeceras, anchos de columna, sanitización `sanitizeExcelText`/`sanitizeExcelCell` y descarga cliente/Node.
+  2. **Actualización de PDF (`jspdf@^4.2.1`, `jspdf-autotable@^5.0.9`):**
+     - Eliminados los avisos críticos/altos de `jspdf`, `dompurify` y `jspdf-autotable` manteniendo compatibilidad completa en todas las exportaciones A4 verticales.
+  3. **Actualización a `next@^16.5.1` y Adaptación Async (`src/lib/supabase/server.ts`, 7 callers de `createServerSupabaseClient`, 16 Route Handlers dinámicos, `src/app/api/audit/logs/route.ts`, `src/app/globals.css`, `tsconfig.json`, `tests/security-hardening.test.ts`):**
+     - Eliminados los avisos críticos/altos de `next` y `postcss`.
+     - Convertido `createServerSupabaseClient` a asíncrono (`await cookies()`) y actualizados sus 7 consumidores (`audit/logs`, `auth/reset-password`, `slack/channels/[id]/seen`, `slack/summary`, `slack/tasks/[id]`, `lib/api-auth`, `lib/slack/auth`).
+     - Adaptados los 16 endpoints dinámicos a `params: Promise<...>` y reemplazada la lectura heredada de `req.ip` en `audit/logs/route.ts` por cabeceras estándar.
+     - Movido `@import url(...)` al inicio de `src/app/globals.css` para compatibilidad estricta con Turbopack.
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` con **0 errores** y **35/35 tests aprobados en 7 suites** (`pass 35`, `fail 0`, `skipped 0`).
+  - `npm run build` (`Next.js 16.5.1` Turbopack): compilación, validación TypeScript y **24/24 páginas estáticas** generadas con código de salida `0`.
+  - `npm audit`: **0 vulnerabilidades críticas** (bajando de 7 totales / 2 críticas con `next`, `jspdf`, `dompurify`, `postcss` y `xlsx` eliminados; permanecen 2 altas y 7 moderadas heredadas del árbol transitivo de `exceljs@4.4.0` y `postcss-selector-parser`).
+  - Auditoría DM-01 (Cero Emojis): **0** emojis nuevos en todos los archivos actualizados y en esta entrada de registro.
+
+---
+
+### v4.8.4 • Gobernanza, CI Automático, Migraciones SQL Ordenadas y Proxy Next.js 16 (Fase 3)
+- **Fecha:** 2026-12-14
+- **Autor:** Equipo de Agentes (Jefe + Seguridad + Backend + Frontend)
+- **Alcance y Cambios Aplicados:**
+  1. **Migración a `src/proxy.ts` y Optimización de Tracing Turbopack (`src/proxy.ts`, `src/lib/storage/drive-adapter.ts`):**
+     - Migrado `src/middleware.ts` a la convención oficial de Next.js 16 (`src/proxy.ts` con `export async function proxy`) eliminando el aviso de deprecación en compilación.
+     - Añadido `/*turbopackIgnore: true*/` en los accesos locales de disco del simulador en `src/lib/storage/drive-adapter.ts` para evitar que Turbopack empaquete innecesariamente todo el árbol del proyecto en las funciones serverless.
+  2. **Consolidación Ordenada de Migraciones SQL (`supabase/migrations/0001_...` - `0018_...`, `supabase/README.md`):**
+     - Reunidos los 18 scripts `.sql` en `supabase/migrations/` numerados secuencialmente por orden de dependencias (`0001_schema.sql` hasta `0018_migration_v4_7_sync_and_cron.sql`) junto con `supabase/README.md`, asegurando que en entornos nuevos los esquemas base precedan siempre a los cierres RLS Zero-Trust y WORM.
+  3. **Pipeline de Integración Continua en GitHub Actions (`.github/workflows/ci.yml`):**
+     - Configurado workflow automático en `push` y `pull_request` sobre `main`: ejecuta `npm ci`, `npm run test:ci` (`tsc --noEmit` + 35 tests), `npm run build` y auditoría DM-01 de cero emojis.
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **35/35 tests aprobados en 7 suites** (`pass 35`, `fail 0`, `skipped 0`).
+  - `npm run build` (`Next.js 16.5.1` Turbopack): compilación limpia, TypeScript **0 errores**, **24/24 páginas estáticas** generadas con código de salida `0`.
+  - Auditoría DM-01 (Cero Emojis): **0** emojis en todos los archivos creados/modificados y en esta entrada de registro.
+
+---
+
+### v4.8.5 • Hosting Control: Semilla en Servidor, Cola Fiable Offline, Carga Diferida y Tests (Fase 4)
+- **Fecha:** 2026-12-14
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Backend + Seguridad + Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Desacoplamiento Puro y Semilla en Servidor (`src/lib/hosting-helpers.ts`, `src/app/api/data/hosting/route.ts`, `src/lib/cron/hosting-and-quota-automation.ts`):**
+     - Extraídos `calculateDaysRemaining`, `getAlertUrgency` y `toSupabaseHostingPayload` a `src/lib/hosting-helpers.ts` (puro, compatible con servidor y cliente).
+     - Eliminada la importación estática de `src/lib/hosting-seed-data.ts` (`90,6 KB` con 153 servicios iniciales) del bundle cliente de Hosting; ahora la siembra cuando `hosting_services` está vacía se ejecuta exclusivamente en servidor desde `GET /api/data/hosting`.
+  2. **Cola Fiable Offline para Hosting Control (`src/lib/hosting-service.ts`, `src/lib/services/offline-sync-queue.ts`):**
+     - Conectados `saveHostingService`, `batchSaveHostingServices`, `renewHostingService`, `markNotificationSent` y `deleteHostingService` a `createReliableSyncQueue` (`hostingSyncQueue`, `HOSTING_QUEUE_FLUSHED_EVENT`, `initHostingSyncListeners`), fusionando pendientes al leer, evitando que un registro borrado resucite en cola y corrigiendo la detección offline en Node (`navigator.onLine === false`).
+  3. **Carga Diferida e Indicador de Sincronización (`src/app/apps/hosting/page.tsx`):**
+     - Migrados a `next/dynamic(..., { ssr: false })` los 5 paneles y modales (`HostingNotificationsDrawer`, `HostingModal`, `HostingEmailModal`, `HostingImportModal`, `HostingRenewalConfirmModal`), añadiendo el botón de reintento manual cuando hay cambios pendientes.
+  4. **Pruebas Automáticas (`tests/hosting-and-auth.test.ts`):**
+     - Añadidas 5 pruebas sobre tramos de urgencia de vencimientos, sanitización de payload, siembra automática en servidor de `GET /api/data/hosting`, cola offline `503` -> `delete` -> `flush`, y validación `GET`/`POST` de `/api/auth/session`.
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **40/40 tests aprobados en 8 suites** (`pass 40`, `fail 0`, `skipped 0`).
+  - `npm run build` (`Next.js 16.5.1` Turbopack): compilación limpia, TypeScript **0 errores**, **24/24 páginas estáticas** generadas (`exit code 0`).
+  - Auditoría DM-01 (Cero Emojis): **0** emojis en todos los archivos intervenidos y en esta entrada de registro.
+
+
+---
+
+### v4.8.6 • Área de Clientes V3: Guardas ZIP, Modularización Post-It y Tests V3 (Fase 5)
+- **Fecha:** 2026-12-14
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Backend + Seguridad + Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Límites de Memoria en Descarga ZIP (`src/app/api/client-area/download/zip/route.ts`):**
+     - Añadidos `MAX_ZIP_FILES = 60` y `MAX_ZIP_TOTAL_BYTES = 200 * 1024 * 1024` (200 MB) verificados antes de asignar buffers en memoria, respondiendo `413` si la selección supera los topes para prevenir agotamiento de memoria (OOM) en Serverless.
+  2. **Modularización y Carga Diferida de Post-Its (`src/components/taskflow/postits/postit-editor-modal.tsx`, `src/components/taskflow/post-it-board.tsx`):**
+     - Extraído `PostItEditorModal` a su propio módulo y cargado bajo demanda mediante `next/dynamic(..., { ssr: false })` en `PostItBoard`, eliminando la importación estática innecesaria de `AppCalendar` en el tablón principal.
+  3. **Pruebas Automáticas del Área de Clientes V3 (`tests/client-area-v3.test.ts`):**
+     - Añadidas 4 pruebas que verifican el bloqueo de archivos ejecutables/macros/exceso de tamaño (`validateV3UploadedFile`), limpieza de path-traversal (`sanitizeRelativeFolderPath`), hashes `PBKDF2-SHA256` (`hashClientPassword`/`verifyClientPassword`), aislamiento de sesión en `/api/client-area/auth/session`, `/api/client-area/portal` y `/api/client-area/download/zip` (401 anónimo / 400 sin selección autenticado).
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **44/44 tests aprobados en 9 suites** (`pass 44`, `fail 0`, `skipped 0`).
+  - `npm run build` (`Next.js 16.5.1` Turbopack): compilación limpia, TypeScript **0 errores**, **24/24 páginas estáticas** generadas (`exit code 0`).
+  - Auditoría DM-01 (Cero Emojis): **0** emojis en todos los archivos intervenidos y en esta entrada de registro.

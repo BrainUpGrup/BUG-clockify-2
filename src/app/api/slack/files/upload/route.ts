@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { slackApi, getBotInstallation } from '@/lib/slack/client';
+import { requireHubAppAccess } from '@/lib/server-hub-permissions';
 import { ChatAttachment } from '@/types/chat';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+const MAX_SLACK_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 function getFileType(mimeType: string, fileName: string): 'image' | 'video' | 'file' {
   const mime = (mimeType || '').toLowerCase();
@@ -36,6 +38,9 @@ function getFileType(mimeType: string, fileName: string): 'image' | 'video' | 'f
 }
 
 export async function POST(req: NextRequest) {
+  const { errorResponse } = await requireHubAppAccess(req, 'chat');
+  if (errorResponse) return errorResponse;
+
   try {
     const formData = await req.formData();
     const file = formData.get('file') as File | null;
@@ -45,6 +50,9 @@ export async function POST(req: NextRequest) {
 
     if (!file) {
       return NextResponse.json({ ok: false, error: 'No se ha adjuntado ningún archivo' }, { status: 400 });
+    }
+    if (file.size > MAX_SLACK_UPLOAD_BYTES) {
+      return NextResponse.json({ ok: false, error: 'El archivo supera el límite máximo de 50 MB.' }, { status: 413 });
     }
 
     const arrayBuffer = await file.arrayBuffer();

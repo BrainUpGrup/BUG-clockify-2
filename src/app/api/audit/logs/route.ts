@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const adminSupabase = createAdminSupabaseClient();
-    const supabase = adminSupabase || createServerSupabaseClient();
+    const supabase = adminSupabase || (await createServerSupabaseClient());
 
     const parsedLimit = parseInt(req.nextUrl.searchParams.get('limit') || '100', 10);
     const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(250, parsedLimit) : 100;
@@ -95,8 +95,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Campos requeridos: action y entityType' }, { status: 400 });
     }
 
-    const supabase = createAdminSupabaseClient() || createServerSupabaseClient();
-    const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.ip || null;
+    const supabase = createAdminSupabaseClient() || (await createServerSupabaseClient());
+    const clientIp =
+      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      req.headers.get('x-real-ip')?.trim() ||
+      null;
 
     const { data, error } = await supabase
       .from('audit_logs')

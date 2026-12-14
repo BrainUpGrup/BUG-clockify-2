@@ -7,7 +7,7 @@ import {
   verifyClientAreaSessionToken,
 } from '@/lib/client-area/auth';
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const hostHeader = (request.headers.get('host') || '').toLowerCase().split(':')[0];
   const configuredPortalHost = (process.env.CLIENT_PORTAL_HOSTNAME || 'clientes.brainupgrup.com').toLowerCase();

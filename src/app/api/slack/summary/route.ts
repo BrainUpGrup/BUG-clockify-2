@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { slackChannelUrl } from '@/lib/slack/config';
+import { requireHubAppAccess } from '@/lib/server-hub-permissions';
 import { SlackSummary } from '@/types/slack';
 
 export const runtime = 'nodejs';
@@ -13,25 +14,23 @@ const NO_VISIT_WINDOW_DAYS = 7;
  * Datos de "Mi Resumen". Lee con la sesión del usuario (RLS), nunca con tokens
  * de Slack: todo sale de la caché que mantienen events/sync/interactivity.
  */
-export async function GET() {
-  const supabase = createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+export async function GET(req: NextRequest) {
+  const { profile, errorResponse } = await requireHubAppAccess(req, 'chat');
+  if (errorResponse || !profile) return errorResponse || NextResponse.json({ error: 'unauthorized' }, { status: 401 });
 
+  const supabase = await createServerSupabaseClient();
   const [tasksRes, linksRes, readsRes, pinnedRes] = await Promise.all([
     supabase
       .from('slack_tasks')
       .select('id, slack_channel_id, text, created_by_name, priority, is_completed, created_at, permalink')
-      .eq('assignee_profile_id', user.id)
+      .eq('assignee_profile_id', profile.id)
       .eq('is_completed', false)
       .order('created_at', { ascending: false }),
     supabase
       .from('slack_channel_links')
       .select('slack_channel_id, team_id, name, kind, company_id, last_message_at, company:companies(name)')
       .eq('is_archived', false),
-    supabase.from('slack_channel_reads').select('slack_channel_id, last_seen_at').eq('profile_id', user.id),
+    supabase.from('slack_channel_reads').select('slack_channel_id, last_seen_at').eq('profile_id', profile.id),
     supabase
       .from('slack_messages')
       .select('slack_channel_id, text, posted_at, permalink, pinned_at')

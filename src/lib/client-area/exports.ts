@@ -5,7 +5,7 @@
 
 import { ClientAreaCompany, ClientFileMovement, ClientMovementEventType } from '@/types/client-area';
 import { formatMadridDateTime } from '@/lib/client-area/time';
-import { loadPdfModules, loadXlsxModule } from '@/lib/export-loaders';
+import { exportSheetsToExcelFile, loadPdfModules } from '@/lib/export-loaders';
 
 export const MOVEMENT_EVENT_LABELS: Record<ClientMovementEventType, string> = {
   queue_upload: 'Subida a cola privada',
@@ -44,7 +44,6 @@ export async function exportMovementsToExcel(params: {
   movements: ClientFileMovement[];
   periodLabel: string;
 }) {
-  const XLSX = await loadXlsxModule();
   const rows = params.movements.map((m, idx) => ({
     '#': idx + 1,
     'Fecha y hora (Europe/Madrid)': formatMadridDateTime(m.created_at, false),
@@ -63,25 +62,17 @@ export async function exportMovementsToExcel(params: {
     ),
   }));
 
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.json_to_sheet(rows);
-  ws['!cols'] = [
-    { wch: 6 },
-    { wch: 22 },
-    { wch: 24 },
-    { wch: 24 },
-    { wch: 18 },
-    { wch: 14 },
-    { wch: 32 },
-    { wch: 28 },
-    { wch: 44 },
-  ];
-  XLSX.utils.book_append_sheet(wb, ws, 'Movimientos');
-
   const safeCode = (params.company.client_code || 'BU').replace(/[^a-zA-Z0-9_-]/g, '');
   const safeName = params.company.name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 28);
   const fileName = `IAIAHUB_Movimientos_${safeCode}_${safeName}.xlsx`;
-  XLSX.writeFile(wb, fileName);
+
+  await exportSheetsToExcelFile(fileName, [
+    {
+      name: 'Movimientos',
+      rows,
+      colWidths: [6, 22, 24, 24, 18, 14, 32, 28, 44],
+    },
+  ]);
 }
 
 export async function exportMovementsToPDF(params: {
