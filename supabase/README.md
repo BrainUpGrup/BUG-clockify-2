@@ -1,8 +1,8 @@
 # Migraciones SQL Ordenadas • Brain Up Clockify
 
-Esta carpeta reúne de forma secuencial las 18 migraciones SQL del proyecto para garantizar que cualquier entorno nuevo o de staging aplique primero los esquemas base y después los blindajes de seguridad RLS/WORM sin dejar políticas `USING (true)` activas.
+Esta carpeta reúne de forma secuencial las 19 migraciones SQL del proyecto para garantizar que cualquier entorno nuevo o de staging aplique primero los esquemas base y después los blindajes de seguridad RLS/WORM sin dejar políticas `USING (true)` activas.
 
-## Orden de ejecución (`0001` -> `0018`)
+## Orden de ejecución (`0001` -> `0019`)
 
 1. `0001_schema.sql`: Tablas base (`profiles`, `companies`, `time_entries`) y función `is_coordinator()`.
 2. `0002_schema_app_and_hosting.sql`: Tablas `hosting_services`, `taskflow_items`, `taskflow_lists`, `taskflow_postits`.
@@ -22,3 +22,5 @@ Esta carpeta reúne de forma secuencial las 18 migraciones SQL del proyecto para
 16. `0016_emergency_fix_restore_operations.sql`: Restauración operativa de RPCs y políticas validadas.
 17. `0017_migration_v4_5_persistence_hardening.sql`: `user_hub_preferences`, `user_notifications` y `login_rate_limits` (Zero-Trust RLS).
 18. `0018_migration_v4_7_sync_and_cron.sql`: `active_timers` y `automation_job_state` (Zero-Trust RLS).
+
+19. `0019_hash_passwords_and_drop_legacy.sql`: Cifrado `bcrypt` (`pgcrypto`) en `profile_passwords`, limpieza de claves fijas en `authenticate_employee` y eliminación de la tabla heredada `user_credentials`.

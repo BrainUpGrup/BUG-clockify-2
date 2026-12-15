@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   Calendar, 
   Clock, 
@@ -142,6 +143,7 @@ export function TimeEntriesList({
 
   // Estado para modal de edición de día de inicio, hora de inicio, día de fin y hora de fin
   const [scheduleModalEntry, setScheduleModalEntry] = useState<TimeEntry | null>(null);
+  const [scheduleModalTop, setScheduleModalTop] = useState<number | null>(null);
   const [scheduleStartDate, setScheduleStartDate] = useState<string>('');
   const [scheduleStartTime, setScheduleStartTime] = useState<string>('');
   const [scheduleEndDate, setScheduleEndDate] = useState<string>('');
@@ -167,8 +169,18 @@ export function TimeEntriesList({
     return Math.round(diffMs / (1000 * 60));
   };
 
-  // Abrir modal de horario y fechas (inicio y fin)
-  const handleOpenScheduleModal = (entry: TimeEntry) => {
+  // Abrir modal de horario y fechas (inicio y fin) fijado en el viewport a la altura del clic
+  const handleOpenScheduleModal = (entry: TimeEntry, triggerEl?: HTMLElement | null) => {
+    if (typeof window !== 'undefined' && triggerEl) {
+      const rect = triggerEl.getBoundingClientRect();
+      const estimatedModalHeight = 460;
+      const minTop = 16;
+      const maxTop = Math.max(minTop, window.innerHeight - estimatedModalHeight - 16);
+      const targetTop = Math.round(Math.min(maxTop, Math.max(minTop, rect.top - 90)));
+      setScheduleModalTop(targetTop);
+    } else {
+      setScheduleModalTop(null);
+    }
     setScheduleModalEntry(entry);
     
     // 1. Resolver fecha y hora de inicio
@@ -359,6 +371,20 @@ export function TimeEntriesList({
   };
 
   // Foco automático al abrir edición
+  useEffect(() => {
+    if (!scheduleModalEntry || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setScheduleModalEntry(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [scheduleModalEntry]);
+
   useEffect(() => {
     if (editingDurationId && durationInputRef.current) {
       durationInputRef.current.focus();
@@ -590,7 +616,7 @@ export function TimeEntriesList({
                           {/* Cajón con Día + Hora inicio - Hora final + Solo Lápiz de Edición (misma altura que la empresa) */}
                           <button
                             type="button"
-                            onClick={() => handleOpenScheduleModal(entry)}
+                            onClick={(e) => handleOpenScheduleModal(entry, e.currentTarget)}
                             className="h-12 sm:h-[54px] inline-flex items-center gap-1.5 px-3.5 rounded-xl text-xs sm:text-sm font-semibold bg-[#F8F6FC] hover:bg-white text-[#191654] hover:text-[#8E0E75] border-2 border-[#D8CFF0] hover:border-[#8E0E75] transition-all shadow-xs cursor-pointer group/time shrink-0"
                             title="Editar el día y la franja horaria de esta actividad"
                             aria-label="Editar día y franja horaria"
@@ -760,14 +786,19 @@ export function TimeEntriesList({
       })}
 
       {/* MODAL IN-APP PARA EDITAR DÍA Y FRANJA HORARIA (DM-02, DM-13, DM-15) */}
-      {scheduleModalEntry && (
+      {typeof document !== 'undefined' && scheduleModalEntry && createPortal(
         <div 
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#191654]/50 backdrop-blur-xs animate-in fade-in duration-150"
+          className={`fixed inset-0 z-50 flex justify-center p-4 bg-[#191654]/50 backdrop-blur-xs animate-in fade-in duration-150 ${
+            scheduleModalTop !== null ? 'items-start' : 'items-center'
+          }`}
           onClick={(e) => {
             if (e.target === e.currentTarget) setScheduleModalEntry(null);
           }}
         >
-          <div className="w-full max-w-xl rounded-2xl bg-white border-2 border-[#D8CFF0] shadow-2xl p-5 sm:p-6 animate-in zoom-in-95 duration-150 space-y-4">
+          <div
+            style={scheduleModalTop !== null ? { marginTop: `${scheduleModalTop}px` } : undefined}
+            className="w-full max-w-xl max-h-[calc(100vh-2rem)] overflow-y-auto rounded-2xl bg-white border-2 border-[#D8CFF0] shadow-2xl p-5 sm:p-6 animate-in zoom-in-95 duration-150 space-y-4"
+          >
             
             {/* Cabecera del modal */}
             <div className="flex items-start justify-between pb-3 border-b-2 border-[#EAE4F5]">
@@ -1128,7 +1159,8 @@ export function TimeEntriesList({
             })()}
 
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

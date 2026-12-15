@@ -3482,3 +3482,37 @@
   - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **44/44 tests aprobados en 9 suites** (`pass 44`, `fail 0`, `skipped 0`).
   - `npm run build` (`Next.js 16.5.1` Turbopack): compilación limpia, TypeScript **0 errores**, **24/24 páginas estáticas** generadas (`exit code 0`).
   - Auditoría DM-01 (Cero Emojis): **0** emojis en todos los archivos intervenidos y en esta entrada de registro.
+
+
+---
+
+### v4.8.7 • Cifrado Bcrypt en Bóveda de Contraseñas y Limpieza de Legado (`user_credentials`)
+- **Fecha:** 2026-12-15
+- **Autor:** Equipo de Agentes (Jefe + Backend + Seguridad)
+- **Alcance y Cambios Aplicados:**
+  1. **Migración SQL `supabase/migrations/0019_hash_passwords_and_drop_legacy.sql`:**
+     - Habilitada extensión `pgcrypto` en esquema `extensions`.
+     - Respaldadas y hasheadas con `bcrypt` (`gen_salt('bf', 10)`) todas las contraseñas en texto plano existentes en `profile_passwords`, restos en `profiles` y en la tabla/vista heredada `user_credentials` (eliminada a continuación).
+     - Actualizado el trigger `vault_profile_passwords_trigger()` para hashear antes de guardar en `profile_passwords` y mantener `profiles.custom_password` / `profiles.temp_password` en `NULL`.
+     - Actualizado `admin_set_user_password` para almacenar exclusivamente hashes `bcrypt` y restringida su ejecución a `service_role`.
+     - Actualizado `authenticate_employee` para validar únicamente mediante `crypt()` y eliminado el bloque de claves fijas en texto plano heredado de la migración `0016`.
+  2. **Documentación (`supabase/README.md`):**
+     - Actualizado el índice secuencial de migraciones (`0001` -> `0019`).
+- **Nota de Despliegue:**
+  - Requiere ejecutar `supabase/migrations/0019_hash_passwords_and_drop_legacy.sql` en el SQL Editor de Supabase para aplicar el cifrado y la eliminación de `user_credentials` sobre la instancia activa.
+- **Validación y Pruebas:**
+  - Auditoría DM-01 (Cero Emojis): **0** emojis en los archivos creados/modificados.
+
+
+---
+
+### v4.8.8 • Modal de Horarios Fijado en Viewport a la Altura del Clic
+- **Fecha:** 2026-12-15
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Portal en `document.body` y Anclaje Vertical (`src/components/employee/time-entries-list.tsx`):**
+     - Renderizado el modal de "Editar Día y Franja Horaria" mediante `createPortal(..., document.body)` para aislar `position: fixed` de cualquier contenedor padre con `transform` o transiciones de página, evitando que el modal aparezca desplazado en mitad de la página.
+     - Calculada dinámicamente la posición vertical (`scheduleModalTop`) a partir de `getBoundingClientRect().top` del botón pulsado, acotada al viewport visible (`max-h-[calc(100vh-2rem)] overflow-y-auto`), con bloqueo de scroll del `body` mientras está abierto y cierre rápido con `Escape`.
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **44/44 tests aprobados en 9 suites** (`pass 44`, `fail 0`, `skipped 0`).
+  - Auditoría DM-01 (Cero Emojis): **0** emojis en los archivos intervenidos.
