@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   Calendar, 
@@ -143,7 +143,9 @@ export function TimeEntriesList({
 
   // Estado para modal de edición de día de inicio, hora de inicio, día de fin y hora de fin
   const [scheduleModalEntry, setScheduleModalEntry] = useState<TimeEntry | null>(null);
-  const [scheduleModalTop, setScheduleModalTop] = useState<number | null>(null);
+  const [scheduleClickY, setScheduleClickY] = useState<number | null>(null);
+  const [scheduleModalTop, setScheduleModalTop] = useState<number>(16);
+  const scheduleModalRef = useRef<HTMLDivElement>(null);
   const [scheduleStartDate, setScheduleStartDate] = useState<string>('');
   const [scheduleStartTime, setScheduleStartTime] = useState<string>('');
   const [scheduleEndDate, setScheduleEndDate] = useState<string>('');
@@ -172,14 +174,9 @@ export function TimeEntriesList({
   // Abrir modal de horario y fechas (inicio y fin) fijado en el viewport a la altura del clic
   const handleOpenScheduleModal = (entry: TimeEntry, triggerEl?: HTMLElement | null) => {
     if (typeof window !== 'undefined' && triggerEl) {
-      const rect = triggerEl.getBoundingClientRect();
-      const estimatedModalHeight = 460;
-      const minTop = 16;
-      const maxTop = Math.max(minTop, window.innerHeight - estimatedModalHeight - 16);
-      const targetTop = Math.round(Math.min(maxTop, Math.max(minTop, rect.top - 90)));
-      setScheduleModalTop(targetTop);
+      setScheduleClickY(triggerEl.getBoundingClientRect().top);
     } else {
-      setScheduleModalTop(null);
+      setScheduleClickY(null);
     }
     setScheduleModalEntry(entry);
     
@@ -371,6 +368,19 @@ export function TimeEntriesList({
   };
 
   // Foco automático al abrir edición
+  useLayoutEffect(() => {
+    if (!scheduleModalEntry || typeof window === 'undefined') return;
+    const modalH = scheduleModalRef.current?.getBoundingClientRect().height || 560;
+    const minTop = 16;
+    const maxTop = Math.max(minTop, window.innerHeight - modalH - 16);
+    if (scheduleClickY !== null) {
+      const idealTop = scheduleClickY - modalH / 3;
+      setScheduleModalTop(Math.round(Math.min(maxTop, Math.max(minTop, idealTop))));
+    } else {
+      setScheduleModalTop(Math.round(Math.max(minTop, (window.innerHeight - modalH) / 2)));
+    }
+  }, [scheduleModalEntry, scheduleClickY]);
+
   useEffect(() => {
     if (!scheduleModalEntry || typeof document === 'undefined') return;
     const prevOverflow = document.body.style.overflow;
@@ -385,12 +395,38 @@ export function TimeEntriesList({
     };
   }, [scheduleModalEntry]);
 
+  useLayoutEffect(() => {
+    if (!scheduleModalEntry || typeof window === 'undefined') return;
+    const modalH = scheduleModalRef.current?.getBoundingClientRect().height || 560;
+    const minTop = 16;
+    const maxTop = Math.max(minTop, window.innerHeight - modalH - 16);
+    if (scheduleClickY !== null) {
+      const idealTop = scheduleClickY - modalH / 3;
+      setScheduleModalTop(Math.round(Math.min(maxTop, Math.max(minTop, idealTop))));
+    } else {
+      setScheduleModalTop(Math.round(Math.max(minTop, (window.innerHeight - modalH) / 2)));
+    }
+  }, [scheduleModalEntry, scheduleClickY]);
+
   useEffect(() => {
     if (editingDurationId && durationInputRef.current) {
       durationInputRef.current.focus();
       durationInputRef.current.select();
     }
   }, [editingDurationId]);
+
+  useLayoutEffect(() => {
+    if (!scheduleModalEntry || typeof window === 'undefined') return;
+    const modalH = scheduleModalRef.current?.getBoundingClientRect().height || 560;
+    const minTop = 16;
+    const maxTop = Math.max(minTop, window.innerHeight - modalH - 16);
+    if (scheduleClickY !== null) {
+      const idealTop = scheduleClickY - modalH / 3;
+      setScheduleModalTop(Math.round(Math.min(maxTop, Math.max(minTop, idealTop))));
+    } else {
+      setScheduleModalTop(Math.round(Math.max(minTop, (window.innerHeight - modalH) / 2)));
+    }
+  }, [scheduleModalEntry, scheduleClickY]);
 
   useEffect(() => {
     if (editingDescId && descInputRef.current) {
@@ -788,15 +824,14 @@ export function TimeEntriesList({
       {/* MODAL IN-APP PARA EDITAR DÍA Y FRANJA HORARIA (DM-02, DM-13, DM-15) */}
       {typeof document !== 'undefined' && scheduleModalEntry && createPortal(
         <div 
-          className={`fixed inset-0 z-50 flex justify-center p-4 bg-[#191654]/50 backdrop-blur-xs animate-in fade-in duration-150 ${
-            scheduleModalTop !== null ? 'items-start' : 'items-center'
-          }`}
+          className="fixed inset-0 z-50 flex items-start justify-center px-4 bg-[#191654]/50 backdrop-blur-xs animate-in fade-in duration-150"
           onClick={(e) => {
             if (e.target === e.currentTarget) setScheduleModalEntry(null);
           }}
         >
           <div
-            style={scheduleModalTop !== null ? { marginTop: `${scheduleModalTop}px` } : undefined}
+            ref={scheduleModalRef}
+            style={{ marginTop: `${scheduleModalTop}px` }}
             className="w-full max-w-xl max-h-[calc(100vh-2rem)] overflow-y-auto rounded-2xl bg-white border-2 border-[#D8CFF0] shadow-2xl p-5 sm:p-6 animate-in zoom-in-95 duration-150 space-y-4"
           >
             
