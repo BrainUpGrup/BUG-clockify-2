@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   Calendar, 
@@ -143,9 +143,6 @@ export function TimeEntriesList({
 
   // Estado para modal de edición de día de inicio, hora de inicio, día de fin y hora de fin
   const [scheduleModalEntry, setScheduleModalEntry] = useState<TimeEntry | null>(null);
-  const [scheduleClickY, setScheduleClickY] = useState<number | null>(null);
-  const [scheduleModalTop, setScheduleModalTop] = useState<number>(16);
-  const scheduleModalRef = useRef<HTMLDivElement>(null);
   const [scheduleStartDate, setScheduleStartDate] = useState<string>('');
   const [scheduleStartTime, setScheduleStartTime] = useState<string>('');
   const [scheduleEndDate, setScheduleEndDate] = useState<string>('');
@@ -171,13 +168,8 @@ export function TimeEntriesList({
     return Math.round(diffMs / (1000 * 60));
   };
 
-  // Abrir modal de horario y fechas (inicio y fin) fijado en el viewport a la altura del clic
-  const handleOpenScheduleModal = (entry: TimeEntry, triggerEl?: HTMLElement | null) => {
-    if (typeof window !== 'undefined' && triggerEl) {
-      setScheduleClickY(triggerEl.getBoundingClientRect().top);
-    } else {
-      setScheduleClickY(null);
-    }
+  // Abrir modal de horario y fechas (inicio y fin) centrado en el viewport
+  const handleOpenScheduleModal = (entry: TimeEntry) => {
     setScheduleModalEntry(entry);
     
     // 1. Resolver fecha y hora de inicio
@@ -367,20 +359,7 @@ export function TimeEntriesList({
     return 'Sin franja horaria';
   };
 
-  // Foco automático al abrir edición
-  useLayoutEffect(() => {
-    if (!scheduleModalEntry || typeof window === 'undefined') return;
-    const modalH = scheduleModalRef.current?.getBoundingClientRect().height || 560;
-    const minTop = 16;
-    const maxTop = Math.max(minTop, window.innerHeight - modalH - 16);
-    if (scheduleClickY !== null) {
-      const idealTop = scheduleClickY - modalH / 3;
-      setScheduleModalTop(Math.round(Math.min(maxTop, Math.max(minTop, idealTop))));
-    } else {
-      setScheduleModalTop(Math.round(Math.max(minTop, (window.innerHeight - modalH) / 2)));
-    }
-  }, [scheduleModalEntry, scheduleClickY]);
-
+  // Bloquear scroll de fondo y permitir cierre con Escape cuando el modal está abierto
   useEffect(() => {
     if (!scheduleModalEntry || typeof document === 'undefined') return;
     const prevOverflow = document.body.style.overflow;
@@ -395,38 +374,12 @@ export function TimeEntriesList({
     };
   }, [scheduleModalEntry]);
 
-  useLayoutEffect(() => {
-    if (!scheduleModalEntry || typeof window === 'undefined') return;
-    const modalH = scheduleModalRef.current?.getBoundingClientRect().height || 560;
-    const minTop = 16;
-    const maxTop = Math.max(minTop, window.innerHeight - modalH - 16);
-    if (scheduleClickY !== null) {
-      const idealTop = scheduleClickY - modalH / 3;
-      setScheduleModalTop(Math.round(Math.min(maxTop, Math.max(minTop, idealTop))));
-    } else {
-      setScheduleModalTop(Math.round(Math.max(minTop, (window.innerHeight - modalH) / 2)));
-    }
-  }, [scheduleModalEntry, scheduleClickY]);
-
   useEffect(() => {
     if (editingDurationId && durationInputRef.current) {
       durationInputRef.current.focus();
       durationInputRef.current.select();
     }
   }, [editingDurationId]);
-
-  useLayoutEffect(() => {
-    if (!scheduleModalEntry || typeof window === 'undefined') return;
-    const modalH = scheduleModalRef.current?.getBoundingClientRect().height || 560;
-    const minTop = 16;
-    const maxTop = Math.max(minTop, window.innerHeight - modalH - 16);
-    if (scheduleClickY !== null) {
-      const idealTop = scheduleClickY - modalH / 3;
-      setScheduleModalTop(Math.round(Math.min(maxTop, Math.max(minTop, idealTop))));
-    } else {
-      setScheduleModalTop(Math.round(Math.max(minTop, (window.innerHeight - modalH) / 2)));
-    }
-  }, [scheduleModalEntry, scheduleClickY]);
 
   useEffect(() => {
     if (editingDescId && descInputRef.current) {
@@ -652,7 +605,7 @@ export function TimeEntriesList({
                           {/* Cajón con Día + Hora inicio - Hora final + Solo Lápiz de Edición (misma altura que la empresa) */}
                           <button
                             type="button"
-                            onClick={(e) => handleOpenScheduleModal(entry, e.currentTarget)}
+                            onClick={() => handleOpenScheduleModal(entry)}
                             className="h-12 sm:h-[54px] inline-flex items-center gap-1.5 px-3.5 rounded-xl text-xs sm:text-sm font-semibold bg-[#F8F6FC] hover:bg-white text-[#191654] hover:text-[#8E0E75] border-2 border-[#D8CFF0] hover:border-[#8E0E75] transition-all shadow-xs cursor-pointer group/time shrink-0"
                             title="Editar el día y la franja horaria de esta actividad"
                             aria-label="Editar día y franja horaria"
@@ -821,31 +774,29 @@ export function TimeEntriesList({
         );
       })}
 
-      {/* MODAL IN-APP PARA EDITAR DÍA Y FRANJA HORARIA (DM-02, DM-13, DM-15) */}
+      {/* MODAL IN-APP PARA EDITAR DÍA Y FRANJA HORARIA (DM-02, DM-13, DM-15, DM-17) */}
       {typeof document !== 'undefined' && scheduleModalEntry && createPortal(
         <div 
-          className="fixed inset-0 z-50 flex items-start justify-center px-4 bg-[#191654]/50 backdrop-blur-xs animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#191654]/50 backdrop-blur-xs animate-in fade-in duration-150"
           onClick={(e) => {
             if (e.target === e.currentTarget) setScheduleModalEntry(null);
           }}
         >
           <div
-            ref={scheduleModalRef}
-            style={{ marginTop: `${scheduleModalTop}px` }}
-            className="w-full max-w-xl max-h-[calc(100vh-2rem)] overflow-y-auto rounded-2xl bg-white border-2 border-[#D8CFF0] shadow-2xl p-5 sm:p-6 animate-in zoom-in-95 duration-150 space-y-4"
+            className="w-full max-w-3xl max-h-[calc(100vh-2rem)] overflow-y-auto rounded-3xl bg-white border-2 border-[#D8CFF0] shadow-2xl p-6 sm:p-8 animate-in zoom-in-95 duration-150 space-y-5"
           >
             
             {/* Cabecera del modal */}
-            <div className="flex items-start justify-between pb-3 border-b-2 border-[#EAE4F5]">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-xl bg-[#F8F6FC] border-2 border-[#D8CFF0] text-[#8E0E75]">
-                  <Calendar className="h-5 w-5" />
+            <div className="flex items-start justify-between pb-4 border-b-2 border-[#EAE4F5]">
+              <div className="flex items-center gap-3.5">
+                <div className="p-3 rounded-2xl bg-[#F8F6FC] border-2 border-[#D8CFF0] text-[#8E0E75]">
+                  <Calendar className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="text-base sm:text-lg font-black text-[#292929] uppercase tracking-tight">
+                  <h3 className="text-lg sm:text-xl font-black text-[#292929] uppercase tracking-tight">
                     Editar Día y Franja Horaria
                   </h3>
-                  <p className="text-xs text-[#4A4A4A] truncate max-w-sm sm:max-w-md">
+                  <p className="text-xs sm:text-sm text-[#4A4A4A] truncate max-w-md sm:max-w-xl mt-0.5">
                     <span className="font-bold text-[#8E0E75]">{scheduleModalEntry.company?.name || 'Cliente'}</span>
                     {' • '}
                     <span>{scheduleModalEntry.description || 'Sin descripción'}</span>
@@ -855,14 +806,14 @@ export function TimeEntriesList({
               <button
                 type="button"
                 onClick={() => setScheduleModalEntry(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-[#8E0E75] hover:bg-[#F8F6FC] transition-colors cursor-pointer"
+                className="p-2 rounded-xl text-slate-400 hover:text-[#8E0E75] hover:bg-[#F8F6FC] transition-colors cursor-pointer"
                 title="Cerrar ventana"
               >
-                <X className="h-5 w-5" />
+                <X className="h-6 w-6" />
               </button>
             </div>
 
-            {/* Rejilla de 2 columnas compacta y simétrica: Inicio vs Fin (DM-15 Zero-Scroll) */}
+            {/* Rejilla de 2 columnas amplia y simétrica: Inicio vs Fin */}
             {(() => {
               const currentIntervalMin = (scheduleStartTime && scheduleEndTime)
                 ? calculateIntervalMinutes(scheduleStartDate, scheduleStartTime, scheduleEndDate, scheduleEndTime)
@@ -871,21 +822,21 @@ export function TimeEntriesList({
               const isOvernightOrLong = (currentIntervalMin !== null && currentIntervalMin >= 12 * 60) || isMultiDay;
 
               return (
-                <div className="space-y-3.5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                     
                     {/* Columna 1: INICIO DE LA ACTIVIDAD (Día + Hora) */}
-                    <div className="p-3.5 rounded-2xl bg-[#F8F6FC] border-2 border-[#D8CFF0] space-y-2.5">
-                      <div className="flex items-center gap-2">
-                        <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                        <label className="block text-xs font-black uppercase text-[#191654] tracking-tight">
+                    <div className="p-4 sm:p-5 rounded-2xl bg-[#F8F6FC] border-2 border-[#D8CFF0] space-y-3.5">
+                      <div className="flex items-center gap-2.5">
+                        <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                        <label className="block text-sm font-black uppercase text-[#191654] tracking-tight">
                           1. Inicio de la actividad
                         </label>
                       </div>
 
                       {/* Selector de Día de Inicio */}
                       <div>
-                        <span className="block text-[11px] font-bold text-slate-500 mb-1">Día de inicio:</span>
+                        <span className="block text-xs sm:text-sm font-bold text-slate-600 mb-1.5">Día de inicio:</span>
                         <AppCalendar
                           value={scheduleStartDate}
                           onChange={(newDate) => {
@@ -901,8 +852,8 @@ export function TimeEntriesList({
                       </div>
 
                       {/* Accesos rápidos de fecha de inicio */}
-                      <div className="flex items-center gap-1.5 pt-0.5">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase">Rápido:</span>
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <span className="text-xs font-bold text-slate-400 uppercase">Rápido:</span>
                         <button
                           type="button"
                           onClick={() => {
@@ -915,7 +866,7 @@ export function TimeEntriesList({
                               if (min && min > 0) setScheduleDurationMinutes(min);
                             }
                           }}
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer shadow-2xs ${
+                          className={`px-3 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer shadow-2xs ${
                             scheduleStartDate === todayStr 
                               ? 'bg-[#191654] text-white border-[#191654]' 
                               : 'bg-white hover:bg-slate-100 text-[#4A4A4A] border-slate-200'
@@ -936,15 +887,15 @@ export function TimeEntriesList({
                               if (min && min > 0) setScheduleDurationMinutes(min);
                             }
                           }}
-                          className="px-2 py-0.5 rounded text-[10px] font-bold bg-white hover:bg-slate-100 text-[#4A4A4A] border border-slate-200 transition-colors cursor-pointer shadow-2xs"
+                          className="px-3 py-1 rounded-lg text-xs font-bold bg-white hover:bg-slate-100 text-[#4A4A4A] border border-slate-200 transition-colors cursor-pointer shadow-2xs"
                         >
                           Ayer
                         </button>
                       </div>
 
                       {/* Selector de Hora de Inicio */}
-                      <div className="pt-1 border-t border-[#D8CFF0]/60">
-                        <span className="block text-[11px] font-bold text-slate-500 mb-1">Hora de inicio (HH:MM):</span>
+                      <div className="pt-2 border-t border-[#D8CFF0]/60">
+                        <span className="block text-xs sm:text-sm font-bold text-slate-600 mb-1.5">Hora de inicio (HH:MM):</span>
                         <input
                           type="time"
                           value={scheduleStartTime}
@@ -957,17 +908,17 @@ export function TimeEntriesList({
                               if (min && min > 0) setScheduleDurationMinutes(min);
                             }
                           }}
-                          className="w-full px-3 py-1.5 rounded-xl border-2 border-[#D8CFF0] focus:border-[#8E0E75] bg-white text-xs sm:text-sm font-mono font-bold text-[#191654] outline-none text-center shadow-2xs"
+                          className="w-full px-4 py-2.5 rounded-xl border-2 border-[#D8CFF0] focus:border-[#8E0E75] bg-white text-base sm:text-lg font-mono font-black text-[#191654] outline-none text-center shadow-2xs"
                         />
                       </div>
                     </div>
 
                     {/* Columna 2: FIN DE LA ACTIVIDAD (Día + Hora) */}
-                    <div className="p-3.5 rounded-2xl bg-[#F8F6FC] border-2 border-[#D8CFF0] space-y-2.5">
+                    <div className="p-4 sm:p-5 rounded-2xl bg-[#F8F6FC] border-2 border-[#D8CFF0] space-y-3.5">
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="h-2 w-2 rounded-full bg-[#8E0E75]" />
-                          <label className="block text-xs font-black uppercase text-[#191654] tracking-tight">
+                        <div className="flex items-center gap-2.5">
+                          <span className="h-2.5 w-2.5 rounded-full bg-[#8E0E75]" />
+                          <label className="block text-sm font-black uppercase text-[#191654] tracking-tight">
                             2. Fin de la actividad
                           </label>
                         </div>
@@ -975,7 +926,7 @@ export function TimeEntriesList({
                           <button
                             type="button"
                             onClick={handleClearFranja}
-                            className="text-[10px] font-bold text-red-600 hover:text-red-700 underline cursor-pointer"
+                            className="text-xs font-bold text-red-600 hover:text-red-700 underline cursor-pointer"
                           >
                             Quitar horario
                           </button>
@@ -984,7 +935,7 @@ export function TimeEntriesList({
 
                       {/* Selector de Día de Fin */}
                       <div>
-                        <span className="block text-[11px] font-bold text-slate-500 mb-1">Día de finalización:</span>
+                        <span className="block text-xs sm:text-sm font-bold text-slate-600 mb-1.5">Día de finalización:</span>
                         <AppCalendar
                           value={scheduleEndDate}
                           onChange={(newDate) => {
@@ -1000,8 +951,8 @@ export function TimeEntriesList({
                       </div>
 
                       {/* Accesos rápidos de fecha de fin (con botón salvavidas 'Mismo día') */}
-                      <div className="flex items-center gap-1.5 pt-0.5 flex-wrap">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase">Rápido:</span>
+                      <div className="flex items-center gap-2 pt-0.5 flex-wrap">
+                        <span className="text-xs font-bold text-slate-400 uppercase">Rápido:</span>
                         <button
                           type="button"
                           onClick={() => {
@@ -1012,7 +963,7 @@ export function TimeEntriesList({
                               if (min && min > 0) setScheduleDurationMinutes(min);
                             }
                           }}
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer shadow-2xs ${
+                          className={`px-3 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer shadow-2xs ${
                             scheduleEndDate === scheduleStartDate
                               ? 'bg-[#8E0E75] text-white border-[#8E0E75]'
                               : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300 font-extrabold'
@@ -1031,7 +982,7 @@ export function TimeEntriesList({
                               if (min && min > 0) setScheduleDurationMinutes(min);
                             }
                           }}
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer shadow-2xs ${
+                          className={`px-3 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer shadow-2xs ${
                             scheduleEndDate === todayStr && scheduleEndDate !== scheduleStartDate
                               ? 'bg-[#191654] text-white border-[#191654]'
                               : 'bg-white hover:bg-slate-100 text-[#4A4A4A] border-slate-200'
@@ -1052,7 +1003,7 @@ export function TimeEntriesList({
                               if (min && min > 0) setScheduleDurationMinutes(min);
                             }
                           }}
-                          className="px-2 py-0.5 rounded text-[10px] font-bold bg-white hover:bg-slate-100 text-[#4A4A4A] border border-slate-200 transition-colors cursor-pointer shadow-2xs"
+                          className="px-3 py-1 rounded-lg text-xs font-bold bg-white hover:bg-slate-100 text-[#4A4A4A] border border-slate-200 transition-colors cursor-pointer shadow-2xs"
                           title="Fijar fin en el día siguiente"
                         >
                           +1 día
@@ -1060,8 +1011,8 @@ export function TimeEntriesList({
                       </div>
 
                       {/* Selector de Hora de Fin */}
-                      <div className="pt-1 border-t border-[#D8CFF0]/60">
-                        <span className="block text-[11px] font-bold text-slate-500 mb-1">Hora de fin (HH:MM):</span>
+                      <div className="pt-2 border-t border-[#D8CFF0]/60">
+                        <span className="block text-xs sm:text-sm font-bold text-slate-600 mb-1.5">Hora de fin (HH:MM):</span>
                         <input
                           type="time"
                           value={scheduleEndTime}
@@ -1074,13 +1025,13 @@ export function TimeEntriesList({
                               if (min && min > 0) setScheduleDurationMinutes(min);
                             }
                           }}
-                          className="w-full px-3 py-1.5 rounded-xl border-2 border-[#D8CFF0] focus:border-[#8E0E75] bg-white text-xs sm:text-sm font-mono font-bold text-[#191654] outline-none text-center shadow-2xs"
+                          className="w-full px-4 py-2.5 rounded-xl border-2 border-[#D8CFF0] focus:border-[#8E0E75] bg-white text-base sm:text-lg font-mono font-black text-[#191654] outline-none text-center shadow-2xs"
                         />
                       </div>
 
                       {/* Atajos de duración rápida */}
-                      <div className="flex items-center gap-1 pt-1 flex-wrap">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase">Sumar:</span>
+                      <div className="flex items-center gap-1.5 pt-1 flex-wrap">
+                        <span className="text-xs font-bold text-slate-400 uppercase">Sumar:</span>
                         {[
                           { label: '+15m', val: 15 },
                           { label: '+30m', val: 30 },
@@ -1091,7 +1042,7 @@ export function TimeEntriesList({
                             key={preset.label}
                             type="button"
                             onClick={() => applyQuickDuration(preset.val)}
-                            className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-white hover:bg-[#8E0E75] hover:text-white text-[#8E0E75] border border-[#D8CFF0] transition-colors cursor-pointer shadow-2xs"
+                            className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-white hover:bg-[#8E0E75] hover:text-white text-[#8E0E75] border border-[#D8CFF0] transition-colors cursor-pointer shadow-2xs"
                             title={`Fijar duración de ${preset.label}`}
                           >
                             {preset.label}
@@ -1104,7 +1055,7 @@ export function TimeEntriesList({
 
                   {/* Banner de Detección de Despiste (+12h o Varios Días) */}
                   {isOvernightOrLong && (
-                    <div className="p-3 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-900 text-xs space-y-1.5 animate-in fade-in duration-200">
+                    <div className="p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-900 text-xs sm:text-sm space-y-1.5 animate-in fade-in duration-200">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-2 font-black">
                           <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
@@ -1123,37 +1074,37 @@ export function TimeEntriesList({
                                 if (min && min > 0) setScheduleDurationMinutes(min);
                               }
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-[11px] uppercase tracking-wider transition-colors cursor-pointer shadow-xs shrink-0"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-xs uppercase tracking-wider transition-colors cursor-pointer shadow-xs shrink-0"
                             title="Ajustar fecha de fin para que coincida con el día de inicio"
                           >
                             <span>Fijar a &quot;Mismo día&quot;</span>
-                            <ArrowRight className="h-3 w-3" />
+                            <ArrowRight className="h-3.5 w-3.5" />
                           </button>
                         )}
                       </div>
-                      <p className="text-[11px] text-amber-800 leading-tight">
+                      <p className="text-xs text-amber-800 leading-snug">
                         ¿Olvidaste parar el temporizador al salir de la oficina? Pulsa <strong>Fijar a &quot;Mismo día&quot;</strong> y ajusta la hora de finalización a cuando realmente terminaste de trabajar para no computar horas nocturnas o del día siguiente.
                       </p>
                     </div>
                   )}
 
                   {/* Recálculo de duración y checkbox */}
-                  <div className="p-3 rounded-xl bg-white border border-[#D8CFF0] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <div className="p-4 rounded-2xl bg-white border-2 border-[#D8CFF0] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm">
+                    <label className="flex items-center gap-2.5 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={scheduleAutoDuration}
                         onChange={(e) => setScheduleAutoDuration(e.target.checked)}
-                        className="rounded border-[#D8CFF0] text-[#8E0E75] focus:ring-[#8E0E75]"
+                        className="h-4 w-4 rounded border-[#D8CFF0] text-[#8E0E75] focus:ring-[#8E0E75]"
                       />
                       <span className="font-semibold text-[#4A4A4A]">
                         Actualizar la duración de la tarea con este cálculo
                       </span>
                     </label>
 
-                    <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-                      <span className="text-slate-400 font-bold uppercase text-[10px]">Duración resultante:</span>
-                      <span className={`px-2.5 py-1 rounded-lg border font-mono font-black tabular-nums text-xs sm:text-sm ${
+                    <div className="flex items-center gap-2.5 self-end sm:self-auto shrink-0">
+                      <span className="text-slate-400 font-bold uppercase text-xs">Duración resultante:</span>
+                      <span className={`px-3.5 py-1.5 rounded-xl border-2 font-mono font-black tabular-nums text-sm sm:text-base ${
                         currentIntervalMin !== null && currentIntervalMin <= 0
                           ? 'bg-red-50 text-red-600 border-red-300'
                           : 'bg-[#F8F6FC] text-[#8E0E75] border-[#D8CFF0]'
@@ -1165,17 +1116,17 @@ export function TimeEntriesList({
 
                   {/* Mensaje de error si aplica */}
                   {scheduleError && (
-                    <p className="text-xs font-bold text-red-600 bg-red-50 p-2.5 rounded-xl border border-red-200">
+                    <p className="text-sm font-bold text-red-600 bg-red-50 p-3 rounded-xl border border-red-200">
                       {scheduleError}
                     </p>
                   )}
 
                   {/* Botones de acción */}
-                  <div className="flex items-center justify-end gap-2.5 pt-2 border-t-2 border-[#EAE4F5]">
+                  <div className="flex items-center justify-end gap-3 pt-3 border-t-2 border-[#EAE4F5]">
                     <button
                       type="button"
                       onClick={() => setScheduleModalEntry(null)}
-                      className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-[#4A4A4A] hover:bg-slate-100 transition-colors cursor-pointer"
+                      className="px-5 py-2.5 rounded-xl text-sm font-bold text-[#4A4A4A] hover:bg-slate-100 transition-colors cursor-pointer"
                     >
                       Cancelar
                     </button>
@@ -1183,9 +1134,9 @@ export function TimeEntriesList({
                       type="button"
                       disabled={isSavingSchedule || (currentIntervalMin !== null && currentIntervalMin <= 0)}
                       onClick={handleSaveSchedule}
-                      className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#8E0E75] hover:bg-[#700B5C] text-white text-xs sm:text-sm font-black uppercase tracking-tight shadow-md hover:shadow-lg transition-all cursor-pointer disabled:opacity-50"
+                      className="flex items-center gap-2 px-6 py-3 rounded-xl bg-[#8E0E75] hover:bg-[#700B5C] text-white text-sm sm:text-base font-black uppercase tracking-tight shadow-md hover:shadow-lg transition-all cursor-pointer disabled:opacity-50"
                     >
-                      <Check className="h-4 w-4" />
+                      <Check className="h-5 w-5" />
                       <span>{isSavingSchedule ? 'Guardando...' : 'Guardar Cambios'}</span>
                     </button>
                   </div>
