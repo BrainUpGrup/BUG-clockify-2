@@ -2,12 +2,12 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { 
-  Calendar, 
-  Clock, 
-  Building2, 
-  FileQuestion, 
-  Check, 
+import {
+  Calendar,
+  Clock,
+  Building2,
+  FileQuestion,
+  Check,
   Edit2,
   ChevronDown,
   ChevronRight,
@@ -49,31 +49,28 @@ function CompanyEntryBadge({ company, fallbackName, onClick }: CompanyEntryBadge
       style={
         theme
           ? {
-              background: theme.bannerGradient,
-              borderColor: theme.borderColor,
-            }
+            background: theme.bannerGradient,
+            borderColor: theme.borderColor,
+          }
           : undefined
       }
-      className={`h-12 sm:h-[54px] inline-flex items-center gap-2.5 px-3 rounded-xl border-2 transition-all cursor-pointer shadow-2xs group/comp max-w-full ${
-        theme
-          ? 'hover:brightness-95'
-          : 'bg-[#F8F6FC] hover:bg-[#EAE4F5] border-[#D8CFF0] hover:border-[#8E0E75]'
-      }`}
+      className={`h-12 sm:h-[54px] inline-flex items-center gap-2.5 px-3 rounded-xl border-2 transition-all cursor-pointer shadow-2xs group/comp max-w-full ${theme
+        ? 'hover:brightness-95'
+        : 'bg-[#F8F6FC] hover:bg-[#EAE4F5] border-[#D8CFF0] hover:border-[#8E0E75]'
+        }`}
       title="Haz clic para cambiar el cliente"
     >
       <span
         style={theme ? { borderColor: theme.borderColor } : undefined}
-        className={`h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-white border flex items-center justify-center shrink-0 overflow-hidden p-1 shadow-2xs ${
-          theme ? '' : 'border-[#D8CFF0]'
-        }`}
+        className={`h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-white border flex items-center justify-center shrink-0 overflow-hidden p-1 shadow-2xs ${theme ? '' : 'border-[#D8CFF0]'
+          }`}
       >
         <CompanyLogo company={company} size="md" interactive className="h-full w-full" />
       </span>
       <span
         style={theme ? { color: theme.titleColor } : undefined}
-        className={`text-base sm:text-lg lg:text-xl font-black uppercase tracking-tight truncate transition-colors ${
-          theme ? '' : 'text-[#191654] group-hover/comp:text-[#8E0E75]'
-        }`}
+        className={`text-base sm:text-lg lg:text-xl font-black uppercase tracking-tight truncate transition-colors ${theme ? '' : 'text-[#191654] group-hover/comp:text-[#8E0E75]'
+          }`}
       >
         {fallbackName}
       </span>
@@ -171,7 +168,7 @@ export function TimeEntriesList({
   // Abrir modal de horario y fechas (inicio y fin) centrado en el viewport
   const handleOpenScheduleModal = (entry: TimeEntry) => {
     setScheduleModalEntry(entry);
-    
+
     // 1. Resolver fecha y hora de inicio
     let startD = entry.work_date;
     let startT = '';
@@ -499,16 +496,16 @@ export function TimeEntriesList({
 
         return (
           <div key={dateStr} className="w-full rounded-2xl border-2 border-[#D8CFF0] bg-white shadow-sm transition-all hover:border-[#8E0E75]/50">
-            
+
             {/* Cabecera del día DESPLEGABLE / CLICABLE */}
-            <div 
+            <div
               onClick={() => toggleDayCollapse(dateStr)}
               className={`flex items-center justify-between px-5 sm:px-7 py-3.5 sm:py-4.5 bg-[#F8F6FC] ${isCollapsed ? 'rounded-[14px]' : 'rounded-t-[14px]'} border-b-2 border-[#EAE4F5] cursor-pointer hover:bg-[#F1EAF8] select-none transition-colors`}
               title={isCollapsed ? 'Haz clic para desplegar este día' : 'Haz clic para plegar este día'}
             >
               <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   className="p-1 text-[#8E0E75] hover:bg-white rounded-lg transition-transform"
                 >
                   {isCollapsed ? <ChevronRight className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
@@ -542,9 +539,8 @@ export function TimeEntriesList({
                   </span>
                   <div className="w-24 h-1.5 rounded-full bg-[#EAE4F5] overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all ${
-                        dayProgress.isCompleted ? 'bg-[#3BB54A]' : 'bg-[#8E0E75]'
-                      }`}
+                      className={`h-full rounded-full transition-all ${dayProgress.isCompleted ? 'bg-[#3BB54A]' : 'bg-[#8E0E75]'
+                        }`}
                       style={{ width: `${dayProgress.percent}%` }}
                     />
                   </div>
@@ -577,123 +573,122 @@ export function TimeEntriesList({
                       {/* Detalles principales: bloque ajustado al ancho exacto de Empresa + Franja horaria */}
                       <div className="flex-1 min-w-0 pr-2">
                         <div className="inline-flex flex-col items-stretch w-fit max-w-full gap-2">
-                        {/* Fila Superior: Logo + Nombre Empresa + Horario (Inicio - Fin) + Lápiz */}
-                        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-                          {isEditingComp ? (
-                            <div className="w-72">
-                              <AppSelect
-                                value={entry.company_id}
-                                onChange={(val) => {
-                                  handleSaveCompany(entry.id, val);
-                                  setEditingCompanyId(null);
-                                }}
-                                options={companies.filter((c) => c.is_active).map((c) => ({
-                                  value: c.id,
-                                  label: c.name,
-                                  icon: <CompanyLogo company={c} size="sm" />,
-                                }))}
+                          {/* Fila Superior: Logo + Nombre Empresa + Horario (Inicio - Fin) + Lápiz */}
+                          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+                            {isEditingComp ? (
+                              <div className="w-72">
+                                <AppSelect
+                                  value={entry.company_id}
+                                  onChange={(val) => {
+                                    handleSaveCompany(entry.id, val);
+                                    setEditingCompanyId(null);
+                                  }}
+                                  options={companies.filter((c) => c.is_active).map((c) => ({
+                                    value: c.id,
+                                    label: c.name,
+                                    icon: <CompanyLogo company={c} size="sm" />,
+                                  }))}
+                                />
+                              </div>
+                            ) : (
+                              <CompanyEntryBadge
+                                company={companyObj}
+                                fallbackName={companyName}
+                                onClick={() => setEditingCompanyId(entry.id)}
                               />
-                            </div>
-                          ) : (
-                            <CompanyEntryBadge
-                              company={companyObj}
-                              fallbackName={companyName}
-                              onClick={() => setEditingCompanyId(entry.id)}
-                            />
-                          )}
+                            )}
 
-                          {/* Cajón con Día + Hora inicio - Hora final + Solo Lápiz de Edición (misma altura que la empresa) */}
-                          <button
-                            type="button"
-                            onClick={() => handleOpenScheduleModal(entry)}
-                            className="h-12 sm:h-[54px] inline-flex items-center gap-1.5 px-3.5 rounded-xl text-xs sm:text-sm font-semibold bg-[#F8F6FC] hover:bg-white text-[#191654] hover:text-[#8E0E75] border-2 border-[#D8CFF0] hover:border-[#8E0E75] transition-all shadow-xs cursor-pointer group/time shrink-0"
-                            title="Editar el día y la franja horaria de esta actividad"
-                            aria-label="Editar día y franja horaria"
-                          >
-                            <Calendar className="h-3.5 w-3.5 text-[#8E0E75]" />
-                            <span className="font-bold text-[#8E0E75] uppercase text-[11px] tracking-wide">
-                              {formatEntryDayBadge(entry.work_date)}
-                            </span>
-                            <span className="text-slate-300">•</span>
-                            <AnimatedClockIcon className="h-3.5 w-3.5 text-slate-400 group-hover/time:text-[#8E0E75]" />
-                            <span className="font-mono tabular-nums font-bold">
-                              {formatEntryTimeRange(entry.start_time, entry.end_time)}
-                            </span>
-                            <span className="inline-flex items-center justify-center p-1 ml-0.5 rounded-md bg-white group-hover/time:bg-[#F8F6FC] text-slate-400 group-hover/time:text-[#8E0E75] border border-slate-200 group-hover/time:border-[#D8CFF0] transition-colors">
-                              <Edit2 className="pencil-write-anim h-3 w-3" />
-                            </span>
-                          </button>
-
-                          {(companyObj?.client_type || entry.company?.client_type) === 'cuota' && (
+                            {/* Cajón con Día + Hora inicio - Hora final + Solo Lápiz de Edición (misma altura que la empresa) */}
                             <button
                               type="button"
-                              onClick={() => {
-                                const nextType = entry.compute_type === 'cuota' ? 'puntual' : 'cuota';
-                                onUpdateEntry(entry.id, { compute_type: nextType });
-                              }}
-                              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-tight border-2 cursor-pointer shadow-2xs transition-all shrink-0 ${
-                                entry.compute_type === 'cuota'
-                                  ? 'bg-[#8E0E75]/10 text-[#8E0E75] border-[#8E0E75]/30 hover:bg-[#8E0E75]/20'
-                                  : 'bg-[#191654]/10 text-[#191654] border-[#191654]/30 hover:bg-[#191654]/20'
-                              }`}
-                              title="Alternar Cuota vs Puntual"
+                              onClick={() => handleOpenScheduleModal(entry)}
+                              className="h-12 sm:h-[54px] inline-flex items-center gap-1.5 px-3.5 rounded-xl text-xs sm:text-sm font-semibold bg-[#F8F6FC] hover:bg-white text-[#191654] hover:text-[#8E0E75] border-2 border-[#D8CFF0] hover:border-[#8E0E75] transition-all shadow-xs cursor-pointer group/time shrink-0"
+                              title="Editar el día y la franja horaria de esta actividad"
+                              aria-label="Editar día y franja horaria"
                             >
-                              <span>{entry.compute_type === 'cuota' ? 'Cuota' : 'Puntual'}</span>
+                              <Calendar className="h-3.5 w-3.5 text-[#8E0E75]" />
+                              <span className="font-bold text-[#8E0E75] uppercase text-[11px] tracking-wide">
+                                {formatEntryDayBadge(entry.work_date)}
+                              </span>
+                              <span className="text-slate-300">•</span>
+                              <AnimatedClockIcon className="h-3.5 w-3.5 text-slate-400 group-hover/time:text-[#8E0E75]" />
+                              <span className="font-mono tabular-nums font-bold">
+                                {formatEntryTimeRange(entry.start_time, entry.end_time)}
+                              </span>
+                              <span className="inline-flex items-center justify-center p-1 ml-0.5 rounded-md bg-white group-hover/time:bg-[#F8F6FC] text-slate-400 group-hover/time:text-[#8E0E75] border border-slate-200 group-hover/time:border-[#D8CFF0] transition-colors">
+                                <Edit2 className="pencil-write-anim h-3 w-3" />
+                              </span>
                             </button>
-                          )}
-                        </div>
 
-                        {/* Fila Inferior: Recuadro de la tarea realizada con el ancho exacto de Empresa + Horario */}
-                        <div className="w-full">
-                          {isEditingDesc ? (
-                            <div className="flex items-center gap-2 w-full min-w-[260px] sm:min-w-[340px]">
-                              <TaskAutocompleteInput
-                                inputRef={descInputRef}
-                                variant="inline"
-                                value={descInputValue}
-                                onChange={setDescInputValue}
-                                suggestions={inlineSuggestions.dropdownItems}
-                                topMatch={inlineSuggestions.topMatch}
-                                companyName={companyName}
-                                ariaLabel="Editar descripción de la tarea"
-                                onDismissSuggestion={inlineSuggestions.dismissSuggestion}
-                                onBlurInput={() => handleSaveDescription(entry.id, entry.description)}
-                                onEscapeKeyDown={() => setEditingDescId(null)}
-                                onSubmitKeyDown={() => handleSaveDescription(entry.id, entry.description)}
-                              />
+                            {(companyObj?.client_type || entry.company?.client_type) === 'cuota' && (
                               <button
                                 type="button"
-                                onMouseDown={(e) => e.preventDefault()}
-                                onClick={() => handleSaveDescription(entry.id, entry.description)}
-                                className="p-2 rounded-xl bg-[#8E0E75] text-white hover:bg-[#700B5C] shadow-xs cursor-pointer shrink-0"
-                                title="Guardar"
+                                onClick={() => {
+                                  const nextType = entry.compute_type === 'cuota' ? 'puntual' : 'cuota';
+                                  onUpdateEntry(entry.id, { compute_type: nextType });
+                                }}
+                                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-tight border-2 cursor-pointer shadow-2xs transition-all shrink-0 ${entry.compute_type === 'cuota'
+                                  ? 'bg-[#8E0E75]/10 text-[#8E0E75] border-[#8E0E75]/30 hover:bg-[#8E0E75]/20'
+                                  : 'bg-[#191654]/10 text-[#191654] border-[#191654]/30 hover:bg-[#191654]/20'
+                                  }`}
+                                title="Alternar Cuota vs Puntual"
                               >
-                                <Check className="h-4 w-4" />
+                                <span>{entry.compute_type === 'cuota' ? 'Cuota' : 'Puntual'}</span>
                               </button>
-                            </div>
-                          ) : (
-                            <div
-                              onClick={() => {
-                                setEditingDescId(entry.id);
-                                setDescInputValue(entry.description || '');
-                              }}
-                              className="w-full cursor-pointer group/desc flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl border-2 border-[#D8CFF0] bg-[#F8F6FC]/70 hover:bg-white hover:border-[#8E0E75] text-sm sm:text-base font-bold text-[#4A4A4A] hover:text-[#8E0E75] transition-all shadow-2xs"
-                              title="Haz clic para editar la tarea realizada"
-                            >
-                              <span className="truncate">{entry.description || 'Sin descripción'}</span>
-                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-400 group-hover/desc:text-[#8E0E75] bg-white group-hover/desc:bg-[#F8F6FC] px-2 py-0.5 rounded-md border border-slate-200 group-hover/desc:border-[#D8CFF0] transition-colors shrink-0">
-                                <Edit2 className="pencil-write-anim h-3 w-3" />
-                                <span className="hidden sm:inline">Editar</span>
-                              </span>
-                            </div>
-                          )}
-                        </div>
+                            )}
+                          </div>
+
+                          {/* Fila Inferior: Recuadro de la tarea realizada con el ancho exacto de Empresa + Horario */}
+                          <div className="w-full">
+                            {isEditingDesc ? (
+                              <div className="flex items-center gap-2 w-full min-w-[260px] sm:min-w-[340px]">
+                                <TaskAutocompleteInput
+                                  inputRef={descInputRef}
+                                  variant="inline"
+                                  value={descInputValue}
+                                  onChange={setDescInputValue}
+                                  suggestions={inlineSuggestions.dropdownItems}
+                                  topMatch={inlineSuggestions.topMatch}
+                                  companyName={companyName}
+                                  ariaLabel="Editar descripción de la tarea"
+                                  onDismissSuggestion={inlineSuggestions.dismissSuggestion}
+                                  onBlurInput={() => handleSaveDescription(entry.id, entry.description)}
+                                  onEscapeKeyDown={() => setEditingDescId(null)}
+                                  onSubmitKeyDown={() => handleSaveDescription(entry.id, entry.description)}
+                                />
+                                <button
+                                  type="button"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() => handleSaveDescription(entry.id, entry.description)}
+                                  className="p-2 rounded-xl bg-[#8E0E75] text-white hover:bg-[#700B5C] shadow-xs cursor-pointer shrink-0"
+                                  title="Guardar"
+                                >
+                                  <Check className="h-4 w-4" />
+                                </button>
+                              </div>
+                            ) : (
+                              <div
+                                onClick={() => {
+                                  setEditingDescId(entry.id);
+                                  setDescInputValue(entry.description || '');
+                                }}
+                                className="w-full cursor-pointer group/desc flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl border-2 border-[#D8CFF0] bg-[#F8F6FC]/70 hover:bg-white hover:border-[#8E0E75] text-sm sm:text-base font-bold text-[#4A4A4A] hover:text-[#8E0E75] transition-all shadow-2xs"
+                                title="Haz clic para editar la tarea realizada"
+                              >
+                                <span className="truncate">{entry.description || 'Sin descripción'}</span>
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-400 group-hover/desc:text-[#8E0E75] bg-white group-hover/desc:bg-[#F8F6FC] px-2 py-0.5 rounded-md border border-slate-200 group-hover/desc:border-[#D8CFF0] transition-colors shrink-0">
+                                  <Edit2 className="pencil-write-anim h-3 w-3" />
+                                  <span className="hidden sm:inline">Editar</span>
+                                </span>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
 
                       {/* ZONA DERECHA: BOTONES UNIFICADOS AL MISMO TAMAÑO (h-10 exactos y simétricos) */}
                       <div className="flex items-center justify-between lg:justify-end gap-2.5 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#EAE4F5]">
-                        
+
                         {/* BOTÓN REPETIR TAREA (verde h-10 con impulso del triángulo Play al hacer hover) */}
                         <button
                           type="button"
@@ -776,7 +771,7 @@ export function TimeEntriesList({
 
       {/* MODAL IN-APP PARA EDITAR DÍA Y FRANJA HORARIA (DM-02, DM-13, DM-15, DM-17) */}
       {typeof document !== 'undefined' && scheduleModalEntry && createPortal(
-        <div 
+        <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[#191654]/50 backdrop-blur-xs animate-in fade-in duration-150"
           onClick={(e) => {
             if (e.target === e.currentTarget) setScheduleModalEntry(null);
@@ -785,7 +780,7 @@ export function TimeEntriesList({
           <div
             className="w-full max-w-3xl max-h-[calc(100vh-2rem)] overflow-y-auto rounded-3xl bg-white border-2 border-[#D8CFF0] shadow-2xl p-6 sm:p-8 animate-in zoom-in-95 duration-150 space-y-5"
           >
-            
+
             {/* Cabecera del modal */}
             <div className="flex items-start justify-between pb-4 border-b-2 border-[#EAE4F5]">
               <div className="flex items-center gap-3.5">
@@ -824,7 +819,7 @@ export function TimeEntriesList({
               return (
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                    
+
                     {/* Columna 1: INICIO DE LA ACTIVIDAD (Día + Hora) */}
                     <div className="p-4 sm:p-5 rounded-2xl bg-[#F8F6FC] border-2 border-[#D8CFF0] space-y-3.5">
                       <div className="flex items-center gap-2.5">
@@ -866,11 +861,10 @@ export function TimeEntriesList({
                               if (min && min > 0) setScheduleDurationMinutes(min);
                             }
                           }}
-                          className={`px-3 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer shadow-2xs ${
-                            scheduleStartDate === todayStr 
-                              ? 'bg-[#191654] text-white border-[#191654]' 
-                              : 'bg-white hover:bg-slate-100 text-[#4A4A4A] border-slate-200'
-                          }`}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer shadow-2xs ${scheduleStartDate === todayStr
+                            ? 'bg-[#191654] text-white border-[#191654]'
+                            : 'bg-white hover:bg-slate-100 text-[#4A4A4A] border-slate-200'
+                            }`}
                         >
                           Hoy
                         </button>
@@ -963,11 +957,10 @@ export function TimeEntriesList({
                               if (min && min > 0) setScheduleDurationMinutes(min);
                             }
                           }}
-                          className={`px-3 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer shadow-2xs ${
-                            scheduleEndDate === scheduleStartDate
-                              ? 'bg-[#8E0E75] text-white border-[#8E0E75]'
-                              : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300 font-extrabold'
-                          }`}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer shadow-2xs ${scheduleEndDate === scheduleStartDate
+                            ? 'bg-[#8E0E75] text-white border-[#8E0E75]'
+                            : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300 font-extrabold'
+                            }`}
                           title="Fijar el fin en el mismo día que el inicio (ideal si olvidaste parar el temporizador)"
                         >
                           Mismo día
@@ -982,11 +975,10 @@ export function TimeEntriesList({
                               if (min && min > 0) setScheduleDurationMinutes(min);
                             }
                           }}
-                          className={`px-3 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer shadow-2xs ${
-                            scheduleEndDate === todayStr && scheduleEndDate !== scheduleStartDate
-                              ? 'bg-[#191654] text-white border-[#191654]'
-                              : 'bg-white hover:bg-slate-100 text-[#4A4A4A] border-slate-200'
-                          }`}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer shadow-2xs ${scheduleEndDate === todayStr && scheduleEndDate !== scheduleStartDate
+                            ? 'bg-[#191654] text-white border-[#191654]'
+                            : 'bg-white hover:bg-slate-100 text-[#4A4A4A] border-slate-200'
+                            }`}
                         >
                           Hoy
                         </button>
@@ -1104,11 +1096,10 @@ export function TimeEntriesList({
 
                     <div className="flex items-center gap-2.5 self-end sm:self-auto shrink-0">
                       <span className="text-slate-400 font-bold uppercase text-xs">Duración resultante:</span>
-                      <span className={`px-3.5 py-1.5 rounded-xl border-2 font-mono font-black tabular-nums text-sm sm:text-base ${
-                        currentIntervalMin !== null && currentIntervalMin <= 0
-                          ? 'bg-red-50 text-red-600 border-red-300'
-                          : 'bg-[#F8F6FC] text-[#8E0E75] border-[#D8CFF0]'
-                      }`}>
+                      <span className={`px-3.5 py-1.5 rounded-xl border-2 font-mono font-black tabular-nums text-sm sm:text-base ${currentIntervalMin !== null && currentIntervalMin <= 0
+                        ? 'bg-red-50 text-red-600 border-red-300'
+                        : 'bg-[#F8F6FC] text-[#8E0E75] border-[#D8CFF0]'
+                        }`}>
                         {formatMinutes(scheduleDurationMinutes)}
                       </span>
                     </div>
