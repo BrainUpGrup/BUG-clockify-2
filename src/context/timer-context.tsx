@@ -444,6 +444,38 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     syncFromCloud(false);
   }, [canCloudSync, syncFromCloud]);
 
+  // Reintento automático y heartbeat mientras el cronómetro está en marcha:
+  // Si el primer PUT falló (red o tabla aún en despliegue), re-sube cada 15s hasta confirmar
+  // sincronización en la nube; una vez sincronizado, reconcilia cada 45s en pestaña visible.
+  useEffect(() => {
+    if (!canCloudSync || !isTimerRunning) return;
+
+    const retryId = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (!isTimerRunningRef.current || !startTimeIsoRef.current) return;
+
+      if (!syncedToCloudRef.current) {
+        void pushActiveTimerToCloud({
+          companyId: activeCompanyIdRef.current,
+          company: activeCompanyRef.current,
+          description: activeDescriptionRef.current,
+          startedAtIso: startTimeIsoRef.current,
+          action: 'started',
+        });
+      }
+    }, 15000);
+
+    const reconcileId = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void syncFromCloud(true);
+    }, 45000);
+
+    return () => {
+      clearInterval(retryId);
+      clearInterval(reconcileId);
+    };
+  }, [canCloudSync, isTimerRunning, pushActiveTimerToCloud, syncFromCloud]);
+
   // Suscripción WebSocket multi-dispositivo (Supabase Realtime) + multi-pestaña local
   useRealtimeSignal({
     userId: user?.id,

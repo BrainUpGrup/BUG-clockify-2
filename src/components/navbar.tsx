@@ -229,8 +229,28 @@ export function Navbar() {
 
       if (app.id === 'clockify') {
         hasClockifyInNav = true;
+        if (isSuperAdmin) {
+          // Superadmin no lleva recogida de horas en la barra superior; accede a /dashboard/employee desde el HUB o perfil si lo necesita
+          if (isEmployeeActive) {
+            links.push({
+              href: '/dashboard/employee',
+              label: 'Mi Tiempo',
+              icon: Clock,
+              isActive: true,
+              visible: true,
+            });
+          }
+          links.push({
+            href: '/dashboard/coordinator',
+            label: 'Coordinación',
+            icon: BarChart3,
+            isActive: isCoordinatorActive,
+            visible: true,
+          });
+          return;
+        }
         if (isCoordinator) {
-          // Rol Dual Perpetuo (DM-05): Coordinación y Superadmin tienen acceso simultáneo a Mi Tiempo y Coordinación
+          // Rol Dual Perpetuo (DM-05): Coordinación tiene acceso simultáneo a Mi Tiempo y Coordinación
           links.push({
             href: '/dashboard/employee',
             label: 'Mi Tiempo',
@@ -277,7 +297,17 @@ export function Navbar() {
     // Si el usuario está navegando dentro del módulo de tiempo y no estaba entre sus favoritas,
     // añadir contextualmente para que la pastilla y la navegación sigan activas
     if (!hasClockifyInNav && isClockifyActive) {
-      if (isCoordinator) {
+      if (isSuperAdmin) {
+        if (isEmployeeActive) {
+          links.push({
+            href: '/dashboard/employee',
+            label: 'Mi Tiempo',
+            icon: Clock,
+            isActive: true,
+            visible: true,
+          });
+        }
+      } else if (isCoordinator) {
         links.push({
           href: '/dashboard/employee',
           label: 'Mi Tiempo',
@@ -666,8 +696,8 @@ export function Navbar() {
           </div>
         </Link>
 
-        {/* Widget Izquierdo: Empresa Fijada y Temporizador (oculto para Coordinador, Admin Amo de llaves y vistas de gobierno) */}
-        {user?.role !== 'coordinator' && !isAdminKeymaster && !isCoordinatorActive && !isExecutiveActive && !isAdminActive && (
+        {/* Widget Izquierdo: Empresa Fijada y Temporizador (oculto para Coordinador, Superadmin, Admin Amo de llaves y vistas de gobierno) */}
+        {user?.role !== 'coordinator' && !isSuperAdmin && !isAdminKeymaster && !isCoordinatorActive && !isExecutiveActive && !isAdminActive && (
         <div
           style={
             activeCompanyTheme

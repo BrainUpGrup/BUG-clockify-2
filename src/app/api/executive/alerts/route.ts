@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/api-auth';
 import { createDataSupabaseClient } from '@/lib/supabase/server';
 import { emitStorageRealtimeSignal } from '@/lib/realtime-broadcast';
-import { normalizeUserRole } from '@/lib/admin-identity';
+import { normalizeUserRole, resolveProfileDisplayName } from '@/lib/admin-identity';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -64,8 +64,10 @@ export async function POST(req: NextRequest) {
 
     const coordinators = (coordinatorsRes.data || []) as Array<{ id: string; full_name: string; email: string }>;
     const senderName =
-      (senderRes?.data as { full_name?: string } | null)?.full_name ||
-      profile.full_name ||
+      resolveProfileDisplayName(
+        (senderRes?.data as { full_name?: string } | null)?.full_name || profile.full_name,
+        user?.email
+      ) ||
       user?.email ||
       'Dirección';
 

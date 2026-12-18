@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createDataSupabaseClient, createServerSupabaseClient } from '@/lib/supabase/server';
 import { verifySessionToken, SESSION_COOKIE_NAME } from '@/lib/auth/session';
-import { normalizeUserRole } from '@/lib/admin-identity';
+import { normalizeUserRole, resolveProfileDisplayName } from '@/lib/admin-identity';
 import type { UserRole } from '@/types/database';
 
 export interface AuthenticatedUserResult {
@@ -44,7 +44,7 @@ export async function requireActiveUser(req?: NextRequest): Promise<Authenticate
             id: verified.id,
             role: normalizeUserRole(verified.role, verified.email),
             status: verified.status,
-            full_name: verified.email.split('@')[0],
+            full_name: resolveProfileDisplayName(verified.email.split('@')[0], verified.email),
           },
           errorResponse: null,
         };
@@ -117,6 +117,7 @@ export async function requireActiveUser(req?: NextRequest): Promise<Authenticate
       user,
       profile: {
         ...profile,
+        full_name: resolveProfileDisplayName(profile.full_name, user.email),
         role: normalizeUserRole(profile.role, user.email),
       },
       errorResponse: null,

@@ -8,7 +8,13 @@ import { useAuth } from '@/context/auth-context';
 import { confirmDialog, flagAccessDenied, notify } from '@/lib/feedback';
 import { MOCK_PROFILES } from '@/lib/mock-data';
 import type { Profile, ProfileStatus, UserRole } from '@/types/database';
-import { isSuperAdminEmail, normalizeUserRole, SUPER_ADMIN_EMAIL } from '@/lib/admin-identity';
+import {
+  SUPER_ADMIN_DEFAULT_NAME,
+  SUPER_ADMIN_EMAIL,
+  isSuperAdminEmail,
+  normalizeUserRole,
+  resolveProfileDisplayName,
+} from '@/lib/admin-identity';
 import {
   Activity,
   Briefcase,
@@ -100,6 +106,7 @@ export default function AdminDashboardPage() {
         if (res.ok && json?.success && Array.isArray(json.profiles)) {
           const sanitized = (json.profiles as Profile[]).map((p) => ({
             ...p,
+            full_name: resolveProfileDisplayName(p.full_name, p.email),
             role: normalizeUserRole(p.role, p.email),
             status: isSuperAdminEmail(p.email) ? ('active' as ProfileStatus) : p.status,
           }));
@@ -119,7 +126,7 @@ export default function AdminDashboardPage() {
     if (!combined.some((p) => isSuperAdminEmail(p.email))) {
       combined.unshift({
         id: '00000000-0000-0000-0000-000000000001',
-        full_name: 'Superadmin',
+        full_name: SUPER_ADMIN_DEFAULT_NAME,
         email: SUPER_ADMIN_EMAIL,
         role: 'superadmin',
         status: 'active',
@@ -158,6 +165,7 @@ export default function AdminDashboardPage() {
 
     combined = combined.map((p) => ({
       ...p,
+      full_name: resolveProfileDisplayName(p.full_name, p.email),
       role: normalizeUserRole(p.role, p.email),
       status: isSuperAdminEmail(p.email) ? ('active' as ProfileStatus) : p.status,
     }));

@@ -3641,3 +3641,89 @@
   - Auditoría DM-01 (Cero Emojis): **0** emojis ni dingbats en todos los archivos `.ts`, `.tsx`, `.sql`, `NOTAS_DEL_PROYECTO.md` y esta entrada de registro.
 - **Nota de Despliegue:**
   - Ejecutar `supabase/migrations/0021_migration_superadmin_role.sql` en **Supabase > SQL Editor** para actualizar la restricción de roles en `public.profiles`, migrar `desarrollo@brainupgrup.com` y cualquier `app_chief` previo a `superadmin`, y actualizar las funciones RLS.
+
+---
+
+### v5.0.1 • Limpieza de Barra Superior en Superadmin (Ocultación del Widget de Recogida de Horas y Pestaña `Mi Tiempo`)
+- **Fecha:** 2026-12-18
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Revisor Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  - **Barra Superior Limpia para Superadmin ([`src/components/navbar.tsx`](./src/components/navbar.tsx)):**
+    - Ocultado el bloque superior izquierdo del cronómetro (`Sin empresa | 00:00:00 | Elegir | Flotante`) para el rol `superadmin`, dejándolo exclusivamente para el flujo de fichaje de empleados.
+    - Retirada la pestaña fija de `Mi Tiempo` (`/dashboard/employee`) de la pastilla superior de navegación para `superadmin` (apareciendo únicamente de forma contextual si el Superadmin entra de manera expresa en `/dashboard/employee` desde el HUB o desde el menú de perfil para consultar cómo funciona o registrar horas puntualmente).
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **47/47 tests aprobados en 10 suites**.
+  - Auditoría DM-01 (Cero Emojis): **0** emojis en el archivo intervenido y en esta entrada de registro.
+
+---
+
+### v5.0.2 • Gráfica Diaria de Horas Trabajadas del Mes (28/30/31 Días) en Torre de Control
+- **Fecha:** 2026-12-18
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Backend + Revisor Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Serie Diaria Real por Día del Mes (`src/types/executive.ts`, `src/lib/executive-metrics.ts`, `src/app/api/executive/overview/route.ts`):**
+     - Incorporado `ExecutiveDailyPoint` y `trends.dailySeries` cubriendo todos los días naturales reales del mes seleccionado (`1` a `28/29/30/31`) con desglose diario real de `cuotaMinutes`, `puntualMinutes`, `totalMinutes`, comparativa del mismo día del mes anterior (`previousMinutes`) y metadatos de calendario (`weekdayLabel`, `isWeekend`, `isToday`, `isFuture`).
+  2. **Nueva Gráfica Diaria Comparativa Apilada e Interactiva (`src/components/executive/executive-quotas-trends.tsx`, `src/app/dashboard/executive/page.tsx`):**
+     - Sustituidas las 5 barras semanales anteriores por una gráfica comparativa día a día (`Horas trabajadas por día · YYYY-MM vs mes anterior`) con dos barras emparejadas por día: barra izquierda lila pastel (`#D8CFF0`) con las horas del mismo día del mes anterior y barra derecha apilada con **A cuota** + **Puntual / Extra** del mes actual.
+     - Escala Y calibrada sobre el máximo real de ambos meses, línea punteada de **media diaria**, sombreado suave en fines de semana, marcador visual en el día actual (`Hoy`) y diferenciación limpia de días futuros.
+     - Incorporada franja interactiva in-app (DM-02, sin tooltips grises nativos) que muestra por defecto la **media diaria**, los **días trabajados** y el **día pico**, y al pasar el cursor o pulsar sobre cualquier día despliega la fecha, total diario, horas a cuota, horas puntuales/extras y las horas del mismo día del mes anterior.
+  3. **Pruebas Automáticas (`tests/executive-app-chief.test.ts`):**
+     - Verificada la generación de los 31 días de diciembre, la imputación exacta por día de cuota/puntual/mes anterior y los indicadores `isToday` e `isFuture`.
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **47/47 tests aprobados en 10 suites**.
+  - `npm run build`: compilación limpia de producción (**25/25 páginas generadas**, 0 errores).
+  - Auditoría DM-01 (Cero Emojis): **0** emojis en todos los archivos intervenidos y en esta entrada de registro.
+
+---
+
+### v5.0.3 • Identidad Nominal "Manu" para la Cuenta Maestra Superadmin (`desarrollo@brainupgrup.com`)
+- **Fecha:** 2026-12-18
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Backend)
+- **Alcance y Cambios Aplicados:**
+  - Centralizada `SUPER_ADMIN_DEFAULT_NAME = 'Manu'` y `resolveProfileDisplayName()` en [`src/lib/admin-identity.ts`](./src/lib/admin-identity.ts) para normalizar el nombre visible de `desarrollo@brainupgrup.com` a `Manu` cuando el registro previo contenga el correo electrónico o una etiqueta genérica (`Superadmin` / `Super Administrador` / `desarrollo`), respetando cualquier cambio posterior realizado desde `/profile`.
+  - Aplicada la normalización en [`src/lib/api-auth.ts`](./src/lib/api-auth.ts), [`src/app/api/auth/session/route.ts`](./src/app/api/auth/session/route.ts), [`src/app/api/data/profiles/route.ts`](./src/app/api/data/profiles/route.ts), [`src/context/auth-context.tsx`](./src/context/auth-context.tsx), [`src/app/dashboard/admin/page.tsx`](./src/app/dashboard/admin/page.tsx), [`src/app/login/page.tsx`](./src/app/login/page.tsx) y rutas ejecutivas (`overview`, `alerts`), de modo que los saludos (`Hola, Manu`), el avatar (`M`) y el panel muestren `Manu` de inmediato.
+  - Actualizada [`supabase/migrations/0021_migration_superadmin_role.sql`](./supabase/migrations/0021_migration_superadmin_role.sql) para persistir `full_name = 'Manu'` en `public.profiles` y en `auth.users` para `desarrollo@brainupgrup.com`.
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **47/47 tests aprobados en 10 suites**.
+  - Auditoría DM-01 (Cero Emojis): **0** emojis en todos los archivos intervenidos.
+
+---
+
+### v5.0.4 • Selector Deslizante `Día | Semana | Mes` en Comparativa Mensual y Tendencia Ejecutiva
+- **Fecha:** 2026-12-18
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Backend + Revisor Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Cálculo de 3 Series Temporales Reales (`src/types/executive.ts`, `src/lib/executive-metrics.ts`, `src/app/api/executive/overview/route.ts`):**
+     - **Día (`dailySeries`):** días naturales `1` a `28/29/30/31` con barra izquierda del mes anterior y barra derecha apilada (`A cuota` + `Puntual / Extra`).
+     - **Semana (`weeklySeries`):** semanas naturales reales Lunes-Domingo del mes (`Sem 1` a `Sem 5/6`) con etiqueta de rango (`1-6 dic`, `7-13 dic`, etc.), barra comparativa de la semana equivalente del mes anterior y desglose apilado `A cuota` + `Puntual / Extra`.
+     - **Mes (`monthlySeries`):** evolución completa de los **12 meses del año** (`Ene`..`Dic`) con barras apiladas `A cuota` + `Puntual / Extra`, total acumulado anual y resalte del mes seleccionado. Ampliada la consulta de `/api/executive/overview` para garantizar la cobertura completa del año seleccionado.
+  2. **Reemplazo de "Ver ranking" por `AppSlideTabs` `Día | Semana | Mes` (`src/app/dashboard/executive/page.tsx`, `src/components/executive/executive-quotas-trends.tsx`):**
+     - Sustituido el botón `Ver ranking` en la cabecera de `Comparativa Mensual` (Panorámica) e incorporado el mismo selector deslizante `AppSlideTabs` (`Día` | `Semana` | `Mes`) en `Tendencia Ejecutiva` (Cuotas y Tendencias), adaptando dinámicamente títulos, leyenda, escala Y, línea de media, inspector interactivo y eje X.
+  3. **Pruebas Automáticas (`tests/executive-app-chief.test.ts`):**
+     - Añadidas verificaciones para `weeklySeries` (rangos Lunes-Domingo y reparto cuota/puntual) y `monthlySeries` (12 meses del año y totales por mes).
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **47/47 tests aprobados en 10 suites**.
+  - `npm run build`: compilación limpia de producción (**25/25 páginas generadas**, 0 errores).
+  - Auditoría DM-01 (Cero Emojis): **0** emojis en todos los archivos intervenidos.
+
+---
+
+### v5.0.5 • Reparación y Blindaje del Radar en Vivo (`active_timers`, Auto-Reconciliación y Diagnóstico Transparente)
+- **Fecha:** 2026-12-18
+- **Autor:** Equipo de Agentes (Jefe + Backend + Frontend + Revisor Seguridad)
+- **Diagnóstico Realizado:**
+  - Comprobado contra Supabase que la tabla `public.active_timers` devolvía `PGRST205` (la migración `0018` no se había aplicado en el proyecto), lo que impedía persistir los cronómetros activos de los empleados y emitir las señales Realtime al Radar.
+- **Alcance y Cambios Aplicados:**
+  1. **Creación Idempotente de `public.active_timers` en Migración 0021 (`supabase/migrations/0021_migration_superadmin_role.sql`):**
+     - Incorporada la creación idempotente de `public.active_timers`, índice `idx_active_timers_updated_at` y blindaje Zero-Trust RLS (`service_role`), permitiendo activar el Radar en Vivo junto con el nombre `Manu` y la pirámide de 4 roles en una sola ejecución SQL.
+  2. **Reintento Automático y Heartbeat en `TimerProvider` (`src/context/timer-context.tsx`, `src/app/api/data/active-timer/route.ts`):**
+     - Mientras un trabajador mantiene el cronómetro en marcha sin confirmación de subida (`!syncedToCloudRef`), el cliente reintenta `PUT /api/data/active-timer` cada **15 s** (recuperando sesiones ya iniciadas sin obligar a parar/reiniciar) y reconcilia cada **45 s** en pestaña visible.
+     - Evitado el truncado de logotipos Base64 en `PUT /api/data/active-timer` (almacenando únicamente URLs cortas y resolviendo el logotipo completo desde `companies`).
+  3. **Realtime Multi-Pestaña y Diagnóstico Honesto en Torre de Control (`src/hooks/use-realtime-signal.ts`, `src/app/dashboard/executive/page.tsx`, `src/components/executive/executive-live-radar.tsx`):**
+     - Habilitada la recepción de eventos `timer` en el canal local `BroadcastChannel` para el canal `executive` (pruebas en el mismo navegador) y ajustado el respaldo periódico a `30 s` (conectado) / `12 s` (fallback).
+     - Añadido aviso claro tanto en cabecera como dentro de `ExecutiveLiveRadar` cuando `tablesStatus.activeTimers === false`, en lugar de mostrar falsamente `Ningún cronómetro activo en este momento`.
+- **Validación y Pruebas:**
+  - Verificación en vivo de Supabase Realtime Broadcast (`POST /realtime/v1/api/broadcast` -> `HTTP 202` + entrega WebSocket `SUBSCRIBED` en tiempo real).
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **47/47 tests aprobados en 10 suites**.
+  - `npm run build`: compilación limpia de producción (**25/25 páginas generadas**, 0 errores).
+  - Auditoría DM-01 (Cero Emojis): **0** emojis en todos los archivos intervenidos.

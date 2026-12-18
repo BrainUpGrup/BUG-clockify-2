@@ -44,9 +44,10 @@ begin
   set role = 'superadmin'
   where role = 'app_chief';
 
-  -- Garantizar que la cuenta maestra corporativa siempre tenga rol `superadmin` activo
+  -- Garantizar que la cuenta maestra corporativa siempre tenga rol `superadmin` activo y nombre 'Manu'
   update public.profiles
-  set role = 'superadmin',
+  set full_name = 'Manu',
+      role = 'superadmin',
       status = 'active'
   where lower(trim(email)) = 'desarrollo@brainupgrup.com';
 
@@ -61,9 +62,12 @@ do $$
 begin
   if to_regclass('auth.users') is not null then
     update auth.users
+    set raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) || jsonb_build_object('role', 'superadmin', 'full_name', 'Manu')
+    where lower(trim(email)) = 'desarrollo@brainupgrup.com';
+
+    update auth.users
     set raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) || jsonb_build_object('role', 'superadmin')
-    where lower(trim(email)) = 'desarrollo@brainupgrup.com'
-       or coalesce(raw_user_meta_data->>'role', '') = 'app_chief';
+    where coalesce(raw_user_meta_data->>'role', '') = 'app_chief';
   end if;
 exception
   when insufficient_privilege then
@@ -158,4 +162,42 @@ begin
     set sender_role = 'superadmin'
     where sender_role in ('app_chief', 'admin');
   end if;
+end $$;
+
+-- 5. Garantizar existencia de `public.active_timers` para el Radar en Vivo en tiempo real
+--    (Idempotente con migración 0018 por si 0018 no se había aplicado previamente)
+create table if not exists public.active_timers (
+  user_id uuid primary key references public.profiles(id) on delete cascade,
+  company_id text null,
+  company_name text null,
+  company_logo_url text null,
+  company_client_type text null,
+  description text not null default '',
+  started_at timestamptz not null default now(),
+  compute_type text not null default 'cuota' check (compute_type in ('cuota', 'puntual')),
+  device_id text null,
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_active_timers_updated_at
+  on public.active_timers (updated_at desc);
+
+do $$
+declare
+  pol record;
+begin
+  for pol in
+    select policyname
+    from pg_policies
+    where schemaname = 'public'
+      and tablename = 'active_timers'
+  loop
+    execute format('drop policy if exists %I on public.active_timers', pol.policyname);
+  end loop;
+
+  alter table public.active_timers enable row level security;
+  create policy active_timers_zero_trust_server_only
+    on public.active_timers for all using (false) with check (false);
+  revoke all on table public.active_timers from anon, authenticated;
+  grant all on table public.active_timers to service_role;
 end $$;

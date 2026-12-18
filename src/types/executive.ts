@@ -77,9 +77,42 @@ export interface ExecutiveQuotaItem {
   watchlistNote: string | null;
 }
 
+export type ExecutiveChartGranularity = 'day' | 'week' | 'month';
+
 export interface ExecutiveWeeklyPoint {
-  weekLabel: string;
+  weekNumber: number; // 1..6
+  weekLabel: string; // 'Sem 1', ...
+  rangeLabel: string; // '1–6 dic', '7–13 dic', ...
+  isCurrentWeek: boolean;
+  isFuture: boolean;
+  cuotaMinutes: number;
+  puntualMinutes: number;
   currentMinutes: number;
+  previousMinutes: number;
+}
+
+export interface ExecutiveMonthlyPoint {
+  monthKey: string; // 'YYYY-MM'
+  monthNumber: number; // 1..12
+  shortLabel: string; // 'Ene', 'Feb', ...
+  isSelected: boolean;
+  isCurrentMonth: boolean;
+  isFuture: boolean;
+  cuotaMinutes: number;
+  puntualMinutes: number;
+  totalMinutes: number;
+}
+
+export interface ExecutiveDailyPoint {
+  day: number; // 1..28/29/30/31
+  dateIso: string; // YYYY-MM-DD
+  weekdayLabel: string; // 'L' | 'M' | 'X' | 'J' | 'V' | 'S' | 'D'
+  isWeekend: boolean;
+  isToday: boolean;
+  isFuture: boolean;
+  cuotaMinutes: number;
+  puntualMinutes: number;
+  totalMinutes: number;
   previousMinutes: number;
 }
 
@@ -108,7 +141,9 @@ export interface ExecutiveTrendSummary {
   prevPuntualMinutes: number;
   activeCompaniesInMonth: number;
   activeWorkersInMonth: number;
+  dailySeries: ExecutiveDailyPoint[];
   weeklySeries: ExecutiveWeeklyPoint[];
+  monthlySeries: ExecutiveMonthlyPoint[];
   topClients: ExecutiveTopClient[];
   topExtraClients: ExecutiveExtraClient[];
 }

@@ -7,10 +7,12 @@ import {
 } from '@/lib/quota-math';
 import { calculateDaysRemaining, getAlertUrgency } from '@/lib/hosting-helpers';
 import type {
+  ExecutiveDailyPoint,
   ExecutiveEcosystemAlerts,
   ExecutiveExtraClient,
   ExecutiveHostingAlertItem,
   ExecutiveInactiveCompany,
+  ExecutiveMonthlyPoint,
   ExecutiveOverdueTaskItem,
   ExecutiveQuotaItem,
   ExecutiveStorageQueueItem,
@@ -229,25 +231,71 @@ export function computeQuotaTrafficLight(params: {
   };
 }
 
+const SHORT_MONTH_LABELS_ES = [
+  'Ene',
+  'Feb',
+  'Mar',
+  'Abr',
+  'May',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dic',
+];
+
 /**
- * Calcula comparativa mensual (mes actual vs anterior), serie semanal y ranking de horas extra.
+ * Devuelve el índice de semana natural (lunes a domingo) dentro de un mes (0..5).
+ */
+function getCalendarWeekIndexInMonth(year: number, month: number, day: number): number {
+  const firstDow = new Date(year, month - 1, 1).getDay(); // 0=Dom..6=Sáb
+  const mondayBasedOffset = (firstDow + 6) % 7; // 0=Lun..6=Dom
+  return Math.floor((day - 1 + mondayBasedOffset) / 7);
+}
+
+/**
+ * Calcula comparativa mensual (mes actual vs anterior), serie diaria (días 1..28/30/31),
+ * serie por semanas naturales (Lun-Dom) del mes, serie mensual del año (Ene..Dic)
+ * y ranking real de clientes con más horas.
  */
 export function computeExecutiveTrends(params: {
   companies: Company[];
   currentMonthEntries: SimpleEntryRow[];
   prevMonthEntries: SimpleEntryRow[];
+  yearEntries?: SimpleEntryRow[];
   monthKey: string;
   prevMonthKey: string;
   expectedPacePercent: number;
+  now?: Date;
 }): ExecutiveTrendSummary {
   const companiesById = new Map(params.companies.map((c) => [c.id, c]));
+  const now = params.now || new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const currentCalendarMonthKey = todayIso.slice(0, 7);
+
+  const [parsedYear, parsedMonth] = params.monthKey.split('-').map(Number);
+  const year = Number.isFinite(parsedYear) ? parsedYear : now.getFullYear();
+  const month = Number.isFinite(parsedMonth) ? parsedMonth : now.getMonth() + 1;
+  const daysInMonth = new Date(year, month, 0).getDate();
+
+  const [prevYear, prevMonth] = params.prevMonthKey.split('-').map(Number);
+  const safePrevYear = Number.isFinite(prevYear) ? prevYear : year;
+  const safePrevMonth = Number.isFinite(prevMonth) ? prevMonth : Math.max(1, month - 1);
+
+  const totalCalendarWeeks = getCalendarWeekIndexInMonth(year, month, daysInMonth) + 1;
 
   let currentTotalMinutes = 0;
   let currentCuotaMinutes = 0;
   let currentPuntualMinutes = 0;
   const activeCompaniesSet = new Set<string>();
   const activeWorkersSet = new Set<string>();
-  const currentWeekBuckets = [0, 0, 0, 0, 0];
+  const currentWeekCuota = new Array<number>(totalCalendarWeeks).fill(0);
+  const currentWeekPuntual = new Array<number>(totalCalendarWeeks).fill(0);
+  const dayCuotaBuckets = new Array<number>(daysInMonth).fill(0);
+  const dayPuntualBuckets = new Array<number>(daysInMonth).fill(0);
+  const prevDayBuckets = new Array<number>(daysInMonth).fill(0);
   const extraByCompany = new Map<string, { extra: number; cuota: number }>();
 
   for (const e of params.currentMonthEntries) {
@@ -257,15 +305,23 @@ export function computeExecutiveTrends(params: {
     if (e.user_id) activeWorkersSet.add(e.user_id);
 
     const day = Number(e.work_date.slice(8, 10)) || 1;
-    const weekIdx = Math.min(4, Math.floor((day - 1) / 7));
-    currentWeekBuckets[weekIdx] += mins;
+    const clampedDay = Math.min(daysInMonth, Math.max(1, day));
+    const clampedDayIdx = clampedDay - 1;
+    const weekIdx = Math.min(
+      totalCalendarWeeks - 1,
+      getCalendarWeekIndexInMonth(year, month, clampedDay)
+    );
 
     const comp = companiesById.get(e.company_id);
     const isExtra = e.compute_type === 'puntual' || comp?.client_type === 'puntual';
     if (isExtra) {
       currentPuntualMinutes += mins;
+      dayPuntualBuckets[clampedDayIdx] += mins;
+      currentWeekPuntual[weekIdx] += mins;
     } else {
       currentCuotaMinutes += mins;
+      dayCuotaBuckets[clampedDayIdx] += mins;
+      currentWeekCuota[weekIdx] += mins;
     }
 
     if (e.company_id && comp && mins > 0) {
@@ -279,14 +335,20 @@ export function computeExecutiveTrends(params: {
   let prevTotalMinutes = 0;
   let prevCuotaMinutes = 0;
   let prevPuntualMinutes = 0;
-  const prevWeekBuckets = [0, 0, 0, 0, 0];
+  const prevWeekBuckets = new Array<number>(Math.max(totalCalendarWeeks, 6)).fill(0);
 
   for (const e of params.prevMonthEntries) {
     const mins = Number(e.duration_minutes) || 0;
     prevTotalMinutes += mins;
     const day = Number(e.work_date.slice(8, 10)) || 1;
-    const weekIdx = Math.min(4, Math.floor((day - 1) / 7));
-    prevWeekBuckets[weekIdx] += mins;
+    if (day >= 1 && day <= daysInMonth) {
+      prevDayBuckets[day - 1] += mins;
+    }
+    const prevWeekIdx = Math.min(
+      prevWeekBuckets.length - 1,
+      getCalendarWeekIndexInMonth(safePrevYear, safePrevMonth, Math.max(1, day))
+    );
+    prevWeekBuckets[prevWeekIdx] += mins;
 
     const comp = companiesById.get(e.company_id);
     const isExtra = e.compute_type === 'puntual' || comp?.client_type === 'puntual';
@@ -299,13 +361,106 @@ export function computeExecutiveTrends(params: {
       ? Math.round(((currentTotalMinutes - prevTotalMinutes) / prevTotalMinutes) * 100)
       : null;
 
-  const weeklySeries: ExecutiveWeeklyPoint[] = [
-    { weekLabel: 'Sem 1', currentMinutes: currentWeekBuckets[0], previousMinutes: prevWeekBuckets[0] },
-    { weekLabel: 'Sem 2', currentMinutes: currentWeekBuckets[1], previousMinutes: prevWeekBuckets[1] },
-    { weekLabel: 'Sem 3', currentMinutes: currentWeekBuckets[2], previousMinutes: prevWeekBuckets[2] },
-    { weekLabel: 'Sem 4', currentMinutes: currentWeekBuckets[3], previousMinutes: prevWeekBuckets[3] },
-    { weekLabel: 'Sem 5', currentMinutes: currentWeekBuckets[4], previousMinutes: prevWeekBuckets[4] },
-  ];
+  const weekdayLetters = ['D', 'L', 'M', 'X', 'J', 'V', 'S'];
+  const dailySeries: ExecutiveDailyPoint[] = Array.from({ length: daysInMonth }, (_, idx) => {
+    const day = idx + 1;
+    const dateIso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const dow = new Date(year, month - 1, day).getDay();
+    const cuotaMinutes = dayCuotaBuckets[idx];
+    const puntualMinutes = dayPuntualBuckets[idx];
+    return {
+      day,
+      dateIso,
+      weekdayLabel: weekdayLetters[dow] || 'L',
+      isWeekend: dow === 0 || dow === 6,
+      isToday: dateIso === todayIso,
+      isFuture: dateIso > todayIso,
+      cuotaMinutes,
+      puntualMinutes,
+      totalMinutes: cuotaMinutes + puntualMinutes,
+      previousMinutes: prevDayBuckets[idx],
+    };
+  });
+
+  // Semanas naturales (Lunes-Domingo) del mes seleccionado
+  const shortMonthLower = (SHORT_MONTH_LABELS_ES[month - 1] || '').toLowerCase();
+  const weekDayRanges = Array.from({ length: totalCalendarWeeks }, () => ({
+    startDay: 99,
+    endDay: 0,
+    hasToday: false,
+    allFuture: true,
+  }));
+
+  for (const d of dailySeries) {
+    const wIdx = getCalendarWeekIndexInMonth(year, month, d.day);
+    const r = weekDayRanges[wIdx];
+    if (!r) continue;
+    if (d.day < r.startDay) r.startDay = d.day;
+    if (d.day > r.endDay) r.endDay = d.day;
+    if (d.isToday) r.hasToday = true;
+    if (!d.isFuture) r.allFuture = false;
+  }
+
+  const weeklySeries: ExecutiveWeeklyPoint[] = Array.from({ length: totalCalendarWeeks }, (_, idx) => {
+    const r = weekDayRanges[idx];
+    const rangeLabel =
+      r.startDay === r.endDay
+        ? `${r.startDay} ${shortMonthLower}`
+        : `${r.startDay}-${r.endDay} ${shortMonthLower}`;
+    const cuotaMinutes = currentWeekCuota[idx];
+    const puntualMinutes = currentWeekPuntual[idx];
+    return {
+      weekNumber: idx + 1,
+      weekLabel: `Sem ${idx + 1}`,
+      rangeLabel,
+      isCurrentWeek: r.hasToday,
+      isFuture: r.allFuture,
+      cuotaMinutes,
+      puntualMinutes,
+      currentMinutes: cuotaMinutes + puntualMinutes,
+      previousMinutes: prevWeekBuckets[idx] || 0,
+    };
+  });
+
+  // Serie mensual del año seleccionado (Ene..Dic)
+  const yearPrefix = `${year}-`;
+  const sourceYearEntries = params.yearEntries
+    ? params.yearEntries
+    : [...params.currentMonthEntries, ...params.prevMonthEntries].filter((e) =>
+        e.work_date.startsWith(yearPrefix)
+      );
+
+  const monthCuotaBuckets = new Array<number>(12).fill(0);
+  const monthPuntualBuckets = new Array<number>(12).fill(0);
+
+  for (const e of sourceYearEntries) {
+    if (!e.work_date.startsWith(yearPrefix)) continue;
+    const mNum = Number(e.work_date.slice(5, 7));
+    if (!Number.isFinite(mNum) || mNum < 1 || mNum > 12) continue;
+    const mins = Number(e.duration_minutes) || 0;
+    const comp = companiesById.get(e.company_id);
+    const isExtra = e.compute_type === 'puntual' || comp?.client_type === 'puntual';
+    if (isExtra) monthPuntualBuckets[mNum - 1] += mins;
+    else monthCuotaBuckets[mNum - 1] += mins;
+  }
+
+  const monthlySeries: ExecutiveMonthlyPoint[] = SHORT_MONTH_LABELS_ES.map((shortLabel, idx) => {
+    const mNumber = idx + 1;
+    const mKey = `${year}-${String(mNumber).padStart(2, '0')}`;
+    const cuotaMinutes = monthCuotaBuckets[idx];
+    const puntualMinutes = monthPuntualBuckets[idx];
+    return {
+      monthKey: mKey,
+      monthNumber: mNumber,
+      shortLabel,
+      isSelected: mKey === params.monthKey,
+      isCurrentMonth: mKey === currentCalendarMonthKey,
+      isFuture: mKey > currentCalendarMonthKey,
+      cuotaMinutes,
+      puntualMinutes,
+      totalMinutes: cuotaMinutes + puntualMinutes,
+    };
+  });
 
   // Ranking real de clientes con horas registradas en el mes (solo empresas reales en cartera, sin rellenos)
   const topClients: ExecutiveTopClient[] = Array.from(extraByCompany.entries())
@@ -345,7 +500,9 @@ export function computeExecutiveTrends(params: {
     prevPuntualMinutes,
     activeCompaniesInMonth: activeCompaniesSet.size,
     activeWorkersInMonth: activeWorkersSet.size,
+    dailySeries,
     weeklySeries,
+    monthlySeries,
     topClients,
     topExtraClients,
   };

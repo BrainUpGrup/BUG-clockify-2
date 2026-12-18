@@ -296,7 +296,7 @@ export default function LoginPage() {
                 </span>
                 <div>
                   <div className="text-xs font-black uppercase leading-tight text-[#191654] group-hover:text-white">
-                    Superadmin
+                    Manu · Superadmin
                   </div>
                   <div className="text-[11px] text-slate-500 group-hover:text-white/80 font-mono mt-0.5">
                     {SUPER_ADMIN_EMAIL}

@@ -166,10 +166,26 @@ describe('Torre de Control (superadmin) y pirámide RBAC de 4 niveles (employee,
       monthKey: '2026-12',
       prevMonthKey: '2026-11',
       expectedPacePercent: traffic.expectedPacePercent,
+      now,
     });
     assert.equal(trends.currentTotalMinutes, 1110);
     assert.equal(trends.prevTotalMinutes, 555);
     assert.equal(trends.deltaPercent, 100);
+    assert.equal(trends.dailySeries.length, 31, 'Diciembre tiene 31 días');
+    assert.equal(trends.dailySeries[9].day, 10);
+    assert.equal(trends.dailySeries[9].cuotaMinutes, 720);
+    assert.equal(trends.dailySeries[9].previousMinutes, 555);
+    assert.equal(trends.dailySeries[10].puntualMinutes, 90);
+    assert.equal(trends.dailySeries[16].isToday, true);
+    assert.equal(trends.dailySeries[17].isFuture, true);
+    assert.equal(trends.weeklySeries.length, 5, 'Diciembre 2026 tiene 5 semanas naturales Lun-Dom');
+    assert.equal(trends.weeklySeries[0].rangeLabel, '1-6 dic');
+    assert.equal(trends.weeklySeries[1].cuotaMinutes, 720);
+    assert.equal(trends.weeklySeries[1].puntualMinutes, 90);
+    assert.equal(trends.monthlySeries.length, 12, 'Serie mensual anual de 12 meses');
+    assert.equal(trends.monthlySeries[10].totalMinutes, 555);
+    assert.equal(trends.monthlySeries[11].totalMinutes, 1110);
+    assert.equal(trends.monthlySeries[11].isSelected, true);
     assert.equal(trends.topClients.length, 3);
     assert.equal(trends.topClients[0].companyId, 'c-over');
     assert.equal(trends.topClients[0].totalMinutes, 810);

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Building2,
   Clock,
   Radio,
@@ -43,6 +44,7 @@ interface ExecutiveLiveRadarProps {
   liveRadar: ExecutiveLiveWorker[];
   idleTeam: ExecutiveIdleWorker[];
   totalTeamCount: number;
+  tableReady?: boolean;
   compact?: boolean;
   className?: string;
   onViewAll?: () => void;
@@ -53,13 +55,15 @@ export function ExecutiveLiveRadar({
   liveRadar,
   idleTeam,
   totalTeamCount,
+  tableReady = true,
   compact = false,
   className = '',
   onViewAll,
   onAlertCompany,
 }: ExecutiveLiveRadarProps) {
   const visibleLive = compact ? liveRadar.slice(0, 4) : liveRadar;
-  const activeRatio = totalTeamCount > 0 ? Math.round((liveRadar.length / totalTeamCount) * 100) : 0;
+  const activeRatio =
+    totalTeamCount > 0 ? Math.min(100, Math.round((liveRadar.length / totalTeamCount) * 100)) : 0;
 
   // Agrupación en vivo por cliente para la vista completa
   const activeByCompany = React.useMemo(() => {
@@ -124,7 +128,23 @@ export function ExecutiveLiveRadar({
       </div>
 
       {/* Tarjetas de trabajadores en vivo */}
-      {visibleLive.length === 0 ? (
+      {!tableReady ? (
+        <div className="flex-1 flex flex-col items-center justify-center rounded-2xl bg-amber-50/80 border-2 border-dashed border-amber-300 px-6 py-8 text-center space-y-2.5">
+          <div className="mx-auto h-12 w-12 rounded-2xl bg-white border border-amber-300 flex items-center justify-center text-amber-600">
+            <AlertTriangle className="h-6 w-6" />
+          </div>
+          <h3 className="text-base font-extrabold text-amber-950">
+            Falta crear la tabla active_timers en Supabase
+          </h3>
+          <p className="text-xs sm:text-sm text-amber-900 max-w-md mx-auto leading-relaxed">
+            Para sincronizar en tiempo real los cronómetros activos del equipo, ejecuta{' '}
+            <code className="font-mono font-bold bg-white/90 px-1.5 py-0.5 rounded border border-amber-200">
+              supabase/migrations/0021_migration_superadmin_role.sql
+            </code>{' '}
+            (o <code className="font-mono font-bold">0018_migration_v4_7_sync_and_cron.sql</code>) en el SQL Editor de Supabase.
+          </p>
+        </div>
+      ) : visibleLive.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center rounded-2xl bg-[#F8F6FC] border-2 border-dashed border-[#D8CFF0] px-6 py-10 text-center space-y-2.5">
           <div className="mx-auto h-12 w-12 rounded-2xl bg-white border border-[#D8CFF0] flex items-center justify-center text-[#8E0E75]">
             <Clock className="h-6 w-6" />

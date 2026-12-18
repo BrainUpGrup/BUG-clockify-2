@@ -111,7 +111,11 @@ export async function PUT(req: NextRequest) {
 
     const companyId = body?.company_id ? String(body.company_id).trim().slice(0, 120) : null;
     const companyName = body?.company_name ? String(body.company_name).trim().slice(0, 200) : null;
-    const companyLogoUrl = body?.company_logo_url ? String(body.company_logo_url).trim().slice(0, 600) : null;
+    const rawLogoUrl = body?.company_logo_url ? String(body.company_logo_url).trim() : '';
+    const companyLogoUrl =
+      rawLogoUrl && rawLogoUrl.length <= 600 && !rawLogoUrl.startsWith('data:')
+        ? rawLogoUrl
+        : null;
     const companyClientType = body?.company_client_type === 'puntual' ? 'puntual' : body?.company_client_type === 'cuota' ? 'cuota' : null;
     const description = String(body?.description || '').slice(0, 500);
     const computeType = body?.compute_type === 'puntual' ? 'puntual' : 'cuota';

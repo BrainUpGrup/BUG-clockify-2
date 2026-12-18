@@ -3,7 +3,13 @@ import { createClient } from '@supabase/supabase-js';
 import { createDataSupabaseClient } from '@/lib/supabase/server';
 import { signSessionToken, verifySessionToken, SESSION_COOKIE_NAME } from '@/lib/auth/session';
 import { UserRole, ProfileStatus, Profile } from '@/types/database';
-import { SUPER_ADMIN_EMAIL, isSuperAdminEmail, normalizeUserRole } from '@/lib/admin-identity';
+import {
+  SUPER_ADMIN_DEFAULT_NAME,
+  SUPER_ADMIN_EMAIL,
+  isSuperAdminEmail,
+  normalizeUserRole,
+  resolveProfileDisplayName,
+} from '@/lib/admin-identity';
 import {
   checkRateLimit,
   getClientIp,
@@ -187,7 +193,7 @@ export async function POST(req: NextRequest) {
       if (isSuperAdminEmail(cleanEmail) && cleanPass === '123456') {
         authenticatedProfile = {
           id: '8b2a428b-9fb2-4a26-b298-696f8510d770',
-          full_name: 'Superadmin',
+          full_name: SUPER_ADMIN_DEFAULT_NAME,
           email: SUPER_ADMIN_EMAIL,
           role: 'superadmin',
           status: 'active',
@@ -280,6 +286,7 @@ export async function POST(req: NextRequest) {
     }
 
     const safeRole: UserRole = normalizeUserRole(authenticatedProfile.role, cleanEmail);
+    const safeFullName = resolveProfileDisplayName(authenticatedProfile.full_name, cleanEmail);
 
     // Firmar criptográficamente el token de sesión
     const token = await signSessionToken({
@@ -297,7 +304,7 @@ export async function POST(req: NextRequest) {
         email: cleanEmail,
         role: safeRole,
         status: authenticatedProfile.status,
-        full_name: authenticatedProfile.full_name,
+        full_name: safeFullName,
         department: authenticatedProfile.department || undefined,
         avatar_url: authenticatedProfile.avatar_url || undefined,
         password_configured: authenticatedProfile.password_configured ?? true,

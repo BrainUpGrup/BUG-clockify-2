@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/api-auth';
+import { resolveProfileDisplayName } from '@/lib/admin-identity';
 import { createDataSupabaseClient } from '@/lib/supabase/server';
 import {
   computeEcosystemAlerts,
@@ -72,9 +73,11 @@ export async function GET(req: NextRequest) {
   lookbackDate.setDate(lookbackDate.getDate() - 180);
   const lookbackIso = `${lookbackDate.getFullYear()}-${String(lookbackDate.getMonth() + 1).padStart(2, '0')}-${String(lookbackDate.getDate()).padStart(2, '0')}`;
 
-  // Asegurar que la consulta cubre el mes anterior completo incluso si el usuario inspecciona meses pasados
+  // Asegurar que la consulta cubre el año seleccionado completo (para gráfica Mensual Ene..Dic)
+  // y el mes anterior completo (incluso en enero)
   const prevMonthStart = `${prevMonthKey}-01`;
-  const effectiveSince = prevMonthStart < lookbackIso ? prevMonthStart : lookbackIso;
+  const selectedYearStart = `${year}-01-01`;
+  const effectiveSince = [lookbackIso, prevMonthStart, selectedYearStart].sort()[0];
 
   const horizonDate = new Date(now);
   horizonDate.setDate(horizonDate.getDate() + 35);
@@ -130,7 +133,9 @@ export async function GET(req: NextRequest) {
         prevPuntualMinutes: 0,
         activeCompaniesInMonth: 0,
         activeWorkersInMonth: 0,
+        dailySeries: [],
         weeklySeries: [],
+        monthlySeries: [],
         topClients: [],
         topExtraClients: [],
       },
@@ -175,7 +180,7 @@ export async function GET(req: NextRequest) {
         .select('user_id, company_id, work_date, duration_minutes, description, compute_type')
         .gte('work_date', effectiveSince)
         .order('work_date', { ascending: false })
-        .limit(8000),
+        .limit(12000),
       supabase
         .from('active_timers')
         .select('user_id, company_id, company_name, company_logo_url, company_client_type, description, started_at, compute_type, updated_at')
@@ -258,7 +263,7 @@ export async function GET(req: NextRequest) {
       const comp = t.company_id ? companiesById.get(String(t.company_id)) : undefined;
       return {
         userId: uid,
-        fullName: prof?.full_name || 'Miembro del equipo',
+        fullName: resolveProfileDisplayName(prof?.full_name, prof?.email) || 'Miembro del equipo',
         email: prof?.email || '',
         role: (prof?.role as UserRole) || 'employee',
         department: prof?.department || null,
@@ -325,6 +330,7 @@ export async function GET(req: NextRequest) {
     // Semáforo de cuotas
     const currentMonthEntries = entries.filter((e) => e.work_date.startsWith(monthKey));
     const prevMonthEntries = entries.filter((e) => e.work_date.startsWith(prevMonthKey));
+    const yearEntries = entries.filter((e) => e.work_date.startsWith(`${year}-`));
 
     const quotaTrafficLight = computeQuotaTrafficLight({
       companies,
@@ -335,14 +341,16 @@ export async function GET(req: NextRequest) {
       now,
     });
 
-    // Tendencias mensuales
+    // Tendencias mensuales y evolución diaria / semanal / mensual
     const trends = computeExecutiveTrends({
       companies,
       currentMonthEntries,
       prevMonthEntries,
+      yearEntries,
       monthKey,
       prevMonthKey,
       expectedPacePercent: quotaTrafficLight.expectedPacePercent,
+      now,
     });
 
     // Alertas transversales del ecosistema

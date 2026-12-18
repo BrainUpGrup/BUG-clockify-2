@@ -5,7 +5,13 @@ import { Profile, UserRole } from '@/types/database';
 import { createClient } from '@/lib/supabase/client';
 import { resetRealtimeTopicsCache } from '@/hooks/use-realtime-signal';
 import { MOCK_PROFILES } from '@/lib/mock-data';
-import { SUPER_ADMIN_EMAIL, isSuperAdminEmail, normalizeUserRole } from '@/lib/admin-identity';
+import {
+  SUPER_ADMIN_DEFAULT_NAME,
+  SUPER_ADMIN_EMAIL,
+  isSuperAdminEmail,
+  normalizeUserRole,
+  resolveProfileDisplayName,
+} from '@/lib/admin-identity';
 
 interface AuthContextType {
   user: Profile | null;
@@ -77,6 +83,7 @@ function persistUser(profile: Profile | null) {
   try {
     if (profile) {
       profile.role = normalizeUserRole(profile.role, profile.email);
+      profile.full_name = resolveProfileDisplayName(profile.full_name, profile.email);
       localStorage.setItem('bug_clockify_current_user', JSON.stringify(profile));
       const cookieData = JSON.stringify({ id: profile.id, role: profile.role, email: profile.email });
       document.cookie = 'bug_clockify_user=' + encodeURIComponent(cookieData) + '; path=/; max-age=604800; SameSite=Lax';
@@ -120,6 +127,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const parsed = JSON.parse(stored) as Profile;
         if (parsed && parsed.status !== 'pending') {
           parsed.role = normalizeUserRole(parsed.role, parsed.email);
+          parsed.full_name = resolveProfileDisplayName(parsed.full_name, parsed.email);
           setUser(parsed);
           persistUser(parsed);
 
@@ -182,6 +190,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               if (profile) {
                 const safeProfile = {
                   ...profile,
+                  full_name: resolveProfileDisplayName(profile.full_name, profile.email),
                   role: normalizeUserRole(profile.role, profile.email),
                   avatar_url: profile.avatar_url || undefined,
                 } as Profile;
@@ -234,6 +243,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (sData.success && sData.user) {
           const loggedProfile = {
             ...sData.user,
+            full_name: resolveProfileDisplayName(sData.user.full_name, cleanEmail),
             role: normalizeUserRole(sData.user.role, cleanEmail),
           } as Profile;
           setUser(loggedProfile);
@@ -290,7 +300,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             } else if (isSuperAdminEmail(cleanEmail)) {
               otpProfile = {
                 id: '8b2a428b-9fb2-4a26-b298-696f8510d770',
-                full_name: 'Superadmin',
+                full_name: SUPER_ADMIN_DEFAULT_NAME,
                 email: cleanEmail,
                 role: 'superadmin',
                 status: 'active',
@@ -414,7 +424,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (isSuperAdminEmail(cleanEmail)) {
         const adminProfile: Profile = {
           id: '8b2a428b-9fb2-4a26-b298-696f8510d770',
-          full_name: 'Superadmin',
+          full_name: SUPER_ADMIN_DEFAULT_NAME,
           email: SUPER_ADMIN_EMAIL,
           role: 'superadmin',
           status: 'active',
@@ -696,6 +706,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           authoritativeProfile = {
             ...user,
             ...(resJson.profile as Profile),
+            full_name: resolveProfileDisplayName(
+              resJson.profile.full_name || user.full_name,
+              resJson.profile.email || user.email
+            ),
             role: normalizeUserRole(resJson.profile.role || user.role, resJson.profile.email || user.email),
             avatar_url: resJson.profile.avatar_url || undefined,
           };

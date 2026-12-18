@@ -28,7 +28,7 @@ import { UserAvatar } from '@/components/ui/user-avatar';
 import { notify } from '@/lib/feedback';
 import { getQuotaPhaseInfo } from '@/lib/quota-math';
 import { formatMinutes } from '@/lib/utils';
-import type { ExecutiveOverviewResponse, ExecutiveViewTab } from '@/types/executive';
+import type { ExecutiveChartGranularity, ExecutiveOverviewResponse, ExecutiveViewTab } from '@/types/executive';
 import { ExecutiveLiveRadar } from '@/components/executive/executive-live-radar';
 import { ExecutiveInactivePanel } from '@/components/executive/executive-inactive-panel';
 import {
@@ -68,6 +68,7 @@ export default function ExecutiveDashboardPage() {
   const [selectedMonth, setSelectedMonth] = useState<string>(monthOptions[0].value);
   const [inactiveDays, setInactiveDays] = useState<number>(15);
   const [activeTab, setActiveTab] = useState<ExecutiveViewTab>('overview');
+  const [chartGranularity, setChartGranularity] = useState<ExecutiveChartGranularity>('day');
 
   const [data, setData] = useState<ExecutiveOverviewResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -155,7 +156,7 @@ export default function ExecutiveDashboardPage() {
     };
     document.addEventListener('visibilitychange', onVisibility);
 
-    const intervalMs = radarSocketStatus === 'subscribed' ? 90000 : 30000;
+    const intervalMs = radarSocketStatus === 'subscribed' ? 30000 : 12000;
     const id = setInterval(() => {
       if (document.visibilityState === 'visible') {
         loadOverview({ silent: true });
@@ -282,20 +283,33 @@ export default function ExecutiveDashboardPage() {
           </div>
         </header>
 
-        {/* Aviso no intrusivo si falta aplicar las migraciones 0020/0021 */}
-        {data && (!data.tablesStatus.watchlist || !data.tablesStatus.alerts) && (
+        {/* Aviso claro si falta crear active_timers o tablas ejecutivas en Supabase */}
+        {data && (!data.tablesStatus.activeTimers || !data.tablesStatus.watchlist || !data.tablesStatus.alerts) && (
           <div className="rounded-2xl bg-amber-50 border-2 border-amber-300 px-5 py-3.5 flex items-center gap-3 text-sm text-amber-900">
             <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
             <span>
-              Para persistir clientes en seguimiento e historial de avisos en Supabase, ejecuta las migraciones{' '}
-              <code className="font-mono font-bold bg-white/80 px-1.5 py-0.5 rounded">
-                supabase/migrations/0020_migration_app_chief_role.sql
-              </code>{' '}
-              y{' '}
-              <code className="font-mono font-bold bg-white/80 px-1.5 py-0.5 rounded">
-                supabase/migrations/0021_migration_superadmin_role.sql
-              </code>
-              .
+              {!data.tablesStatus.activeTimers ? (
+                <>
+                  <strong>El Radar en Vivo está esperando la tabla <code className="font-mono">public.active_timers</code> en Supabase.</strong>{' '}
+                  Ejecuta{' '}
+                  <code className="font-mono font-bold bg-white/80 px-1.5 py-0.5 rounded">
+                    supabase/migrations/0021_migration_superadmin_role.sql
+                  </code>{' '}
+                  en Supabase SQL Editor para activarla al instante.
+                </>
+              ) : (
+                <>
+                  Para persistir clientes en seguimiento e historial de avisos en Supabase, ejecuta las migraciones{' '}
+                  <code className="font-mono font-bold bg-white/80 px-1.5 py-0.5 rounded">
+                    supabase/migrations/0020_migration_app_chief_role.sql
+                  </code>{' '}
+                  y{' '}
+                  <code className="font-mono font-bold bg-white/80 px-1.5 py-0.5 rounded">
+                    supabase/migrations/0021_migration_superadmin_role.sql
+                  </code>
+                  .
+                </>
+              )}
             </span>
           </div>
         )}
@@ -556,6 +570,7 @@ export default function ExecutiveDashboardPage() {
                       liveRadar={data.liveRadar}
                       idleTeam={data.idleTeam}
                       totalTeamCount={data.kpis.totalTeamCount}
+                      tableReady={data.tablesStatus.activeTimers}
                       compact={true}
                       className="h-full"
                       onViewAll={() => setActiveTab('radar')}
@@ -656,7 +671,7 @@ export default function ExecutiveDashboardPage() {
                       onAlertCompany={openAlertModal}
                     />
 
-                    {/* Tendencia Semanal Comparativa */}
+                    {/* Comparativa con selector Día / Semana / Mes */}
                     <section className="bg-white border-2 border-[#D8CFF0] rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col gap-5 h-full">
                       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#EAE4F5]">
                         <div className="flex items-center gap-3.5">
@@ -668,20 +683,29 @@ export default function ExecutiveDashboardPage() {
                               COMPARATIVA <span className="text-[#8E0E75]">MENSUAL</span>
                             </h2>
                             <p className="text-xs sm:text-sm text-[#4A4A4A] mt-0.5">
-                              Mes actual frente al mes anterior y reparto Cuota vs Extra.
+                              Evolución por día, semana o mes y reparto Cuota vs Puntual.
                             </p>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('quotas')}
-                          className="px-4 py-2 rounded-xl border-[1.5px] border-[#8E0E75] bg-white hover:bg-[#8E0E75] text-[#8E0E75] hover:text-white text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer shrink-0"
-                        >
-                          Ver ranking
-                        </button>
+                        <AppSlideTabs<ExecutiveChartGranularity>
+                          value={chartGranularity}
+                          onChange={setChartGranularity}
+                          size="sm"
+                          variant="plum"
+                          surface="lilac"
+                          options={[
+                            { value: 'day', label: 'Día' },
+                            { value: 'week', label: 'Semana' },
+                            { value: 'month', label: 'Mes' },
+                          ]}
+                        />
                       </div>
 
-                      <WeeklyComparisonChart trends={data.trends} fillHeight={true} />
+                      <WeeklyComparisonChart
+                        trends={data.trends}
+                        granularity={chartGranularity}
+                        fillHeight={true}
+                      />
                     </section>
                   </div>
 
@@ -791,6 +815,7 @@ export default function ExecutiveDashboardPage() {
                 liveRadar={data.liveRadar}
                 idleTeam={data.idleTeam}
                 totalTeamCount={data.kpis.totalTeamCount}
+                tableReady={data.tablesStatus.activeTimers}
                 compact={false}
                 onAlertCompany={openAlertModal}
               />

@@ -186,7 +186,10 @@ export function useRealtimeSignal({
       try {
         bc = new BroadcastChannel(LOCAL_BROADCAST_CHANNEL);
         bc.onmessage = (ev: MessageEvent<RealtimeSignalPayload>) => {
-          if (ev.data?.kind === expectedKind) {
+          if (
+            ev.data?.kind === expectedKind ||
+            (channelKey === 'executive' && ev.data?.kind === 'timer')
+          ) {
             onSignalRef.current(ev.data);
           }
         };

@@ -7,7 +7,7 @@ import {
   isSuperAdminRole,
 } from '@/lib/api-auth';
 import { createDataSupabaseClient } from '@/lib/supabase/server';
-import { isSuperAdminEmail, normalizeUserRole } from '@/lib/admin-identity';
+import { isSuperAdminEmail, normalizeUserRole, resolveProfileDisplayName } from '@/lib/admin-identity';
 import type { UserRole } from '@/types/database';
 
 export const runtime = 'nodejs';
@@ -16,9 +16,14 @@ export const dynamic = 'force-dynamic';
 const SAFE_PROFILE_COLUMNS =
   'id, full_name, email, role, status, department, avatar_url, password_configured, created_at';
 
-function sanitizeProfileRow<T extends { role?: string | null; email?: string | null }>(row: T): T {
+function sanitizeProfileRow<T extends { role?: string | null; email?: string | null; full_name?: string | null }>(
+  row: T
+): T {
   return {
     ...row,
+    ...(row.full_name !== undefined
+      ? { full_name: resolveProfileDisplayName(row.full_name, row.email) }
+      : {}),
     role: normalizeUserRole(row.role, row.email),
   };
 }

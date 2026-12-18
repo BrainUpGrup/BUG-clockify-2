@@ -17,7 +17,14 @@ import { AppSelect } from '@/components/ui/app-select';
 import { AppSlideTabs } from '@/components/ui/app-slide-tabs';
 import { getQuotaPhaseInfo } from '@/lib/quota-math';
 import { formatMinutes } from '@/lib/utils';
-import type { ExecutiveQuotaItem, ExecutiveTrendSummary } from '@/types/executive';
+import type {
+  ExecutiveChartGranularity,
+  ExecutiveDailyPoint,
+  ExecutiveMonthlyPoint,
+  ExecutiveQuotaItem,
+  ExecutiveTrendSummary,
+  ExecutiveWeeklyPoint,
+} from '@/types/executive';
 
 interface QuotaDonutProps {
   isEndOrClosedMonth: boolean;
@@ -133,24 +140,256 @@ export function QuotaHealthDonut({
   );
 }
 
-/** Gráfico de barras agrupadas SVG comparando mes actual vs mes anterior por semanas */
+const FULL_WEEKDAY_MAP: Record<string, string> = {
+  L: 'Lun',
+  M: 'Mar',
+  X: 'Mié',
+  J: 'Jue',
+  V: 'Vie',
+  S: 'Sáb',
+  D: 'Dom',
+};
+
+const SHORT_MONTH_NAMES = [
+  'ene',
+  'feb',
+  'mar',
+  'abr',
+  'may',
+  'jun',
+  'jul',
+  'ago',
+  'sep',
+  'oct',
+  'nov',
+  'dic',
+];
+
+function computeNiceScaleHours(maxMinutes: number): number {
+  const rawHours = maxMinutes / 60;
+  if (rawHours <= 4) return 4;
+  if (rawHours <= 10) return Math.ceil(rawHours / 2) * 2;
+  if (rawHours <= 24) return Math.ceil(rawHours / 4) * 4;
+  if (rawHours <= 100) return Math.ceil(rawHours / 10) * 10;
+  if (rawHours <= 250) return Math.ceil(rawHours / 25) * 25;
+  return Math.ceil(rawHours / 50) * 50;
+}
+
+interface ChartBarBucket {
+  key: string;
+  label: string;
+  subLabel?: string;
+  inspectorTitle: string;
+  badgeText?: string;
+  secondaryBadge?: string;
+  cuotaMinutes: number;
+  puntualMinutes: number;
+  totalMinutes: number;
+  previousMinutes: number | null;
+  isHighlighted: boolean;
+  isMutedBg: boolean;
+  isFuture: boolean;
+  isKeyTick: boolean;
+  showCompactOnSm: boolean;
+}
+
+/** Gráfico comparativo con selector Día / Semana / Mes, barras apiladas (Cuota + Puntual) y comparativa mes anterior */
 export function WeeklyComparisonChart({
   trends,
+  granularity = 'day',
   fillHeight = false,
 }: {
   trends: ExecutiveTrendSummary;
+  granularity?: ExecutiveChartGranularity;
   fillHeight?: boolean;
 }) {
-  const maxMinutes = Math.max(
-    60,
-    ...trends.weeklySeries.flatMap((w) => [w.currentMinutes, w.previousMinutes])
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+
+  const dailySeries: ExecutiveDailyPoint[] = useMemo(
+    () => (Array.isArray(trends.dailySeries) ? trends.dailySeries : []),
+    [trends.dailySeries]
   );
+  const weeklySeries: ExecutiveWeeklyPoint[] = useMemo(
+    () => (Array.isArray(trends.weeklySeries) ? trends.weeklySeries : []),
+    [trends.weeklySeries]
+  );
+  const monthlySeries: ExecutiveMonthlyPoint[] = useMemo(
+    () => (Array.isArray(trends.monthlySeries) ? trends.monthlySeries : []),
+    [trends.monthlySeries]
+  );
+
+  const yearStr = trends.monthKey.slice(0, 4) || '2026';
+  const monthIndex = Math.max(0, Math.min(11, (Number(trends.monthKey.slice(5, 7)) || 1) - 1));
+  const shortMonthName = SHORT_MONTH_NAMES[monthIndex] || trends.monthKey;
+
+  const {
+    buckets,
+    hasPrevSeries,
+    chartHeading,
+    avgLegendLabel,
+    unitPerPeriod,
+    activeSingular,
+    activePlural,
+    yearTotalMinutes,
+  } = useMemo(() => {
+    if (granularity === 'week') {
+      const items: ChartBarBucket[] = weeklySeries.map((wk) => ({
+        key: `w-${wk.weekNumber}`,
+        label: wk.weekLabel,
+        subLabel: wk.rangeLabel,
+        inspectorTitle: `${wk.weekLabel} (${wk.rangeLabel})`,
+        badgeText: wk.isCurrentWeek ? 'Actual' : undefined,
+        cuotaMinutes: wk.cuotaMinutes ?? wk.currentMinutes,
+        puntualMinutes: wk.puntualMinutes ?? 0,
+        totalMinutes: wk.currentMinutes,
+        previousMinutes: wk.previousMinutes,
+        isHighlighted: wk.isCurrentWeek,
+        isMutedBg: false,
+        isFuture: wk.isFuture,
+        isKeyTick: true,
+        showCompactOnSm: true,
+      }));
+      return {
+        buckets: items,
+        hasPrevSeries: true,
+        chartHeading: `Horas trabajadas por semana (${trends.monthKey} vs ${trends.prevMonthKey})`,
+        avgLegendLabel: 'Media semanal',
+        unitPerPeriod: '/ sem',
+        activeSingular: 'semana activa',
+        activePlural: 'semanas activas',
+        yearTotalMinutes: null as number | null,
+      };
+    }
+
+    if (granularity === 'month') {
+      const items: ChartBarBucket[] = monthlySeries.map((m) => ({
+        key: `m-${m.monthKey}`,
+        label: m.shortLabel,
+        inspectorTitle: `${m.shortLabel} ${yearStr}`,
+        badgeText: m.isSelected ? 'Seleccionado' : m.isCurrentMonth ? 'Mes actual' : undefined,
+        cuotaMinutes: m.cuotaMinutes,
+        puntualMinutes: m.puntualMinutes,
+        totalMinutes: m.totalMinutes,
+        previousMinutes: null,
+        isHighlighted: m.isSelected,
+        isMutedBg: false,
+        isFuture: m.isFuture,
+        isKeyTick: true,
+        showCompactOnSm: true,
+      }));
+      const totalYear = items.reduce((sum, m) => sum + m.totalMinutes, 0);
+      return {
+        buckets: items,
+        hasPrevSeries: false,
+        chartHeading: `Horas trabajadas por mes (Año ${yearStr} · 12 meses)`,
+        avgLegendLabel: 'Media mensual',
+        unitPerPeriod: '/ mes',
+        activeSingular: 'mes activo',
+        activePlural: 'meses activos',
+        yearTotalMinutes: totalYear,
+      };
+    }
+
+    const totalDays = dailySeries.length || 30;
+    const items: ChartBarBucket[] = dailySeries.map((d) => ({
+      key: `d-${d.dateIso}`,
+      label: String(d.day),
+      inspectorTitle: `${FULL_WEEKDAY_MAP[d.weekdayLabel] || d.weekdayLabel} ${d.day} ${shortMonthName}`,
+      badgeText: d.isToday ? 'Hoy' : undefined,
+      secondaryBadge: d.isWeekend ? 'Fin de semana' : undefined,
+      cuotaMinutes: d.cuotaMinutes,
+      puntualMinutes: d.puntualMinutes,
+      totalMinutes: d.totalMinutes,
+      previousMinutes: d.previousMinutes,
+      isHighlighted: d.isToday,
+      isMutedBg: d.isWeekend,
+      isFuture: d.isFuture,
+      isKeyTick: d.day === 1 || d.day % 5 === 0 || d.day === totalDays || d.isToday,
+      showCompactOnSm: d.day % 2 === 1 || d.day === totalDays || d.isToday,
+    }));
+
+    return {
+      buckets: items,
+      hasPrevSeries: true,
+      chartHeading: `Horas trabajadas por día (${trends.monthKey} vs ${trends.prevMonthKey} · ${totalDays} días)`,
+      avgLegendLabel: 'Media diaria',
+      unitPerPeriod: '/ día',
+      activeSingular: 'día trabajado',
+      activePlural: 'días trabajados',
+      yearTotalMinutes: null as number | null,
+    };
+  }, [granularity, dailySeries, weeklySeries, monthlySeries, trends.monthKey, trends.prevMonthKey, shortMonthName, yearStr]);
+
+  const {
+    maxScaleMinutes,
+    ceilMaxHours,
+    workedCount,
+    avgWorkedMinutes,
+    peakBucket,
+  } = useMemo(() => {
+    let maxScaleMin = 0;
+    let peakMin = 0;
+    let worked = 0;
+    let totalMin = 0;
+    let best: ChartBarBucket | null = null;
+
+    for (const b of buckets) {
+      if (b.previousMinutes !== null && b.previousMinutes > maxScaleMin) {
+        maxScaleMin = b.previousMinutes;
+      }
+      if (b.totalMinutes > 0) {
+        worked += 1;
+        totalMin += b.totalMinutes;
+        if (b.totalMinutes > maxScaleMin) {
+          maxScaleMin = b.totalMinutes;
+        }
+        if (b.totalMinutes > peakMin) {
+          peakMin = b.totalMinutes;
+          best = b;
+        }
+      }
+    }
+
+    const niceHours = computeNiceScaleHours(Math.max(60, maxScaleMin));
+    return {
+      maxScaleMinutes: niceHours * 60,
+      ceilMaxHours: niceHours,
+      workedCount: worked,
+      avgWorkedMinutes: worked > 0 ? Math.round(totalMin / worked) : 0,
+      peakBucket: best,
+    };
+  }, [buckets]);
+
+  const activeBucket = useMemo(
+    () => (hoveredKey !== null ? buckets.find((b) => b.key === hoveredKey) || null : null),
+    [buckets, hoveredKey]
+  );
+
+  const avgLinePercent =
+    avgWorkedMinutes > 0
+      ? Math.min(96, Math.max(4, Math.round((avgWorkedMinutes / maxScaleMinutes) * 100)))
+      : 0;
 
   const cuotaRatio =
     trends.currentTotalMinutes > 0
       ? Math.round((trends.currentCuotaMinutes / trends.currentTotalMinutes) * 100)
       : 0;
   const puntualRatio = trends.currentTotalMinutes > 0 ? 100 - cuotaRatio : 0;
+  const colCount = Math.max(1, buckets.length);
+
+  const isWeekView = granularity === 'week';
+  const isMonthView = granularity === 'month';
+  const gridGapClass = isWeekView
+    ? 'gap-3 sm:gap-5'
+    : isMonthView
+    ? 'gap-1.5 sm:gap-3'
+    : 'gap-[2px] sm:gap-1';
+  const prevBarMaxWidth = isWeekView ? 'max-w-[24px]' : 'max-w-[8px]';
+  const curBarMaxWidth = isWeekView
+    ? 'max-w-[26px]'
+    : isMonthView
+    ? 'max-w-[28px]'
+    : 'max-w-[9px]';
 
   return (
     <div className={fillHeight ? 'flex-1 flex flex-col gap-4' : 'space-y-5'}>
@@ -211,56 +450,331 @@ export function WeeklyComparisonChart({
         </div>
       </div>
 
-      {/* Barras semanales visuales */}
+      {/* Gráfica adaptable Día / Semana / Mes */}
       <div
         className={`rounded-2xl bg-white border border-[#EAE4F5] p-4 sm:p-5 flex flex-col gap-3 ${
           fillHeight ? 'flex-1' : ''
         }`.trim()}
       >
+        {/* Cabecera + Leyenda */}
         <div className="flex items-center justify-between flex-wrap gap-2 shrink-0">
           <span className="text-xs font-extrabold uppercase tracking-wider text-[#191654]">
-            Evolución Semanal ({trends.monthKey} vs {trends.prevMonthKey})
+            {chartHeading}
           </span>
-          <div className="flex items-center gap-4 text-xs font-bold">
+          <div className="flex items-center gap-3 text-xs font-bold flex-wrap">
             <span className="inline-flex items-center gap-1.5 text-[#8E0E75]">
-              <span className="h-3 w-3 rounded-sm bg-gradient-to-t from-[#191654] to-[#8E0E75]" />
-              Mes actual
+              <span className="h-2.5 w-2.5 rounded-xs bg-gradient-to-t from-[#191654] to-[#8E0E75]" />
+              A cuota
             </span>
-            <span className="inline-flex items-center gap-1.5 text-[#4A4A4A]">
-              <span className="h-3 w-3 rounded-sm bg-[#D8CFF0]" />
-              Mes anterior
+            <span className="inline-flex items-center gap-1.5 text-amber-700">
+              <span className="h-2.5 w-2.5 rounded-xs bg-amber-500" />
+              Puntual / Extra
             </span>
+            {hasPrevSeries && (
+              <span className="inline-flex items-center gap-1.5 text-[#4A4A4A]">
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#D8CFF0] border border-[#C3B3EA]" />
+                Mes ant. ({trends.prevMonthKey})
+              </span>
+            )}
+            {avgWorkedMinutes > 0 && (
+              <span className="inline-flex items-center gap-1.5 text-[#4A4A4A]">
+                <span className="w-3.5 border-t-2 border-dashed border-[#8E0E75]/60" />
+                {avgLegendLabel}
+              </span>
+            )}
           </div>
         </div>
 
-        <div className={fillHeight ? 'relative flex-1 min-h-[176px] w-full' : 'relative h-44 w-full'}>
-          <div className="absolute inset-0 grid grid-cols-5 gap-3 sm:gap-5 items-end pt-4">
-            {trends.weeklySeries.map((wk) => {
-              const curH = Math.max(4, Math.round((wk.currentMinutes / maxMinutes) * 100));
-              const prevH = Math.max(4, Math.round((wk.previousMinutes / maxMinutes) * 100));
-              return (
-                <div key={wk.weekLabel} className="flex flex-col items-center h-full justify-end gap-2">
-                  <div className="w-full flex items-end justify-center gap-1.5 sm:gap-2 flex-1 min-h-0">
-                    <div
-                      className="w-5 sm:w-8 rounded-t-lg bg-[#D8CFF0] transition-all"
-                      style={{ height: `${prevH}%` }}
-                      title={`${wk.weekLabel} (${trends.prevMonthKey}): ${formatMinutes(wk.previousMinutes)}`}
-                    />
-                    <div
-                      className="w-5 sm:w-8 rounded-t-lg bg-gradient-to-t from-[#191654] to-[#8E0E75] shadow-xs transition-all"
-                      style={{ height: `${curH}%` }}
-                      title={`${wk.weekLabel} (${trends.monthKey}): ${formatMinutes(wk.currentMinutes)}`}
-                    />
+        {/* Franja interactiva in-app (DM-02): muestra media/pico o desglose exacto al pasar por cualquier barra */}
+        <div className="min-h-[34px] rounded-xl bg-[#F8F6FC] border border-[#EAE4F5] px-3 py-1.5 flex items-center justify-between flex-wrap gap-2 text-xs shrink-0">
+          {activeBucket ? (
+            <>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-extrabold text-[#191654] tabular-nums">
+                  {activeBucket.inspectorTitle}
+                </span>
+                {activeBucket.badgeText && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#8E0E75] text-white text-[10px] font-extrabold uppercase tracking-wider">
+                    {activeBucket.badgeText}
+                  </span>
+                )}
+                {activeBucket.secondaryBadge && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-slate-200/80 text-slate-600 text-[10px] font-bold uppercase tracking-wider">
+                    {activeBucket.secondaryBadge}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-3 flex-wrap tabular-nums">
+                <span className="font-black text-[#191654]">
+                  Total: {formatMinutes(activeBucket.totalMinutes)}
+                </span>
+                <span className="font-bold text-[#8E0E75]">
+                  Cuota: {formatMinutes(activeBucket.cuotaMinutes)}
+                </span>
+                <span className="font-bold text-amber-700">
+                  Puntual: {formatMinutes(activeBucket.puntualMinutes)}
+                </span>
+                {activeBucket.previousMinutes !== null && (
+                  <span className="text-[#4A4A4A] font-semibold">
+                    Mes ant. ({trends.prevMonthKey}):{' '}
+                    <strong>{formatMinutes(activeBucket.previousMinutes)}</strong>
+                  </span>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-3 flex-wrap tabular-nums">
+                <span className="font-bold text-[#191654]">
+                  Media:{' '}
+                  <strong className="text-[#8E0E75]">
+                    {workedCount > 0 ? `${formatMinutes(avgWorkedMinutes)} ${unitPerPeriod}` : '0m'}
+                  </strong>
+                </span>
+                <span className="text-[#4A4A4A] font-medium">
+                  ({workedCount} {workedCount === 1 ? activeSingular : activePlural})
+                </span>
+                {yearTotalMinutes !== null && (
+                  <span className="text-[#4A4A4A] font-semibold">
+                    Total {yearStr}: <strong className="text-[#191654]">{formatMinutes(yearTotalMinutes)}</strong>
+                  </span>
+                )}
+              </div>
+              {peakBucket ? (
+                <span className="font-bold text-[#4A4A4A] tabular-nums">
+                  Pico:{' '}
+                  <strong className="text-[#191654]">
+                    {granularity === 'day' ? `Día ${peakBucket.label}` : peakBucket.label}
+                  </strong>{' '}
+                  (<strong className="text-[#8E0E75]">{formatMinutes(peakBucket.totalMinutes)}</strong>)
+                </span>
+              ) : (
+                <span className="text-[#4A4A4A] font-medium">
+                  Pasa el cursor sobre cualquier barra para ver el desglose.
+                </span>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Lienzo del gráfico con eje Y, líneas de guía, media y columnas dinámicas */}
+        <div
+          className={`flex gap-2.5 ${fillHeight ? 'flex-1 min-h-[190px]' : 'h-48'} w-full pt-1`}
+          onMouseLeave={() => setHoveredKey(null)}
+        >
+          {/* Eje Y (horas) */}
+          <div
+            className={`flex flex-col justify-between ${
+              isWeekView ? 'pb-9' : 'pb-6'
+            } text-[11px] font-mono font-bold text-slate-400 tabular-nums text-right w-9 shrink-0 select-none`}
+          >
+            <span>{ceilMaxHours}h</span>
+            <span>{ceilMaxHours / 2}h</span>
+            <span>0h</span>
+          </div>
+
+          {/* Área de columnas */}
+          <div className="relative flex-1 flex flex-col min-w-0">
+            {/* Zona de barras */}
+            <div className="relative flex-1 min-h-0">
+              {/* Líneas horizontales de guía */}
+              <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
+                <div className="border-t border-[#EAE4F5] w-full" />
+                <div className="border-t border-[#EAE4F5] w-full" />
+                <div className="border-t border-[#D8CFF0] w-full" />
+              </div>
+
+              {/* Línea punteada de media */}
+              {avgWorkedMinutes > 0 && (
+                <div
+                  className="pointer-events-none absolute left-0 right-0 z-10 border-t-[1.5px] border-dashed border-[#8E0E75]/45"
+                  style={{ bottom: `${avgLinePercent}%` }}
+                />
+              )}
+
+              {/* Columnas */}
+              <div
+                className={`relative z-20 h-full grid items-end ${gridGapClass}`}
+                style={{ gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))` }}
+              >
+                {buckets.map((b) => {
+                  const isHovered = hoveredKey === b.key;
+                  const totalPct =
+                    b.totalMinutes > 0
+                      ? Math.max(4, Math.min(100, (b.totalMinutes / maxScaleMinutes) * 100))
+                      : 0;
+                  const prevPct =
+                    b.previousMinutes !== null && b.previousMinutes > 0
+                      ? Math.max(4, Math.min(100, (b.previousMinutes / maxScaleMinutes) * 100))
+                      : 0;
+                  const cuotaShare =
+                    b.totalMinutes > 0 ? Math.round((b.cuotaMinutes / b.totalMinutes) * 100) : 0;
+                  const puntualShare = b.totalMinutes > 0 ? 100 - cuotaShare : 0;
+                  const hasAnyBar =
+                    b.totalMinutes > 0 || (b.previousMinutes !== null && b.previousMinutes > 0);
+
+                  return (
+                    <button
+                      key={b.key}
+                      type="button"
+                      onMouseEnter={() => setHoveredKey(b.key)}
+                      onFocus={() => setHoveredKey(b.key)}
+                      onClick={() => setHoveredKey(isHovered ? null : b.key)}
+                      aria-label={`${b.inspectorTitle}: ${formatMinutes(b.totalMinutes)}`}
+                      className={`group relative h-full flex flex-col justify-end items-center px-[1px] rounded-t-md transition-colors cursor-pointer focus:outline-hidden ${
+                        isHovered
+                          ? 'bg-[#8E0E75]/10'
+                          : b.isMutedBg
+                          ? 'bg-[#F8F6FC]/90'
+                          : 'hover:bg-[#F8F6FC]'
+                      }`}
+                    >
+                      {hasAnyBar ? (
+                        hasPrevSeries ? (
+                          <div
+                            className={`w-full h-full flex items-end justify-center ${
+                              isWeekView ? 'gap-1 sm:gap-1.5' : 'gap-[1px] sm:gap-[2px]'
+                            }`}
+                          >
+                            {/* Barra izquierda: periodo equivalente del mes anterior */}
+                            <div className={`flex-1 ${prevBarMaxWidth} h-full flex items-end`}>
+                              {b.previousMinutes !== null && b.previousMinutes > 0 && (
+                                <div
+                                  className={`w-full ${
+                                    isWeekView ? 'rounded-t-md' : 'rounded-t-xs sm:rounded-t-sm'
+                                  } transition-all duration-150 ${
+                                    isHovered
+                                      ? 'bg-[#BFAEE8] ring-1 ring-[#8E0E75]/35'
+                                      : 'bg-[#D8CFF0] group-hover:bg-[#C6B6EC]'
+                                  }`}
+                                  style={{ height: `${prevPct}%` }}
+                                />
+                              )}
+                            </div>
+
+                            {/* Barra derecha: periodo actual (apilado A cuota + Puntual/Extra) */}
+                            <div className={`flex-1 ${curBarMaxWidth} h-full flex items-end`}>
+                              {b.totalMinutes > 0 && (
+                                <div
+                                  className={`w-full ${
+                                    isWeekView ? 'rounded-t-md' : 'rounded-t-xs sm:rounded-t-sm'
+                                  } overflow-hidden flex flex-col-reverse transition-all duration-150 ${
+                                    isHovered
+                                      ? 'ring-2 ring-[#8E0E75]/50 brightness-110'
+                                      : b.isHighlighted
+                                      ? 'ring-1 ring-[#8E0E75]/60'
+                                      : ''
+                                  }`}
+                                  style={{ height: `${totalPct}%` }}
+                                >
+                                  {b.cuotaMinutes > 0 && (
+                                    <div
+                                      className="w-full bg-gradient-to-t from-[#191654] to-[#8E0E75]"
+                                      style={{ height: `${cuotaShare}%` }}
+                                    />
+                                  )}
+                                  {b.puntualMinutes > 0 && (
+                                    <div
+                                      className="w-full bg-amber-500"
+                                      style={{ height: `${puntualShare}%` }}
+                                    />
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          /* Vista Mensual (Ene..Dic): barra apilada centrada por mes */
+                          <div
+                            className={`w-full ${curBarMaxWidth} rounded-t-md overflow-hidden flex flex-col-reverse transition-all duration-150 ${
+                              isHovered
+                                ? 'ring-2 ring-[#8E0E75]/50 brightness-110'
+                                : b.isHighlighted
+                                ? 'ring-2 ring-[#8E0E75]/60'
+                                : ''
+                            }`}
+                            style={{ height: `${totalPct}%` }}
+                          >
+                            {b.cuotaMinutes > 0 && (
+                              <div
+                                className="w-full bg-gradient-to-t from-[#191654] to-[#8E0E75]"
+                                style={{ height: `${cuotaShare}%` }}
+                              />
+                            )}
+                            {b.puntualMinutes > 0 && (
+                              <div
+                                className="w-full bg-amber-500"
+                                style={{ height: `${puntualShare}%` }}
+                              />
+                            )}
+                          </div>
+                        )
+                      ) : (
+                        <div
+                          className={`w-full max-w-[14px] h-[2px] rounded-full ${
+                            b.isFuture
+                              ? 'bg-slate-200/70'
+                              : b.isMutedBg
+                              ? 'bg-transparent'
+                              : 'bg-[#D8CFF0]/70'
+                          }`}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Eje X */}
+            <div
+              className={`grid ${gridGapClass} pt-1.5 ${
+                isWeekView ? 'h-9' : 'h-6'
+              } shrink-0 select-none`}
+              style={{ gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))` }}
+            >
+              {buckets.map((b) => {
+                const isHovered = hoveredKey === b.key;
+
+                return (
+                  <div
+                    key={b.key}
+                    className="flex flex-col items-center justify-center text-[10px] font-mono tabular-nums leading-tight"
+                  >
+                    {b.isHighlighted ? (
+                      <span className="px-1.5 py-0.5 rounded bg-[#8E0E75] text-white font-black text-[9px]">
+                        {b.label}
+                      </span>
+                    ) : isHovered ? (
+                      <span className="font-black text-[#8E0E75]">{b.label}</span>
+                    ) : (
+                      <span
+                        className={`${
+                          b.isKeyTick
+                            ? 'inline'
+                            : b.showCompactOnSm
+                            ? 'hidden sm:inline'
+                            : 'hidden 2xl:inline'
+                        } ${
+                          b.isFuture
+                            ? 'text-slate-300 font-medium'
+                            : b.isMutedBg
+                            ? 'text-slate-400 font-medium'
+                            : 'text-[#4A4A4A] font-bold'
+                        }`}
+                      >
+                        {b.label}
+                      </span>
+                    )}
+                    {b.subLabel && (
+                      <span className="text-[9px] text-slate-400 font-semibold truncate max-w-full mt-0.5">
+                        {b.subLabel}
+                      </span>
+                    )}
                   </div>
-                  <div className="text-center shrink-0">
-                    <div className="text-xs font-extrabold text-[#292929]">{wk.weekLabel}</div>
-                    <div className="text-[11px] font-mono font-bold text-[#8E0E75] tabular-nums">
-                      {formatMinutes(wk.currentMinutes)}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
@@ -307,6 +821,7 @@ export function ExecutiveQuotasTrends({
     'all' | 'over' | 'limit' | 'alert' | 'exact' | 'healthy'
   >('all');
   const [topSegment, setTopSegment] = useState<'all' | 'cuota' | 'puntual'>('all');
+  const [chartGranularity, setChartGranularity] = useState<ExecutiveChartGranularity>('day');
 
   const filteredItems = useMemo(() => {
     return quotaTrafficLight.items.filter((item) => {
@@ -363,21 +878,39 @@ export function ExecutiveQuotasTrends({
       {/* Bloque superior: Tendencia Ejecutiva + Ranking Clientes con Más Horas */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
         <section className="xl:col-span-7 bg-white border-2 border-[#D8CFF0] rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col gap-5">
-          <div className="flex items-center gap-3.5 pb-4 border-b border-[#EAE4F5]">
-            <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#191654] to-[#8E0E75] text-white flex items-center justify-center shrink-0">
-              <TrendingUp className="h-6 w-6" />
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#EAE4F5]">
+            <div className="flex items-center gap-3.5">
+              <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#191654] to-[#8E0E75] text-white flex items-center justify-center shrink-0">
+                <TrendingUp className="h-6 w-6" />
+              </div>
+              <div>
+                <h2 className="text-base sm:text-lg font-extrabold uppercase tracking-tight text-[#292929]">
+                  TENDENCIA <span className="text-[#8E0E75]">EJECUTIVA</span>
+                </h2>
+                <p className="text-xs sm:text-sm text-[#4A4A4A]">
+                  Evolución por día, semana o mes y reparto Cuota vs Puntual.
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-extrabold uppercase tracking-tight text-[#292929]">
-                TENDENCIA <span className="text-[#8E0E75]">EJECUTIVA</span>
-              </h2>
-              <p className="text-xs sm:text-sm text-[#4A4A4A]">
-                Comparativa mes actual ({trends.monthKey}) frente al mes anterior ({trends.prevMonthKey}) y reparto Cuota vs Puntual.
-              </p>
-            </div>
+            <AppSlideTabs<ExecutiveChartGranularity>
+              value={chartGranularity}
+              onChange={setChartGranularity}
+              size="sm"
+              variant="plum"
+              surface="lilac"
+              options={[
+                { value: 'day', label: 'Día' },
+                { value: 'week', label: 'Semana' },
+                { value: 'month', label: 'Mes' },
+              ]}
+            />
           </div>
 
-          <WeeklyComparisonChart trends={trends} fillHeight={true} />
+          <WeeklyComparisonChart
+            trends={trends}
+            granularity={chartGranularity}
+            fillHeight={true}
+          />
         </section>
 
         {/* Ranking real de clientes con más horas a nivel general, segmentable en Cuota / Puntual */}
