@@ -35,7 +35,9 @@ import {
   FolderCheck,
   Bell,
   AlertCircle,
-  CheckCheck
+  CheckCheck,
+  Radar,
+  Key
 } from 'lucide-react';
 import { FileNotification } from '@/types/files-portal';
 import { useTimer, useTimerSeconds } from '@/context/timer-context';
@@ -104,16 +106,18 @@ export function Navbar() {
   const isHostingActive = pathname.includes('/hosting');
   const isArchivosActive = pathname.includes('/archivos');
   const isSubtitulosActive = pathname.includes('/subtitulos');
+  const isExecutiveActive = pathname.includes('/dashboard/executive');
   const isAdminActive = pathname.includes('/admin');
-  const isAdmin = user?.role === 'admin' || isSuperAdminEmail(user?.email);
-  const isCoordinator = user?.role === 'coordinator' || isAdmin;
+  const isSuperAdmin = user?.role === 'superadmin' || isSuperAdminEmail(user?.email);
+  const isAdminKeymaster = user?.role === 'admin' && !isSuperAdmin;
+  const isCoordinator = user?.role === 'coordinator' || isSuperAdmin;
 
   // Permisos efectivos de acceso por rol y matriz de coordinación
-  const canAccessClockify = isAdmin || isCoordinator || canUserAccessHubApp(user, 'clockify');
-  const canAccessTaskflow = isAdmin || isCoordinator || canUserAccessHubApp(user, 'taskflow');
-  const canAccessChat = isAdmin || isCoordinator || canUserAccessHubApp(user, 'chat');
-  const canAccessHosting = isAdmin || isCoordinator || canUserAccessHubApp(user, 'hosting');
-  const canAccessSubtitulos = isAdmin || isCoordinator || canUserAccessHubApp(user, 'subtitulos');
+  const canAccessClockify = !isAdminKeymaster && (isSuperAdmin || isCoordinator || canUserAccessHubApp(user, 'clockify'));
+  const canAccessTaskflow = !isAdminKeymaster && (isSuperAdmin || isCoordinator || canUserAccessHubApp(user, 'taskflow'));
+  const canAccessChat = !isAdminKeymaster && (isSuperAdmin || isCoordinator || canUserAccessHubApp(user, 'chat'));
+  const canAccessHosting = !isAdminKeymaster && (isSuperAdmin || isCoordinator || canUserAccessHubApp(user, 'hosting'));
+  const canAccessSubtitulos = !isAdminKeymaster && (isSuperAdmin || isCoordinator || canUserAccessHubApp(user, 'subtitulos'));
 
   const handleLogoutClick = async () => {
     await logout();
@@ -131,8 +135,8 @@ export function Navbar() {
         .toUpperCase()
     : 'BU';
 
-  // Destino del logo: siempre al HUB Central
-  const logoHref = '/hub';
+  // Destino del logo: Panel de Claves para Admin (Amo de llaves), HUB Central para el resto (incluyendo Superadmin)
+  const logoHref = isAdminKeymaster ? '/dashboard/admin' : '/hub';
 
 
   // Gestión de Favoritas y permisos sincronizados desde Supabase para toda la suite
@@ -192,8 +196,21 @@ export function Navbar() {
     return app.name;
   };
 
-  // Lista modular y dinámica de enlaces de navegación según las favoritas del usuario y rol dual
+  // Lista modular y dinámica de enlaces de navegación según las favoritas del usuario y rol
   const navLinks = React.useMemo(() => {
+    // Capa Admin (Amo de llaves): barra minimalista exclusiva de claves, cuentas y auditoría
+    if (isAdminKeymaster) {
+      return [
+        {
+          href: '/dashboard/admin',
+          label: 'Claves y Cuentas',
+          icon: Key,
+          isActive: isAdminActive,
+          visible: true,
+        },
+      ];
+    }
+
     const links = [
       { href: '/hub', label: 'HUB Apps', icon: LayoutGrid, isActive: isHubActive, visible: true },
     ];
@@ -204,7 +221,7 @@ export function Navbar() {
       const app = BRAIN_UP_HUB_APPS.find((a) => a.id === appId);
       if (!app) return;
 
-      const hasAccess = isAdmin || isCoordinator || canUserAccessHubApp(user, app.id);
+      const hasAccess = isSuperAdmin || isCoordinator || canUserAccessHubApp(user, app.id);
       if (!hasAccess) return;
 
       let href = app.route;
@@ -213,7 +230,7 @@ export function Navbar() {
       if (app.id === 'clockify') {
         hasClockifyInNav = true;
         if (isCoordinator) {
-          // Rol Dual Perpetuo (DM-05): Coordinadora tiene acceso simultáneo a Mi Tiempo y Coordinación
+          // Rol Dual Perpetuo (DM-05): Coordinación y Superadmin tienen acceso simultáneo a Mi Tiempo y Coordinación
           links.push({
             href: '/dashboard/employee',
             label: 'Mi Tiempo',
@@ -286,11 +303,28 @@ export function Navbar() {
       }
     }
 
-    if (isAdmin) {
+    // Superadmin (Admin Supremo): acceso directo permanente a Coordinación, Torre de Control y Admin (Claves)
+    if (isSuperAdmin) {
+      if (!links.some((l) => l.href === '/dashboard/coordinator')) {
+        links.push({
+          href: '/dashboard/coordinator',
+          label: 'Coordinación',
+          icon: BarChart3,
+          isActive: isCoordinatorActive,
+          visible: true,
+        });
+      }
+      links.push({
+        href: '/dashboard/executive',
+        label: 'Torre de Control',
+        icon: Radar,
+        isActive: isExecutiveActive,
+        visible: true,
+      });
       links.push({
         href: '/dashboard/admin',
-        label: 'Super Admin',
-        icon: ShieldCheck,
+        label: 'Admin',
+        icon: Key,
         isActive: isAdminActive,
         visible: true,
       });
@@ -300,7 +334,8 @@ export function Navbar() {
   }, [
     favoriteAppIds,
     user,
-    isAdmin,
+    isSuperAdmin,
+    isAdminKeymaster,
     isCoordinator,
     isHubActive,
     isEmployeeActive,
@@ -311,6 +346,7 @@ export function Navbar() {
     isHostingActive,
     isArchivosActive,
     isSubtitulosActive,
+    isExecutiveActive,
     isAdminActive,
     pathname,
   ]);
@@ -339,7 +375,7 @@ export function Navbar() {
   }, [unreadFileAlerts]);
 
   const loadFileNotifications = React.useCallback(async () => {
-    if (!user) return;
+    if (!user || isAdminKeymaster) return;
     try {
       const res = await fetch('/api/files-hub/notifications', { cache: 'no-store' });
       if (!res.ok) return;
@@ -351,12 +387,12 @@ export function Navbar() {
     } catch {
       // Silencioso en navegación rápida
     }
-  }, [user]);
+  }, [user, isAdminKeymaster]);
 
   const storageSocketStatus = useRealtimeSignal({
     userId: user?.id,
     channelKey: 'storage',
-    enabled: Boolean(user?.id),
+    enabled: Boolean(user?.id && !isAdminKeymaster),
     onSignal: () => {
       loadFileNotifications();
       if (typeof window !== 'undefined') {
@@ -630,8 +666,8 @@ export function Navbar() {
           </div>
         </Link>
 
-        {/* Widget Izquierdo: Empresa Fijada y Temporizador (oculto para rol Coordinador y vista /dashboard/coordinator) */}
-        {user?.role !== 'coordinator' && !isCoordinatorActive && (
+        {/* Widget Izquierdo: Empresa Fijada y Temporizador (oculto para Coordinador, Admin Amo de llaves y vistas de gobierno) */}
+        {user?.role !== 'coordinator' && !isAdminKeymaster && !isCoordinatorActive && !isExecutiveActive && !isAdminActive && (
         <div
           style={
             activeCompanyTheme
@@ -840,7 +876,8 @@ export function Navbar() {
 
         {/* Bloque Derecho Fijo (Campana + Atajos + Perfil) siempre visible dentro del viewport */}
         <div className="flex items-center gap-1.5 xl:gap-2 shrink-0">
-        {/* Campana de Notificaciones de Brain Drive (Correcciones, Validaciones y Briefings) */}
+        {/* Campana de Notificaciones de Brain Storage (oculta para Admin Amo de llaves) */}
+        {!isAdminKeymaster && (
         <div ref={fileBellRef} className="relative shrink-0">
           <button
             ref={fileBellTriggerRef}
@@ -948,8 +985,10 @@ export function Navbar() {
             </div>
           )}
         </div>
+        )}
 
-        {/* Botón Circular Minimalista de Atajos de Teclado */}
+        {/* Botón Circular Minimalista de Atajos de Teclado (oculto para Admin Amo de llaves) */}
+        {!isAdminKeymaster && (
         <button
           type="button"
           data-shortcuts-origin="navbar"
@@ -962,6 +1001,7 @@ export function Navbar() {
         >
           <Keyboard className="h-5 w-5 text-[#8E0E75] group-hover:text-[#191654] transition-colors" />
         </button>
+        )}
 
         {/* Perfil del Usuario: Clic directo en la foto o inicial navega a la subpágina /profile */}
         <div ref={profileMenuRef} className="relative flex items-center gap-1 shrink-0">
@@ -1024,22 +1064,43 @@ export function Navbar() {
                     {user?.email || 'usuario@brainupgrup.com'}
                   </p>
                   <span className="inline-block mt-1 text-[11px] font-black uppercase tracking-wider text-[#8E0E75] bg-[#F8F6FC] px-2 py-0.5 rounded-md border border-[#D8CFF0]">
-                    {isAdmin ? 'Super Administrador' : isCoordinator ? 'Coordinadora & Empleada' : 'Empleado / Trabajador'}
+                    {isSuperAdmin
+                      ? 'Superadmin'
+                      : isAdminKeymaster
+                      ? 'Admin · Amo de llaves'
+                      : isCoordinator
+                      ? 'Coordinador/a'
+                      : 'Empleado / Trabajador'}
                   </span>
                 </div>
               </Link>
 
               <div className="pt-3 space-y-2">
-                {isAdmin && (
+                {isSuperAdmin && (
+                  <Link
+                    href="/dashboard/executive"
+                    onClick={closeProfileMenu}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-gradient-to-r from-[#191654] to-[#8E0E75] text-white hover:opacity-95 text-xs font-black uppercase tracking-wider transition-all cursor-pointer shadow-xs"
+                    title="Abrir Torre de Control y Radar en Vivo"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Radar className="h-4 w-4" />
+                      <span>Torre de Control</span>
+                    </div>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </Link>
+                )}
+
+                {(isSuperAdmin || isAdminKeymaster) && (
                   <Link
                     href="/dashboard/admin"
                     onClick={closeProfileMenu}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-[#8E0E75] text-white hover:bg-[#700B5C] text-xs font-black uppercase tracking-wider transition-colors cursor-pointer shadow-xs"
-                    title="Acceso a la Subcapa de Super Administrador (IaiaHub Control, Usuarios y Auditoría)"
+                    title="Acceso al Panel de Administración, Claves, Usuarios y Auditoría"
                   >
                     <div className="flex items-center gap-2">
-                      <ShieldCheck className="h-4 w-4" />
-                      <span>Subcapa Super Admin</span>
+                      <Key className="h-4 w-4" />
+                      <span>Panel Admin · Claves</span>
                     </div>
                     <ChevronRight className="h-3.5 w-3.5" />
                   </Link>
@@ -1087,6 +1148,7 @@ export function Navbar() {
                   <ChevronRight className="h-3.5 w-3.5 text-[#8E0E75]" />
                 </Link>
 
+                {!isAdminKeymaster && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -1102,6 +1164,7 @@ export function Navbar() {
                   </div>
                   <kbd className="text-[10px] font-mono font-bold bg-[#F8F6FC] px-1.5 py-0.5 rounded border border-[#D8CFF0] text-[#191654]">?</kbd>
                 </button>
+                )}
 
                 <button
                   type="button"

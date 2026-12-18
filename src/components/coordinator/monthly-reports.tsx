@@ -19,6 +19,7 @@ import { getStoredTaskFlowItems, getUpcomingDeliverablesForCompany } from '@/lib
 import {
   calculateMonthWorkdayPace,
   computeMonthlyQuotasSummary,
+  isQuotaMonthClosedOrLastDay,
 } from '@/lib/quota-math';
 import {
   CompanyStatsData,
@@ -116,12 +117,20 @@ export function MonthlyReports({
   }, [selectedMonth]);
 
   // Ritmo esperado de consumo de cuota: % de días laborables (L-V) del mes ya transcurridos
-  const { isMonthInProgress, expectedPercent } = useMemo(() => {
+  const { isMonthInProgress, isEndOrClosedMonth, expectedPercent } = useMemo(() => {
     const today = new Date();
     const inProgress = today.getFullYear() === selectedYear && today.getMonth() + 1 === selectedMonth;
-    if (!inProgress) return { isMonthInProgress: false, expectedPercent: 100 };
+    const closedOrLastDay = isQuotaMonthClosedOrLastDay(selectedYear, selectedMonth, today);
+    if (!inProgress) {
+      return {
+        isMonthInProgress: false,
+        isEndOrClosedMonth: closedOrLastDay,
+        expectedPercent: 100,
+      };
+    }
     return {
       isMonthInProgress: true,
+      isEndOrClosedMonth: closedOrLastDay,
       expectedPercent: calculateMonthWorkdayPace(selectedYear, selectedMonth, today.getDate()),
     };
   }, [selectedMonth, selectedYear]);
@@ -140,8 +149,9 @@ export function MonthlyReports({
         monthEntries,
         expectedPercent,
         isMonthInProgress,
+        isEndOrClosedMonth,
       }),
-    [monthEntries, companies, isMonthInProgress, expectedPercent]
+    [monthEntries, companies, isMonthInProgress, isEndOrClosedMonth, expectedPercent]
   );
 
   // Empresa seleccionada actualmente
@@ -512,6 +522,7 @@ export function MonthlyReports({
           selectedMonth={selectedMonth}
           selectedYear={selectedYear}
           isMonthInProgress={isMonthInProgress}
+          isEndOrClosedMonth={isEndOrClosedMonth}
           expectedPercent={expectedPercent}
         />
       )}
@@ -527,6 +538,7 @@ export function MonthlyReports({
           monthName={monthName}
           selectedYear={selectedYear}
           isMonthInProgress={isMonthInProgress}
+          isEndOrClosedMonth={isEndOrClosedMonth}
           expectedPercent={expectedPercent}
         />
       )}

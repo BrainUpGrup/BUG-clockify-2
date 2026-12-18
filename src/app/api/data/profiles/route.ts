@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireActiveUser, requireRole, isManagerRole } from '@/lib/api-auth';
+import {
+  requireActiveUser,
+  requireRole,
+  isManagerRole,
+  isAdminPanelRole,
+  isSuperAdminRole,
+} from '@/lib/api-auth';
 import { createDataSupabaseClient } from '@/lib/supabase/server';
-import { isSuperAdminEmail } from '@/lib/admin-identity';
+import { isSuperAdminEmail, normalizeUserRole } from '@/lib/admin-identity';
+import type { UserRole } from '@/types/database';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -9,9 +16,16 @@ export const dynamic = 'force-dynamic';
 const SAFE_PROFILE_COLUMNS =
   'id, full_name, email, role, status, department, avatar_url, password_configured, created_at';
 
+function sanitizeProfileRow<T extends { role?: string | null; email?: string | null }>(row: T): T {
+  return {
+    ...row,
+    role: normalizeUserRole(row.role, row.email),
+  };
+}
+
 /**
  * GET /api/data/profiles
- * Coordinación/Admin reciben el directorio completo (sin columnas de contraseñas);
+ * Coordinación, Admin (Amo de llaves) y Superadmin reciben el directorio completo (sin columnas de contraseñas);
  * Empleados reciben solo compañeros activos con campos no sensibles.
  */
 export async function GET(req: NextRequest) {
@@ -31,16 +45,19 @@ export async function GET(req: NextRequest) {
       .eq('id', profile.id)
       .maybeSingle();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json({ success: true, profile: data || null });
+    return NextResponse.json({ success: true, profile: data ? sanitizeProfileRow(data) : null });
   }
 
-  if (isManagerRole(profile.role)) {
+  if (isManagerRole(profile.role) || isAdminPanelRole(profile.role)) {
     const { data, error } = await supabase
       .from('profiles')
       .select(SAFE_PROFILE_COLUMNS)
       .order('full_name');
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json({ success: true, profiles: data || [] });
+    return NextResponse.json({
+      success: true,
+      profiles: (data || []).map((row) => sanitizeProfileRow(row)),
+    });
   }
 
   const { data, error } = await supabase
@@ -50,20 +67,25 @@ export async function GET(req: NextRequest) {
     .order('full_name');
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ success: true, profiles: data || [] });
+  return NextResponse.json({
+    success: true,
+    profiles: (data || []).map((row) => sanitizeProfileRow(row)),
+  });
 }
 
 /**
  * POST /api/data/profiles
- * Alta directa de cuentas desde Subcapa Super Admin (exclusivo rol 'admin').
+ * Alta directa de cuentas desde el Panel de Administración:
+ * - Superadmin: puede crear cualquier rol (`employee`, `coordinator`, `admin`, `superadmin`).
+ * - Admin (Amo de llaves): puede crear únicamente `employee` y `coordinator`.
  */
 export async function POST(req: NextRequest) {
-  const { errorResponse } = await requireRole(
+  const { profile: caller, errorResponse } = await requireRole(
     req,
-    ['admin'],
-    'Solo el Super Administrador puede crear cuentas directamente.'
+    ['admin', 'superadmin'],
+    'Solo Admin (Amo de llaves) o Superadmin pueden crear cuentas directamente.'
   );
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !caller) return errorResponse!;
 
   const supabase = createDataSupabaseClient();
   if (!supabase) {
@@ -75,7 +97,11 @@ export async function POST(req: NextRequest) {
     const fullName = String(body?.full_name || '').trim();
     const email = String(body?.email || '').trim().toLowerCase();
     const password = String(body?.password || '').trim();
-    const role = body?.role === 'admin' || body?.role === 'coordinator' ? body.role : 'employee';
+    const rawRole = String(body?.role || 'employee').trim().toLowerCase();
+    const requestedRole: UserRole =
+      rawRole === 'superadmin' || rawRole === 'admin' || rawRole === 'coordinator' || rawRole === 'employee'
+        ? rawRole
+        : 'employee';
     const department = String(body?.department || 'Creatividad & Operaciones').trim();
 
     if (!fullName || !email || password.length < 6) {
@@ -85,13 +111,31 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const callerIsSuperAdmin = isSuperAdminRole(caller.role);
+
+    if (!callerIsSuperAdmin && (requestedRole === 'superadmin' || requestedRole === 'admin')) {
+      return NextResponse.json(
+        { error: 'El rol Admin (Amo de llaves) solo puede crear cuentas de Empleado o Coordinador.' },
+        { status: 403 }
+      );
+    }
+
+    if (!callerIsSuperAdmin && isSuperAdminEmail(email)) {
+      return NextResponse.json(
+        { error: 'No tienes permisos para crear ni sobrescribir la cuenta maestra Superadmin.' },
+        { status: 403 }
+      );
+    }
+
+    const finalRole: UserRole = isSuperAdminEmail(email) ? 'superadmin' : requestedRole;
+
     const { data: inserted, error: insErr } = await supabase
       .from('profiles')
       .upsert(
         {
           full_name: fullName,
           email,
-          role: isSuperAdminEmail(email) ? 'admin' : role,
+          role: finalRole,
           status: 'active',
           department,
           password_configured: true,
@@ -111,7 +155,7 @@ export async function POST(req: NextRequest) {
       p_is_temp: false,
     });
 
-    return NextResponse.json({ success: true, profile: inserted });
+    return NextResponse.json({ success: true, profile: sanitizeProfileRow(inserted) });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Error creando usuario' }, { status: 500 });
   }
@@ -119,9 +163,12 @@ export async function POST(req: NextRequest) {
 
 /**
  * PATCH /api/data/profiles
+ * Jerarquía estricta: `superadmin` > `admin` (Amo de llaves) > `coordinator` > `employee`
  * - Propio usuario: solo avatar_url, full_name o department (nunca role/status).
- * - Coordinador: aprobar/rechazar pendientes o editar empleados (nunca ascender a admin).
- * - Admin: edición completa (sin degradar al Super Admin maestro).
+ * - Coordinador: aprobar/rechazar pendientes o editar empleados (nunca cambiar roles ni tocar admin/superadmin).
+ * - Admin (Amo de llaves): gestión de empleados y coordinadores (claves, estado, rol employee/coordinator).
+ *   Nunca puede modificar cuentas `admin` ni `superadmin` ni ascender a `admin`/`superadmin`.
+ * - Superadmin: edición completa (sin degradar ni desactivar la cuenta maestra).
  */
 export async function PATCH(req: NextRequest) {
   const { profile: caller, errorResponse } = await requireActiveUser(req);
@@ -151,16 +198,33 @@ export async function PATCH(req: NextRequest) {
     }
 
     const isSelf = caller.id === targetId;
-    const isAdmin = caller.role === 'admin';
-    const isCoordinator = caller.role === 'coordinator';
+    const isCallerSuperAdmin = isSuperAdminRole(caller.role);
+    const isCallerAdmin = caller.role === 'admin';
+    const isCallerCoordinator = caller.role === 'coordinator';
+    const targetRole = normalizeUserRole(target.role, target.email);
+    const targetIsMaster = isSuperAdminEmail(target.email);
 
-    if (!isSelf && !isAdmin && !isCoordinator) {
+    if (!isSelf && !isCallerSuperAdmin && !isCallerAdmin && !isCallerCoordinator) {
       return NextResponse.json({ error: 'No autorizado para editar perfiles.' }, { status: 403 });
     }
 
-    if (!isSelf && !isAdmin && target.role === 'admin') {
+    if (!isSelf && targetIsMaster) {
       return NextResponse.json(
-        { error: 'Solo el Super Administrador puede modificar cuentas de administración.' },
+        { error: 'La cuenta maestra Superadmin está protegida contra modificaciones externas.' },
+        { status: 403 }
+      );
+    }
+
+    if (!isSelf && isCallerAdmin && (targetRole === 'superadmin' || targetRole === 'admin')) {
+      return NextResponse.json(
+        { error: 'El rol Admin (Amo de llaves) solo puede gestionar cuentas de Empleado y Coordinador.' },
+        { status: 403 }
+      );
+    }
+
+    if (!isSelf && isCallerCoordinator && targetRole !== 'employee') {
+      return NextResponse.json(
+        { error: 'Coordinación solo puede modificar cuentas de empleados.' },
         { status: 403 }
       );
     }
@@ -214,32 +278,74 @@ export async function PATCH(req: NextRequest) {
       safePayload.department = updates.department.trim().slice(0, 80);
     }
 
-    if (isAdmin || isCoordinator) {
+    if (isCallerSuperAdmin || isCallerAdmin || isCallerCoordinator) {
       if (updates.status === 'active' || updates.status === 'pending' || updates.status === 'rejected') {
-        if (!isSuperAdminEmail(target.email)) {
+        if (!targetIsMaster && !isSelf) {
           safePayload.status = updates.status;
         }
       }
-      if (updates.role === 'admin' || updates.role === 'coordinator' || updates.role === 'employee') {
-        if (!isAdmin) {
+
+      if (updates.role !== undefined) {
+        const requestedRole = String(updates.role).trim().toLowerCase();
+        const isValidRole =
+          requestedRole === 'superadmin' ||
+          requestedRole === 'admin' ||
+          requestedRole === 'coordinator' ||
+          requestedRole === 'employee';
+
+        if (isValidRole) {
+          if (isCallerCoordinator) {
+            return NextResponse.json(
+              { error: 'Solo Admin (Amo de llaves) o Superadmin pueden modificar roles.' },
+              { status: 403 }
+            );
+          }
+          if (isCallerAdmin && (requestedRole === 'superadmin' || requestedRole === 'admin')) {
+            return NextResponse.json(
+              { error: 'El rol Admin (Amo de llaves) solo puede asignar los roles Empleado o Coordinador.' },
+              { status: 403 }
+            );
+          }
+          if (isCallerAdmin && isSelf) {
+            return NextResponse.json(
+              { error: 'No puedes modificar tu propio rol desde una cuenta Admin (Amo de llaves).' },
+              { status: 403 }
+            );
+          }
+          if (!targetIsMaster) {
+            safePayload.role = requestedRole;
+          }
+        }
+      }
+
+      if (
+        typeof updates.email === 'string' &&
+        updates.email.trim() &&
+        (isCallerSuperAdmin || isCallerAdmin) &&
+        !targetIsMaster
+      ) {
+        const nextEmail = updates.email.trim().toLowerCase();
+        if (isSuperAdminEmail(nextEmail) && !isCallerSuperAdmin) {
           return NextResponse.json(
-            { error: 'Solo el Super Administrador puede modificar roles.' },
+            { error: 'No puedes asignar el correo maestro de Superadmin.' },
             { status: 403 }
           );
         }
-        if (!isSuperAdminEmail(target.email)) {
-          safePayload.role = updates.role;
-        }
-      }
-      if (typeof updates.email === 'string' && updates.email.trim() && isAdmin && !isSuperAdminEmail(target.email)) {
-        safePayload.email = updates.email.trim().toLowerCase();
+        safePayload.email = nextEmail;
       }
     }
 
     if (typeof updates.password === 'string' && updates.password.trim().length >= 6) {
-      if (!isAdmin && !(isCoordinator && target.role !== 'admin')) {
+      const canSetPassword =
+        isSelf ||
+        isCallerSuperAdmin ||
+        (isCallerAdmin && targetRole !== 'admin' && targetRole !== 'superadmin') ||
+        (isCallerCoordinator && targetRole === 'employee');
+
+      if (!canSetPassword) {
         return NextResponse.json({ error: 'Sin permisos para fijar contraseña ajena.' }, { status: 403 });
       }
+
       await supabase.rpc('admin_set_user_password', {
         p_email: safePayload.email || target.email,
         p_password: updates.password.trim(),
@@ -259,10 +365,10 @@ export async function PATCH(req: NextRequest) {
       if (updErr) {
         return NextResponse.json({ error: updErr.message }, { status: 500 });
       }
-      return NextResponse.json({ success: true, profile: updated });
+      return NextResponse.json({ success: true, profile: sanitizeProfileRow(updated) });
     }
 
-    return NextResponse.json({ success: true, profile: target });
+    return NextResponse.json({ success: true, profile: sanitizeProfileRow(target) });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Error actualizando perfil' }, { status: 500 });
   }
@@ -270,13 +376,15 @@ export async function PATCH(req: NextRequest) {
 
 /**
  * DELETE /api/data/profiles?id=...
- * Coordinación puede rechazar/borrar empleados; Admin puede eliminar salvo el Super Admin maestro.
+ * - Coordinación: solo puede rechazar/borrar empleados.
+ * - Admin (Amo de llaves): puede eliminar empleados y coordinadores (nunca admin ni superadmin).
+ * - Superadmin: puede eliminar cualquier cuenta salvo la cuenta maestra Superadmin y la suya propia.
  */
 export async function DELETE(req: NextRequest) {
   const { profile: caller, errorResponse } = await requireRole(
     req,
-    ['coordinator', 'admin'],
-    'Solo coordinación o administración puede eliminar perfiles.'
+    ['coordinator', 'admin', 'superadmin'],
+    'Solo coordinación, administración o Superadmin pueden eliminar perfiles.'
   );
   if (errorResponse || !caller) return errorResponse!;
 
@@ -288,6 +396,13 @@ export async function DELETE(req: NextRequest) {
   const targetId = (req.nextUrl.searchParams.get('id') || '').trim();
   if (!targetId) {
     return NextResponse.json({ error: 'ID de perfil obligatorio.' }, { status: 400 });
+  }
+
+  if (caller.id === targetId) {
+    return NextResponse.json(
+      { error: 'No puedes eliminar tu propia cuenta activa.' },
+      { status: 403 }
+    );
   }
 
   const { data: target, error: findErr } = await supabase
@@ -302,14 +417,23 @@ export async function DELETE(req: NextRequest) {
 
   if (isSuperAdminEmail(target.email)) {
     return NextResponse.json(
-      { error: 'No se puede eliminar la cuenta maestra Super Administrador.' },
+      { error: 'No se puede eliminar la cuenta maestra Superadmin.' },
       { status: 403 }
     );
   }
 
-  if (caller.role !== 'admin' && target.role === 'admin') {
+  const targetRole = normalizeUserRole(target.role, target.email);
+
+  if (caller.role === 'coordinator' && targetRole !== 'employee') {
     return NextResponse.json(
-      { error: 'No tienes permisos para eliminar cuentas de administrador.' },
+      { error: 'Coordinación solo puede eliminar cuentas de empleados.' },
+      { status: 403 }
+    );
+  }
+
+  if (caller.role === 'admin' && (targetRole === 'admin' || targetRole === 'superadmin')) {
+    return NextResponse.json(
+      { error: 'El rol Admin (Amo de llaves) no puede eliminar cuentas de Admin ni Superadmin.' },
       { status: 403 }
     );
   }

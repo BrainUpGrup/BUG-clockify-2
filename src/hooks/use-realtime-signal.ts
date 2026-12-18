@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import type { RealtimeSignalKind, RealtimeSignalPayload } from '@/lib/realtime-broadcast';
 
-export type RealtimeChannelKey = 'chat' | 'storage' | 'timer';
+export type RealtimeChannelKey = 'chat' | 'storage' | 'timer' | 'executive';
 export type RealtimeConnectionStatus = 'idle' | 'connecting' | 'subscribed' | 'fallback';
 
 interface RealtimeTopicsResponse {
@@ -13,6 +13,7 @@ interface RealtimeTopicsResponse {
   chatTopic: string;
   storageTopics: string[];
   timerTopic: string;
+  executiveTopic?: string | null;
 }
 
 const LOCAL_BROADCAST_CHANNEL = 'bug_clockify_realtime_bc_v1';
@@ -232,6 +233,10 @@ export function useRealtimeSignal({
           ? [data.chatTopic]
           : channelKey === 'timer'
           ? [data.timerTopic]
+          : channelKey === 'executive'
+          ? data.executiveTopic
+            ? [data.executiveTopic]
+            : []
           : data.storageTopics;
 
       if (!targetTopics || targetTopics.length === 0) {
@@ -250,7 +255,10 @@ export function useRealtimeSignal({
         const unsub = subscribeSharedTopic(topic, {
           onSignal: (payload) => {
             if (cancelled || myGen !== connectGen) return;
-            if (payload.kind === expectedKind) {
+            if (
+              payload.kind === expectedKind ||
+              (channelKey === 'executive' && payload.kind === 'timer')
+            ) {
               onSignalRef.current(payload);
             }
           },

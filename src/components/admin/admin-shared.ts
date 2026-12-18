@@ -3,7 +3,8 @@ import type { UserRole } from '@/types/database';
 
 export const ROLE_FILTER_OPTIONS: SelectOption[] = [
   { value: 'all', label: 'Todos los roles' },
-  { value: 'admin', label: 'Super Admin' },
+  { value: 'superadmin', label: 'Superadmin' },
+  { value: 'admin', label: 'Admin (Amo de llaves)' },
   { value: 'coordinator', label: 'Coordinadores' },
   { value: 'employee', label: 'Empleados' },
 ];
@@ -18,13 +19,25 @@ export const STATUS_FILTER_OPTIONS: SelectOption[] = [
 export const CREATE_ROLE_OPTIONS: SelectOption[] = [
   { value: 'employee', label: 'Empleado' },
   { value: 'coordinator', label: 'Coordinador/a de Turno' },
-  { value: 'admin', label: 'Super Admin' },
+  { value: 'admin', label: 'Admin (Amo de llaves)' },
+  { value: 'superadmin', label: 'Superadmin (Admin Supremo)' },
+];
+
+export const KEYMASTER_CREATE_ROLE_OPTIONS: SelectOption[] = [
+  { value: 'employee', label: 'Empleado' },
+  { value: 'coordinator', label: 'Coordinador/a de Turno' },
 ];
 
 export const EDIT_ROLE_OPTIONS: SelectOption[] = [
   { value: 'employee', label: 'Empleado' },
-  { value: 'coordinator', label: 'Coordinadora' },
-  { value: 'admin', label: 'Super Admin' },
+  { value: 'coordinator', label: 'Coordinador/a' },
+  { value: 'admin', label: 'Admin (Amo de llaves)' },
+  { value: 'superadmin', label: 'Superadmin' },
+];
+
+export const KEYMASTER_EDIT_ROLE_OPTIONS: SelectOption[] = [
+  { value: 'employee', label: 'Empleado' },
+  { value: 'coordinator', label: 'Coordinador/a' },
 ];
 
 export const EDIT_STATUS_OPTIONS: SelectOption[] = [

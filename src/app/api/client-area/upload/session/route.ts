@@ -74,8 +74,14 @@ export async function POST(req: NextRequest) {
       if (internalAuth.errorResponse || !internalAuth.profile) {
         return internalAuth.errorResponse!;
       }
+      if (internalAuth.profile.role === 'admin') {
+        return NextResponse.json(
+          { error: 'El rol Admin (Amo de llaves) no tiene acceso operativo al Área de Clientes.' },
+          { status: 403 }
+        );
+      }
       if (targetScope === 'pm_direct' && !isManagerRole(internalAuth.profile.role)) {
-        return NextResponse.json({ error: 'Solo Coordinación o Admin puede usar carga directa de Project Manager.' }, { status: 403 });
+        return NextResponse.json({ error: 'Solo Coordinación o Superadmin puede usar carga directa de Project Manager.' }, { status: 403 });
       }
       if (!companyId) {
         return NextResponse.json({ error: 'Selecciona un cliente antes de subir archivos.' }, { status: 400 });

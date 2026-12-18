@@ -3516,3 +3516,128 @@
 - **Validación y Pruebas:**
   - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **44/44 tests aprobados en 9 suites** (`pass 44`, `fail 0`, `skipped 0`).
   - Auditoría DM-01 (Cero Emojis): **0** emojis en los archivos intervenidos.
+
+
+---
+
+### v4.9.0 • Nueva Capa "Jefe de App" (`app_chief`) y Torre de Control Ejecutiva (`/dashboard/executive`)
+- **Fecha:** 2026-12-17
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Backend + Seguridad + Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Pirámide de 4 Niveles y Blindaje RBAC (`supabase/migrations/0020_migration_app_chief_role.sql`, `src/types/database.ts`, `src/lib/auth/session.ts`, `src/lib/api-auth.ts`, `src/proxy.ts`):**
+     - Incorporado el rol `app_chief` (**Jefe de App**) entre `coordinator` y `admin`, con acceso completo heredado para `admin`.
+     - Creadas las tablas `executive_company_watchlist` (clientes marcados en seguimiento prioritario) y `executive_alerts` (historial de avisos de Dirección hacia Coordinación), ambas con Zero-Trust RLS exclusivo para `service_role`.
+     - Configurado el enrutamiento perimetral en `src/proxy.ts`, `src/app/login/page.tsx` y `src/app/page.tsx`: `app_chief` entra directamente en `/dashboard/executive`, queda aislado de herramientas operativas (`/hub`, `/apps/*`, `/dashboard/employee`, `/dashboard/coordinator`, `/dashboard/admin`) y conserva principio de mínimo privilegio en APIs de mutación.
+     - Actualizado el panel Super Admin (`src/app/dashboard/admin/page.tsx`, `admin-shared.ts`, `admin-users-tab.tsx`, `admin-create-user-tab.tsx`, `/api/data/profiles`) para crear, filtrar, editar y asignar el rol `Jefe de App` y acceder en 1 clic a la Torre de Control.
+  2. **Motor Ejecutivo de Métricas, APIs y Tiempo Real (`src/lib/executive-metrics.ts`, `src/app/api/executive/*`, `src/lib/realtime-broadcast.ts`, `src/hooks/use-realtime-signal.ts`):**
+     - Creado `GET /api/executive/overview`, `POST/DELETE /api/executive/watchlist` y `POST /api/executive/alerts` (entrega directa a `user_notifications` de todos los coordinadores activos + aviso WebSocket).
+     - Añadido tópico WebSocket `rt_exec_radar` para refresco instantáneo del Radar en Vivo cuando cualquier trabajador inicia, actualiza o detiene su cronómetro en `active_timers`.
+  3. **Torre de Control Visual "La Abuela" (`src/app/dashboard/executive/page.tsx`, `src/components/executive/*`, `src/components/navbar.tsx`):**
+     - Diseñada bajo DM-01 a DM-17: diseño líquido al 100%, Cero Emojis, `AppSlideTabs` y `AppSelect` propios, legibilidad generosa DM-17 y vistas organizadas Zero-Scroll (`Panorámica`, `Radar en Vivo`, `Sin Actividad` con filtros `7d / 15d / 30d` priorizando cuotas, `Cuotas y Tendencias` con anillo SVG de salud y barras comparativas mes actual vs anterior + ranking de horas extra, y `Alertas y Avisos` del ecosistema Hosting/Brain Storage/TaskFlow + Watchlist + historial).
+     - Modales compactos en 2 columnas (`SendCoordinatorAlertModal` con plantillas rápidas y `WatchlistNoteModal`) montados por portal.
+     - Adaptada `Navbar` para ocultar herramientas operativas, cronómetro y campana a `app_chief`, y añadir el acceso `Dirección` para `admin`.
+  4. **Pruebas Automáticas y Documentación (`tests/executive-app-chief.test.ts`, `NOTAS_DEL_PROYECTO.md`, `supabase/README.md`):**
+     - Añadidas 3 pruebas verificando priorización de empresas inactivas (`7/15/30d`), semáforo de cuotas, tendencias mes vs anterior, alertas del ecosistema y aislamiento RBAC de los 4 niveles.
+     - Actualizadas las notas funcionales en `NOTAS_DEL_PROYECTO.md` y el índice de 20 migraciones en `supabase/README.md`.
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **47/47 tests aprobados en 10 suites** (`pass 47`, `fail 0`, `skipped 0`).
+  - `npm run build` (`Next.js 16.5.1` Turbopack): compilación limpia, TypeScript **0 errores**, **25/25 páginas estáticas** generadas (`exit code 0`).
+  - Auditoría DM-01 (Cero Emojis): **0** emojis en todos los archivos creados/modificados.
+- **Nota de Despliegue:**
+  - Ejecutar `supabase/migrations/0020_migration_app_chief_role.sql` en **Supabase > SQL Editor** para habilitar el valor `'app_chief'` en `profiles.role` y crear las tablas `executive_company_watchlist` y `executive_alerts`.
+
+---
+
+### v4.9.1 • Pulido Visual de la Torre de Control Ejecutiva (Desplegable de 3 Meses, Logos Proporcionados y Panorámica Simétrica)
+- **Fecha:** 2026-12-17
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Revisor Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Desplegable de Meses Sin Recorte con 3 Meses Visibles y Scroll (`src/components/ui/app-select.tsx`, `src/app/dashboard/executive/page.tsx`):**
+     - Eliminado `overflow-hidden` de la cabecera degradada de `/dashboard/executive` y elevada su capa (`relative z-30`) para impedir que el desplegable de meses quede cortado al abrirse sobre la franja de KPIs.
+     - Incorporada la propiedad opcional `maxVisibleOptions` en `AppSelect` (altura exacta `40px` por fila en contenedor interno desplazable con `overscroll-contain`), configurada con `maxVisibleOptions={3}`, `searchable={false}` y ancho `w-56` sobre los últimos 12 meses para mostrar exactamente 3 meses a la vez y desplazar cómodamente hacia abajo.
+  2. **Proporción de Logotipos en Empresas Desatendidas y Vistas Ejecutivas (`src/components/executive/executive-inactive-panel.tsx`, `src/components/executive/executive-live-radar.tsx`, `src/components/executive/executive-quotas-trends.tsx`):**
+     - Encapsulado `<CompanyLogo size="lg" />` en marcos corporativos fijos (`40x40px` en vista compacta de Panorámica y `44x44px` en la pestaña completa `Sin Actividad`, más `36x36px`/`40x40px` en `Radar en Vivo` y `Semáforo de Cuotas`), evitando que las imágenes se expandan a tamaño gigante y devolviendo espacio y legibilidad plena a los nombres de cliente.
+  3. **Simetría e Igualdad de Altura en Panorámica (`src/app/dashboard/executive/page.tsx`, `src/components/executive/executive-live-radar.tsx`, `src/components/executive/executive-inactive-panel.tsx`, `src/components/executive/executive-quotas-trends.tsx`):**
+     - Reorganizada la pestaña `Panorámica` en dos filas emparejadas `xl:grid-cols-2 items-stretch` (Fila 1: `Radar en Vivo` + `Salud de Cuotas`; Fila 2: `Empresas Desatendidas` + `Comparativa Mensual`) con `h-full flex flex-col`, cabeceras homogéneas y estiramiento elástico del gráfico semanal (`fillHeight={true}`), logrando que los cajones de izquierda y derecha midan exactamente lo mismo de arriba abajo y de ancho.
+     - Reubicado `Pulso del Ecosistema` en una fila equilibrada de ancho completo con 3 tarjetas horizontales clicables (`Hostings <= 30d`, `Brain Storage` y `Tareas vencidas`).
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **47/47 tests aprobados en 10 suites** (`pass 47`, `fail 0`, `skipped 0`).
+  - `npm run build`: compilación limpia sin errores.
+  - Auditoría DM-01 (Cero Emojis): **0** emojis en los 5 archivos de código intervenidos y en esta entrada de registro.
+
+---
+
+### v4.9.2 • Unificación Global de las 7 Etiquetas Oficiales de Cuota y Vocabulario de Horas en Toda la Aplicación
+- **Fecha:** 2026-12-17
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Backend + Revisor Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Fuente Única de Verdad (`src/lib/quota-math.ts`, `src/components/coordinator/reports/report-helpers.ts`):**
+     - Centralizadas `getQuotaPhaseInfo` e `isQuotaMonthClosedOrLastDay` en `src/lib/quota-math.ts` con las 7 fases aprobadas de Coordinación: `PASADOS` (`+Xh Ym`, rojo), `Cuota cumplida` (`100% exacto`, naranja), `Perfecto` (`ahorro Xh Ym` al cierre/último día, verde esmeralda), `En proceso` (`<20%`, `quedan Xh Ym`, verde esmeralda), `En ritmo` (`20-39%`, `quedan Xh Ym`, verde lima), `Alerta` (`40-69%`, `quedan Xh Ym`, ámbar) y `Al límite` (`70-99%`, `quedan Xh Ym`, rojo).
+     - Actualizados `evaluateCompanyQuota` y `computeMonthlyQuotasSummary` para devolver directamente las 7 fases y sus contadores exactos, eliminando los antiguos estados contradictorios (`RETRASADA EN RITMO`, `CUOTA INCOMPLETA`, `PASADOS DE CUOTA`, `AL LÍMITE (>=85%)`).
+  2. **Coordinación (`src/components/coordinator/monthly-reports.tsx`, `general-stats-view.tsx`, `company-stats-view.tsx`, `employee-stats-view.tsx`, `src/app/dashboard/coordinator/page.tsx`):**
+     - Eliminados los restos heredados (`al milímetro`, `retrasadas`, `con faltantes`, `con sobrantes`, `Faltan`, `Sobran`, `HORAS SOBRANTES`, `Cuota no cumplida`) en KPIs, leyendas, Matriz General y ficha individual de empresa.
+     - Unificado el vocabulario de horas a `Cuota pactada`, `Consumidas a cuota`, `Horas Puntuales / Extras` y `Trabajo general total`.
+  3. **Torre de Control Ejecutiva (`src/types/executive.ts`, `src/lib/executive-metrics.ts`, `src/app/api/executive/overview/route.ts`, `src/app/dashboard/executive/page.tsx`, `src/components/executive/executive-quotas-trends.tsx`, `src/components/executive/executive-action-modals.tsx`):**
+     - Adaptados el KPI de alerta, el anillo SVG `QuotaHealthDonut`, las tarjetas de Panorámica, el Semáforo de Cuotas, las pestañas de filtro y las plantillas de aviso a Coordinación a las 7 fases exactas y al vocabulario unificado (suprimiendo `retrasadas` y `sobrecoste`).
+  4. **Panel de Empleado y Cronómetro (`src/components/employee/employee-stats.tsx`, `src/components/employee/time-tracker-bar.tsx`, `src/components/employee/company-hero-banner.tsx`):**
+     - Sustituidos los avisos previos (`Cuota mensual completada`, `Restan X de cuota pactada` y marcas de verificación de texto) por el cálculo de cuota exclusivamente sobre imputaciones de cuota y las badges oficiales de las 7 fases con iconos SVG Lucide (DM-01).
+  5. **Informes PDF, Excel, HUB y Correos Semanales (`src/lib/export-reports.ts`, `src/lib/cron/hosting-and-quota-automation.ts`, `src/lib/email/gmail-service.ts`, `src/lib/hub-apps.ts`):**
+     - Delegado `getPdfQuotaPhase` a `getQuotaPhaseInfo` y unificadas todas las etiquetas de subtarjetas PDF, hojas Excel (`Consumidas a Cuota (Horas)`, `Ahorro / Quedan (Horas)`, `Pasados (+Horas)`, `Estado de Cuota`) y correos semanales automáticos (`PASADOS`, `Al Límite`, `Alerta`).
+  6. **Pruebas Automáticas (`tests/quota-calculations.test.ts`, `tests/executive-app-chief.test.ts`, `tests/exports-generators.test.ts`):**
+     - Actualizadas las aserciones para verificar todas las 7 fases oficiales, el cierre con `Perfecto · ahorro` y las columnas unificadas de Excel.
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **47/47 tests aprobados en 10 suites** (`pass 47`, `fail 0`, `skipped 0`).
+  - `npm run build`: compilación de producción limpia sin errores.
+  - Auditoría DM-01 (Cero Emojis): **0** emojis ni dingbats en todos los archivos intervenidos y en esta entrada de registro.
+
+---
+
+### v4.9.3 • Ranking Real de Clientes con Más Horas (General / Cuota / Puntual) en Torre de Control Ejecutiva
+- **Fecha:** 2026-12-17
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Backend + Revisor Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Ranking General Real Sin Rellenos (`src/types/executive.ts`, `src/lib/executive-metrics.ts`, `src/app/api/executive/overview/route.ts`):**
+     - Incorporado `trends.topClients` (`ExecutiveTopClient[]`) ordenado por `totalMinutes` (trabajo general total) incluyendo exclusivamente empresas reales existentes en `companies` con minutos registrados en el mes (sin clientes ficticios ni relleno).
+  2. **Tarjeta "Clientes con Más Horas" con Segmentación por Desplegable (`src/components/executive/executive-quotas-trends.tsx`, `src/app/dashboard/executive/page.tsx`):**
+     - Sustituido el antiguo bloque exclusivo de horas extra por `CLIENTES CON MÁS HORAS` a nivel general por defecto, con desplegable propio `AppSelect` (DM-02) para segmentar en `General`, `Cuota` y `Puntual` con contadores reales en vivo.
+     - Etiquetado dinámico `Top 1`, `Top 2`, `Top 3` hasta un máximo de `Top 10`, dejando el top libre sin inventar filas cuando hay menos de 10 empresas reales trabajadas en el segmento.
+     - Igualada la altura del bloque superior (`Tendencia Ejecutiva` + `Clientes con Más Horas`) con `items-stretch` y `fillHeight={true}`.
+  3. **Pruebas Automáticas (`tests/executive-app-chief.test.ts`):**
+     - Verificado el ordenamiento y segmentación real de `trends.topClients` por `totalMinutes` y `clientType`.
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **47/47 tests aprobados en 10 suites**.
+  - `npm run build`: compilación limpia de producción (`25/25` páginas generadas).
+  - Auditoría DM-01 (Cero Emojis): **0** emojis ni dingbats en todos los archivos intervenidos y en esta entrada de registro.
+
+---
+
+### v5.0.0 • Reestructuración Piramidal RBAC de 4 Niveles (Superadmin, Admin Amo de Llaves, Coordinador y Empleado) y Supresión de `app_chief`
+- **Fecha:** 2026-12-17
+- **Autor:** Equipo de Agentes (Jefe + Backend + Frontend + Revisor Seguridad + Revisor Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  1. **Migración SQL 0021 y Funciones RLS (`supabase/migrations/0021_migration_superadmin_role.sql`, `supabase/README.md`):**
+     - Eliminado el rol heredado `app_chief` ("Jefe de App") y sellado el nuevo `CHECK` de `public.profiles.role` en 4 niveles: `employee`, `coordinator`, `admin` (Amo de llaves) y `superadmin` (Admin Supremo).
+     - Migración automática e idempotente de cuentas `app_chief` y de la cuenta maestra `desarrollo@brainupgrup.com` al rol `superadmin` activo, manteniendo el resto de cuentas `admin` como Amo de llaves.
+     - Actualizadas las funciones `SECURITY DEFINER` (`is_superadmin`, `is_admin`, `is_coordinator`, `is_coordinator_or_admin`) para reconocer `superadmin` y aislar al rol `admin` de los datos operativos.
+     - Actualizado `public.executive_alerts.sender_role` por defecto a `'superadmin'`.
+  2. **Núcleo de Tipos, Identidad y Autenticación RBAC (`src/types/database.ts`, `src/lib/admin-identity.ts`, `src/lib/api-auth.ts`, `src/proxy.ts`, `src/context/auth-context.tsx`, `src/app/api/auth/session/route.ts`, `src/app/api/auth/reset-password/route.ts`):**
+     - `UserRole = 'superadmin' | 'admin' | 'coordinator' | 'employee'` con normalización transparente `normalizeUserRole()` para que sesiones o filas heredadas `app_chief` y la cuenta maestra se eleven automáticamente a `superadmin` sin romper accesos antes de aplicar la migración SQL.
+     - Separación estricta de helpers de servidor en `src/lib/api-auth.ts`: `isSuperAdminRole` (`superadmin`), `isExecutiveRole` (`superadmin` exclusivo para Torre de Control/Radar), `isManagerRole` (`coordinator | superadmin` para operativa, excluyendo a `admin`) e `isAdminPanelRole` (`admin | superadmin` para claves, cuentas, auditoría y estado del sistema).
+     - En `src/proxy.ts`: `admin` (Amo de llaves) queda confinado exclusivamente a `/dashboard/admin` y `/profile`, `/dashboard/executive` es exclusivo de `superadmin`, `/dashboard/coordinator` permite `coordinator` y `superadmin`, y `superadmin` disfruta de acceso total a todos los módulos.
+     - En `src/app/api/auth/reset-password/route.ts` y `src/app/api/data/profiles/route.ts`: guardas jerárquicas estrictas que impiden a `admin` (Amo de llaves) crear, editar, cambiar rol, resetear contraseña o eliminar cuentas `admin` o `superadmin` (y a `coordinator` tocar cuentas no `employee`).
+  3. **Aislamiento Operativo en APIs (`src/lib/server-hub-permissions.ts`, `src/lib/hub-apps.ts`, `src/app/api/executive/*`, `src/app/api/data/companies/route.ts`, `src/app/api/client-area/*`, `src/app/api/files-hub/*`, `src/app/api/notifications/email/route.ts`, `src/app/api/audit/logs/route.ts`, `src/app/api/database/status/route.ts`, `src/lib/email/gmail-service.ts`, `src/lib/slack/auth.ts`, `src/lib/files-portal/simulator-store.ts`):**
+     - `requireHubAppAccess` y `getAuthorizedAppsForUser` bloquean (`403`) al rol `admin` en todas las aplicaciones operativas (Brain Time, TaskFlow, Hosting, Brain Chat, Brain Storage) y otorgan cobertura completa a `superadmin`.
+     - Endpoints de Torre de Control (`/api/executive/overview`, `/watchlist`, `/alerts`) restringidos exclusivamente a `['superadmin']`.
+     - Compatibilidad preservada en columnas con `CHECK` heredado del Área de Clientes (`created_by_role`, `uploaded_by_role`), mapeando `superadmin` a `'admin'` en persistencia sin alterar tablas existentes.
+  4. **Navegación, Panel Admin y Vistas por Rol (`src/components/navbar.tsx`, `src/app/dashboard/admin/page.tsx`, `src/components/admin/*`, `src/app/dashboard/executive/page.tsx`, `src/app/dashboard/coordinator/page.tsx`, `src/app/dashboard/employee/page.tsx`, `src/app/hub/page.tsx`, `src/app/apps/archivos/page.tsx`, `src/app/login/page.tsx`, `src/app/page.tsx`, `src/app/profile/page.tsx`, `src/components/coordinator/user-management.tsx`, `src/components/coordinator/hub-permissions-matrix.tsx`, `src/components/executive/executive-live-radar.tsx`, `src/components/auth/mandatory-password-reset-modal.tsx`, `src/components/chat/chat-view.tsx`):**
+     - Barra superior adaptada por rol: `admin` (Amo de llaves) ve únicamente `Claves y Cuentas` (`/dashboard/admin`) sin temporizador ni campana de archivos; `superadmin` dispone de `HUB Apps`, sus apps favoritas y acceso directo permanente a `Coordinación`, `Torre de Control` y `Admin`.
+     - Panel `/dashboard/admin` compartido de forma segura: `superadmin` ve los accesos cruzados y gestiona los 4 roles; `admin` (Amo de llaves) ve el encabezado `Admin · Amo de llaves`, solo puede crear/editar/resetear/eliminar empleados y coordinadores y visualiza cuentas `admin`/`superadmin` como `Protegida`.
+     - Actualizado `NOTAS_DEL_PROYECTO.md` describiendo los 4 roles definitivos en lenguaje sencillo (cumplimiento Paso 4 de `AGENTS.md`).
+  5. **Pruebas Automáticas (`tests/executive-app-chief.test.ts`, `tests/api-permissions.test.ts`, `tests/hosting-and-auth.test.ts`):**
+     - Ampliadas las pruebas RBAC de 4 niveles validando el bloqueo de `admin` en Torre de Control, empresas, horas y alta de roles elevados (`403`), y el acceso integral de `superadmin`.
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **47/47 tests aprobados en 10 suites** (`pass 47`, `fail 0`, `skipped 0`).
+  - `npm run build` (`Next.js 16.5.1` Turbopack): compilación limpia, TypeScript **0 errores**, **25/25 páginas estáticas** generadas (`exit code 0`).
+  - Auditoría DM-01 (Cero Emojis): **0** emojis ni dingbats en todos los archivos `.ts`, `.tsx`, `.sql`, `NOTAS_DEL_PROYECTO.md` y esta entrada de registro.
+- **Nota de Despliegue:**
+  - Ejecutar `supabase/migrations/0021_migration_superadmin_role.sql` en **Supabase > SQL Editor** para actualizar la restricción de roles en `public.profiles`, migrar `desarrollo@brainupgrup.com` y cualquier `app_chief` previo a `superadmin`, y actualizar las funciones RLS.

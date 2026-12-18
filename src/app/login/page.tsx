@@ -49,10 +49,12 @@ export default function LoginPage() {
       }
 
       if (result.user) {
-        if (result.user.role === 'coordinator') {
-          window.location.href = '/dashboard/coordinator';
+        if (result.user.role === 'superadmin') {
+          window.location.href = '/dashboard/executive';
         } else if (result.user.role === 'admin') {
           window.location.href = '/dashboard/admin';
+        } else if (result.user.role === 'coordinator') {
+          window.location.href = '/dashboard/coordinator';
         } else {
           window.location.href = '/dashboard/employee';
         }
@@ -74,10 +76,12 @@ export default function LoginPage() {
         return;
       }
       if (result.user) {
-        if (result.user.role === 'coordinator') {
-          window.location.href = '/dashboard/coordinator';
+        if (result.user.role === 'superadmin') {
+          window.location.href = '/dashboard/executive';
         } else if (result.user.role === 'admin') {
           window.location.href = '/dashboard/admin';
+        } else if (result.user.role === 'coordinator') {
+          window.location.href = '/dashboard/coordinator';
         } else {
           window.location.href = '/dashboard/employee';
         }
@@ -124,10 +128,12 @@ export default function LoginPage() {
               <button
                 type="button"
                 onClick={() => {
-                  if (user.role === 'coordinator') {
-                    window.location.href = '/dashboard/coordinator';
+                  if (user.role === 'superadmin') {
+                    window.location.href = '/dashboard/executive';
                   } else if (user.role === 'admin') {
                     window.location.href = '/dashboard/admin';
+                  } else if (user.role === 'coordinator') {
+                    window.location.href = '/dashboard/coordinator';
                   } else {
                     window.location.href = '/dashboard/employee';
                   }
@@ -135,10 +141,12 @@ export default function LoginPage() {
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#8E0E75] text-white text-xs font-bold hover:bg-[#700B5C] shadow-xs cursor-pointer"
               >
                 <span>
-                  {user.role === 'coordinator'
-                    ? 'Ir a Panel de Coordinación'
+                  {user.role === 'superadmin'
+                    ? 'Ir a Torre de Control'
                     : user.role === 'admin'
-                    ? 'Ir a Super Administración'
+                    ? 'Ir a Panel Admin (Claves)'
+                    : user.role === 'coordinator'
+                    ? 'Ir a Panel de Coordinación'
                     : 'Ir a mi Control Horario'}
                 </span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -272,7 +280,7 @@ export default function LoginPage() {
               </span>
             </button>
 
-            {/* Super Admin (solo rellena correo por seguridad; no expone la clave en cliente) */}
+            {/* Superadmin (solo rellena correo por seguridad; no expone la clave en cliente) */}
             <button
               type="button"
               disabled={isSubmitting}
@@ -288,7 +296,7 @@ export default function LoginPage() {
                 </span>
                 <div>
                   <div className="text-xs font-black uppercase leading-tight text-[#191654] group-hover:text-white">
-                    Super Administrador
+                    Superadmin
                   </div>
                   <div className="text-[11px] text-slate-500 group-hover:text-white/80 font-mono mt-0.5">
                     {SUPER_ADMIN_EMAIL}

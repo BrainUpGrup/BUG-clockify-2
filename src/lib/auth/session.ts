@@ -4,11 +4,12 @@
  */
 
 import { resolveServerHmacSecret } from '@/lib/auth/session-secret';
+import type { UserRole } from '@/types/database';
 
 export interface SessionPayload {
   id: string;
   email: string;
-  role: 'admin' | 'coordinator' | 'employee';
+  role: UserRole;
   status: 'active' | 'pending' | 'rejected';
   department?: string;
   exp: number; // Expiración en ms

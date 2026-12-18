@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireActiveUser } from '@/lib/api-auth';
+import { isManagerRole, requireActiveUser } from '@/lib/api-auth';
 import { createDataSupabaseClient } from '@/lib/supabase/server';
 import { simReviewWorkFile } from '@/lib/files-portal/simulator-store';
 import { generateFileCorrectionEmailHtml, sendDirectEmail } from '@/lib/email/gmail-service';
@@ -22,9 +22,9 @@ export async function POST(req: NextRequest) {
     return errorResponse || NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   }
 
-  if (profile.role !== 'coordinator' && profile.role !== 'admin') {
+  if (!isManagerRole(profile.role)) {
     return NextResponse.json(
-      { ok: false, error: 'Solo la coordinadora o dirección puede validar o rechazar archivos.' },
+      { ok: false, error: 'Solo Coordinación o Superadmin puede validar o rechazar archivos.' },
       { status: 403 }
     );
   }

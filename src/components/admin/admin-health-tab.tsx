@@ -63,7 +63,7 @@ export function AdminHealthTab({
                 <div className="space-y-3 text-xs">
                   <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-200 space-y-1">
                     <span className="text-[11px] uppercase font-bold text-[#4A4A4A] block">
-                      Correo Maestro Super Admin
+                      Correo Maestro Superadmin
                     </span>
                     <div className="flex items-center justify-between font-mono text-[#292929]">
                       <span>{SUPER_ADMIN_EMAIL}</span>
@@ -91,7 +91,7 @@ export function AdminHealthTab({
                   </div>
 
                   <p className="text-[11px] text-[#4A4A4A] font-light leading-relaxed">
-                    Esta cuenta maestra otorga acceso exclusivo a esta subcapa de control global. Desde aquí puedes modificar roles, resetear credenciales y supervisar toda la suite.
+                    La cuenta maestra Superadmin tiene acceso absoluto a todas las capas (Torre de Control, Coordinación, Panel de Claves y herramientas). Las cuentas Admin (Amo de llaves) gestionan exclusivamente credenciales, cuentas y auditoría.
                   </p>
                 </div>
               </div>

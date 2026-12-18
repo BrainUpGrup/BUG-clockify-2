@@ -63,13 +63,13 @@ export async function GET(req: NextRequest) {
 
 /**
  * POST /api/data/companies
- * Alta individual o importación masiva CSV (exclusivo Coordinador / Super Admin).
+ * Alta individual o importación masiva CSV (exclusivo Coordinador / Superadmin).
  */
 export async function POST(req: NextRequest) {
   const { errorResponse } = await requireRole(
     req,
-    ['coordinator', 'admin'],
-    'Solo coordinación o administración puede crear empresas.'
+    ['coordinator', 'superadmin'],
+    'Solo Coordinación o Superadmin puede crear empresas.'
   );
   if (errorResponse) return errorResponse;
 
@@ -183,13 +183,13 @@ export async function POST(req: NextRequest) {
 
 /**
  * PATCH /api/data/companies
- * Actualización de empresa/cuota/logo/estado (exclusivo Coordinador / Super Admin).
+ * Actualización de empresa/cuota/logo/estado (exclusivo Coordinador / Superadmin).
  */
 export async function PATCH(req: NextRequest) {
   const { errorResponse } = await requireRole(
     req,
-    ['coordinator', 'admin'],
-    'Solo coordinación o administración puede modificar empresas.'
+    ['coordinator', 'superadmin'],
+    'Solo Coordinación o Superadmin puede modificar empresas.'
   );
   if (errorResponse) return errorResponse;
 
@@ -302,13 +302,13 @@ export async function PATCH(req: NextRequest) {
 
 /**
  * DELETE /api/data/companies?id=...
- * Eliminación definitiva de empresa y sus registros horarios (exclusivo Coordinador / Super Admin).
+ * Eliminación definitiva de empresa y sus registros horarios (exclusivo Coordinador / Superadmin).
  */
 export async function DELETE(req: NextRequest) {
   const { errorResponse } = await requireRole(
     req,
-    ['coordinator', 'admin'],
-    'Solo coordinación o administración puede eliminar empresas.'
+    ['coordinator', 'superadmin'],
+    'Solo Coordinación o Superadmin puede eliminar empresas.'
   );
   if (errorResponse) return errorResponse;
 

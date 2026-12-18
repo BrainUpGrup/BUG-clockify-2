@@ -89,7 +89,7 @@ export default function EmployeeDashboardPage() {
     return cleanup;
   }, []);
 
-  // Redirigir a login si no hay sesión o a admin si es super admin
+  // Redirigir a login si no hay sesión, o al panel de claves si es Admin (Amo de llaves); Superadmin sí puede entrar
   useEffect(() => {
     if (!authLoading) {
       if (!user) {

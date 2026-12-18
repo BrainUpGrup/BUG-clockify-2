@@ -717,7 +717,15 @@ export function ChatView({
                           .filter((p) => p.id !== currentUser?.id)
                           .map((p) => ({
                             value: p.id,
-                            label: `${p.full_name} (${p.role === 'coordinator' ? 'Coordinación' : p.role === 'admin' ? 'Admin' : 'Equipo'})`,
+                            label: `${p.full_name} (${
+                              p.role === 'superadmin'
+                                ? 'Superadmin'
+                                : p.role === 'coordinator'
+                                ? 'Coordinación'
+                                : p.role === 'admin'
+                                ? 'Admin · Claves'
+                                : 'Equipo'
+                            })`,
                           }))
                       : [
                           { value: 'user-albert-1', label: 'Albert Barceló (Coordinación)' },

@@ -18,7 +18,7 @@ import { CompanyLogo } from '@/components/ui/company-logo';
 import { UserAvatar } from '@/components/ui/user-avatar';
 import { LogoThemePalette } from '@/lib/logo-color';
 import { TaskFlowItem } from '@/lib/calendar-export';
-import { CompanyStatsData, formatDeliverableDate } from './report-helpers';
+import { CompanyStatsData, formatDeliverableDate, getQuotaPhaseInfo } from './report-helpers';
 
 interface CompanyStatsViewProps {
   currentCompany: Company | undefined;
@@ -30,6 +30,7 @@ interface CompanyStatsViewProps {
   monthName: string;
   selectedYear: number;
   isMonthInProgress: boolean;
+  isEndOrClosedMonth: boolean;
   expectedPercent: number;
 }
 
@@ -43,6 +44,7 @@ export function CompanyStatsView({
   monthName,
   selectedYear,
   isMonthInProgress,
+  isEndOrClosedMonth,
   expectedPercent,
 }: CompanyStatsViewProps) {
   if (!currentCompany || !currentCompanyStats) {
@@ -119,78 +121,53 @@ export function CompanyStatsView({
             </div>
           </div>
 
-          {/* Banner de Estado de Cuota */}
-          {currentCompany.client_type === 'cuota' && (
-            <div className="shrink-0">
-              {currentCompanyStats.deltaMin < 0 &&
-                (() => {
-                  const targetMin = (currentCompany.monthly_hours_quota || 0) * 60;
-                  const done = targetMin + currentCompanyStats.deltaMin;
-                  const onPace =
-                    isMonthInProgress &&
-                    targetMin > 0 &&
-                    (done / targetMin) * 100 >= expectedPercent - 10;
-                  return (
-                    <div
-                      className={`p-3.5 rounded-xl border-2 space-y-2 animate-in fade-in duration-200 ${
-                        onPace
-                          ? 'bg-amber-50 border-amber-300 text-amber-900'
-                          : 'bg-red-50 border-red-300 text-red-800'
-                      }`}
-                    >
-                      <div
-                        className={`flex items-center gap-2 font-bold text-sm ${
-                          onPace ? 'text-amber-800' : 'text-red-700'
-                        }`}
-                      >
-                        {onPace ? (
-                          <Clock className="h-4 w-4 text-amber-600" />
-                        ) : (
-                          <AlertTriangle className="h-4 w-4 text-red-600" />
-                        )}
-                        <span>
-                          {onPace ? 'En ritmo' : isMonthInProgress ? 'Retrasada' : 'Cuota no cumplida'} ·
-                          faltan {formatMinutes(Math.abs(currentCompanyStats.deltaMin))}
-                        </span>
-                      </div>
-                      <p className={`text-xs mt-0.5 ${onPace ? 'text-amber-800' : 'text-red-600'}`}>
-                        Quedan {formatMinutes(Math.abs(currentCompanyStats.deltaMin))} por imputar para
-                        cumplir las {currentCompany.monthly_hours_quota}h del mes
-                        {isMonthInProgress &&
-                          ` (lo esperado a hoy es ${formatMinutes(Math.round((targetMin * expectedPercent) / 100))})`}
-                        .
-                      </p>
+          {/* Banner de Estado de Cuota (7 fases oficiales) */}
+          {currentCompany.client_type === 'cuota' &&
+            (() => {
+              const targetMin = (currentCompany.monthly_hours_quota || 0) * 60;
+              const percent = targetMin > 0 ? (currentCompanyStats.cuotaMin / targetMin) * 100 : 0;
+              const phase = getQuotaPhaseInfo(percent, currentCompanyStats.deltaMin, isEndOrClosedMonth);
+
+              return (
+                <div className="shrink-0">
+                  <div className={`p-3.5 rounded-xl border-2 space-y-1 animate-in fade-in duration-200 ${phase.badgeClass}`}>
+                    <div className="flex items-center gap-2 font-extrabold text-sm uppercase tracking-tight">
+                      {phase.icon === 'perfect' && <CheckCircle2 className="h-4 w-4 shrink-0" />}
+                      {phase.icon === 'pace' && <Clock className="h-4 w-4 shrink-0" />}
+                      {phase.icon === 'alert' && <AlertTriangle className="h-4 w-4 shrink-0" />}
+                      {phase.icon === 'over' && <TrendingUp className="h-4 w-4 shrink-0" />}
+                      <span>
+                        {phase.label} · {phase.detail}
+                      </span>
                     </div>
-                  );
-                })()}
-
-              {currentCompanyStats.deltaMin > 0 && (
-                <div className="p-3.5 rounded-xl bg-[#8E0E75]/10 border border-[#8E0E75]/40 text-[#8E0E75] animate-in fade-in duration-200">
-                  <div className="flex items-center gap-2 font-extrabold text-sm uppercase tracking-wider">
-                    <TrendingUp className="h-4 w-4 text-[#8E0E75]" />
-                    <span>HORAS SOBRANTES: {formatMinutes(currentCompanyStats.deltaMin)}</span>
+                    <p className="text-xs opacity-90">
+                      {currentCompanyStats.deltaMin > 0 ? (
+                        <>
+                          Consumidas a cuota {formatMinutes(currentCompanyStats.cuotaMin)} sobre la cuota pactada de{' '}
+                          {currentCompany.monthly_hours_quota || 0}h / mes ({phase.detail}).
+                        </>
+                      ) : currentCompanyStats.deltaMin === 0 ? (
+                        <>
+                          Consumidas a cuota exactamente las {currentCompany.monthly_hours_quota || 0}h 00m de cuota pactada.
+                        </>
+                      ) : isEndOrClosedMonth ? (
+                        <>
+                          Cierre de mes por debajo de la cuota pactada de {currentCompany.monthly_hours_quota || 0}h ({phase.detail}).
+                        </>
+                      ) : (
+                        <>
+                          Consumidas a cuota {formatMinutes(currentCompanyStats.cuotaMin)} ({percent.toFixed(1)}%) de{' '}
+                          {currentCompany.monthly_hours_quota || 0}h pactadas
+                          {isMonthInProgress &&
+                            ` · esperado hoy: ${formatMinutes(Math.round((targetMin * expectedPercent) / 100))}`}
+                          .
+                        </>
+                      )}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-[#700B5C] mt-0.5 font-light">
-                    Se ha superado la cuota pactada de {currentCompany.monthly_hours_quota}h en{' '}
-                    {formatMinutes(currentCompanyStats.deltaMin)}.
-                  </p>
                 </div>
-              )}
-
-              {currentCompanyStats.deltaMin === 0 && (
-                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-800 animate-in fade-in duration-200">
-                  <div className="flex items-center gap-2 font-extrabold text-sm uppercase tracking-wider text-emerald-700">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                    <span>CUOTA CUMPLIDA AL MILÍMETRO</span>
-                  </div>
-                  <p className="text-[11px] text-emerald-600 mt-0.5 font-light">
-                    Se han completado exactamente las {currentCompany.monthly_hours_quota}h 00m pactadas
-                    para este mes.
-                  </p>
-                </div>
-              )}
-            </div>
-          )}
+              );
+            })()}
         </div>
 
         {/* Fila de Métricas Clave de la Empresa */}
@@ -199,7 +176,7 @@ export function CompanyStatsView({
             <>
               <div className="p-4 rounded-xl bg-[#F8F6FC] border border-[#D8CFF0]">
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#4A4A4A] block">
-                  Cuota Mensual Pactada
+                  Cuota Pactada
                 </span>
                 <span className="text-xl font-extrabold font-mono text-[#292929] tabular-nums mt-1 block">
                   {currentCompany.monthly_hours_quota}h 00m
@@ -207,7 +184,7 @@ export function CompanyStatsView({
               </div>
               <div className="p-4 rounded-xl bg-[#F8F6FC] border border-[#D8CFF0]">
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#4A4A4A] block">
-                  Horas Imputadas a Cuota
+                  Consumidas a Cuota
                 </span>
                 <span className="text-xl font-extrabold font-mono text-[#8E0E75] tabular-nums mt-1 block">
                   {formatMinutes(currentCompanyStats.cuotaMin)}
@@ -223,7 +200,7 @@ export function CompanyStatsView({
               </div>
               <div className="p-4 rounded-xl bg-[#F8F6FC] border border-[#D8CFF0]">
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#4A4A4A] block">
-                  Total Trabajo General
+                  Trabajo General Total
                 </span>
                 <span className="text-xl font-extrabold font-mono text-[#292929] tabular-nums mt-1 block">
                   {formatMinutes(currentCompanyStats.totalMin)}
@@ -353,18 +330,18 @@ export function CompanyStatsView({
                     <p className="text-xs font-bold">
                       {isOverQuotaRisk ? (
                         <span>
-                          Riesgo de superar la cuota mensual:{' '}
-                          <strong className="text-amber-800">Déficit previsto de {formatMinutes(gapMin)}</strong>
+                          Alerta de superar la cuota pactada:{' '}
+                          <strong className="text-amber-800">PASADOS previstos en +{formatMinutes(gapMin)}</strong>
                         </span>
                       ) : (
                         <span>
                           Cuota bajo control:{' '}
-                          <strong className="text-emerald-700">Bolsa suficiente</strong> para los entregables previstos
+                          <strong className="text-emerald-700">Quedan horas suficientes</strong> para los entregables previstos
                         </span>
                       )}
                     </p>
                     <p className="text-[11px] text-[#4A4A4A] mt-0.5">
-                      Cuota disponible restante:{' '}
+                      Quedan de cuota pactada:{' '}
                       <strong className="text-[#8E0E75]">{formatMinutes(remainingMin)}</strong> | Carga
                       estimada agendada (15 días):{' '}
                       <strong className="text-[#292929]">{totalUpcomingEstimatedHours}h</strong> (

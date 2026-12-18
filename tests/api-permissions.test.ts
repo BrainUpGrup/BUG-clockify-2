@@ -234,7 +234,7 @@ describe('Permisos de APIs (/api/data/* y rutas protegidas)', () => {
     assert.equal(coordEntriesUrl.includes('user_id=eq.'), false);
   });
 
-  it('reserva POST /api/data/profiles solo para admin y valida CRON_SECRET con Bearer en /api/hosting/cron', async () => {
+  it('reserva POST /api/data/profiles para admin/superadmin, bloquea admin en apps operativas y valida CRON_SECRET con Bearer en /api/hosting/cron', async () => {
     const coordToken = await signSessionToken({
       id: COORD_ID,
       email: 'coord@brainupgrup.com',
@@ -243,7 +243,7 @@ describe('Permisos de APIs (/api/data/* y rutas protegidas)', () => {
     });
     const adminToken = await signSessionToken({
       id: ADMIN_ID,
-      email: 'admin@brainupgrup.com',
+      email: 'llaves@brainupgrup.com',
       role: 'admin',
       status: 'active',
     });
@@ -257,15 +257,21 @@ describe('Permisos de APIs (/api/data/* y rutas protegidas)', () => {
     );
     assert.equal(resCoordProfile.status, 403);
 
-    // Admin supera autorización (llega a validación de campos 400 cuando faltan datos)
+    // Admin (Amo de llaves) supera autorización para empleados (llega a validación de campos 400 cuando faltan datos)
     const resAdminProfile = await profilesRoute.POST(
       makeAuthedRequest('http://localhost/api/data/profiles', {
         method: 'POST',
         cookie: adminToken,
-        body: { full_name: '', email: '', password: '' },
+        body: { full_name: '', email: '', password: '', role: 'employee' },
       })
     );
     assert.equal(resAdminProfile.status, 400);
+
+    // Admin (Amo de llaves) queda bloqueado en endpoints operativos del HUB (time-entries -> 403)
+    const resAdminEntries = await timeEntriesRoute.GET(
+      makeAuthedRequest('http://localhost/api/data/time-entries?scope=all', { cookie: adminToken })
+    );
+    assert.equal(resAdminEntries.status, 403);
 
     // Cron con Bearer inválido -> 401; con CRON_SECRET válido -> 200
     const badCron = await hostingCronRoute.GET(

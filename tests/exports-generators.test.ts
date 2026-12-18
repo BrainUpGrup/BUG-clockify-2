@@ -143,8 +143,9 @@ describe('Generadores de PDF y Excel', () => {
     };
     assert.equal(ws.rowCount, 2);
     assert.equal(dataRow.getCell(colIdx('Empresa / Cliente')).value, 'Cliente Cuota Alpha');
-    assert.equal(dataRow.getCell(colIdx('Horas Cuota Consumidas')).value, 3);
+    assert.equal(dataRow.getCell(colIdx('Consumidas a Cuota (Horas)')).value, 3);
     assert.equal(dataRow.getCell(colIdx('Horas Puntuales / Extras')).value, 1.5);
+    assert.ok(String(dataRow.getCell(colIdx('Estado de Cuota')).value).includes('En ritmo'));
   });
 
   it('genera documentos PDF A4 válidos (%PDF-) para general, empresa y empleado', async () => {

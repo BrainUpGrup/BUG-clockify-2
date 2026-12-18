@@ -21,6 +21,7 @@ interface GeneralStatsViewProps {
   selectedMonth: number;
   selectedYear: number;
   isMonthInProgress: boolean;
+  isEndOrClosedMonth: boolean;
   expectedPercent: number;
 }
 
@@ -29,9 +30,9 @@ export function GeneralStatsView({
   monthEntries,
   companies,
   monthName,
-  selectedMonth,
   selectedYear,
   isMonthInProgress,
+  isEndOrClosedMonth,
   expectedPercent,
 }: GeneralStatsViewProps) {
   return (
@@ -54,11 +55,11 @@ export function GeneralStatsView({
           </p>
         </div>
 
-        {/* KPI 2: Horas en Cuotas */}
+        {/* KPI 2: Consumidas a Cuota */}
         <div className="rounded-xl border border-[#D8CFF0] bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-tight text-[#4A4A4A]">
-              Horas en Cuotas
+              Consumidas a Cuota
             </span>
             <Briefcase className="h-4 w-4 text-[#191654]" />
           </div>
@@ -68,11 +69,11 @@ export function GeneralStatsView({
           <p className="text-[11px] text-[#4A4A4A] mt-0.5 font-light">
             {generalStats.totalMinutes > 0
               ? ((generalStats.cuotaMinutes / generalStats.totalMinutes) * 100).toFixed(0)
-              : 0}% del volumen general
+              : 0}% del trabajo general total
           </p>
         </div>
 
-        {/* KPI 3: Horas Puntuales */}
+        {/* KPI 3: Horas Puntuales / Extras */}
         <div className="rounded-xl border border-[#D8CFF0] bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-tight text-[#4A4A4A]">
@@ -86,7 +87,7 @@ export function GeneralStatsView({
           <p className="text-[11px] text-[#4A4A4A] mt-0.5 font-light">
             {generalStats.totalMinutes > 0
               ? ((generalStats.puntualMinutes / generalStats.totalMinutes) * 100).toFixed(0)
-              : 0}% del volumen general
+              : 0}% del trabajo general total
           </p>
         </div>
 
@@ -94,53 +95,87 @@ export function GeneralStatsView({
         <div className="rounded-xl border border-[#D8CFF0] bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-tight text-[#4A4A4A]">
-              Salud de Cuotas
+              Estado de Cuotas
             </span>
             <CheckCircle2 className="h-4 w-4 text-[#10B981]" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold font-kpi text-[#292929] tabular-nums">
-              {generalStats.exactoCount}
+              {isEndOrClosedMonth
+                ? generalStats.perfectCount
+                : generalStats.inProgressCount + generalStats.onPaceCount}
             </span>
-            <span className="text-xs text-[#10B981] font-bold">al milímetro</span>
+            <span className="text-xs text-emerald-700 font-bold">
+              {isEndOrClosedMonth ? 'Perfecto' : 'En proceso / En ritmo'}
+            </span>
           </div>
           <p className="text-[11px] text-[#4A4A4A] mt-0.5">
-            <span className="text-red-600 font-extrabold">
-              {generalStats.faltanCount} {isMonthInProgress ? 'retrasadas' : 'con faltantes'}
-            </span>{' '}
-            | <span className="text-[#8E0E75] font-bold">{generalStats.sobranCount} con sobrantes</span>
+            <span className="text-red-700 font-extrabold">
+              {generalStats.overCount} PASADOS
+            </span>
+            {!isEndOrClosedMonth && (
+              <>
+                {' · '}
+                <span className="text-red-600 font-bold">{generalStats.limitCount} Al límite</span>
+                {' · '}
+                <span className="text-amber-700 font-bold">{generalStats.alertCount} Alerta</span>
+              </>
+            )}
+            {' · '}
+            <span className="text-orange-700 font-bold">{generalStats.exactCount} Cuota cumplida</span>
           </p>
         </div>
       </div>
 
-      {/* Gráfico y Panel de Seguimiento de Cuotas con Alertas de Horas Faltantes / Sobrantes */}
+      {/* Gráfico y Panel de Seguimiento de Cuotas con las 7 fases oficiales */}
       <div className="w-full rounded-2xl border-2 border-[#D0C4EB] bg-white p-6 shadow-md shadow-[#191654]/6 space-y-4">
         <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between pb-3 border-b border-[#EAE4F5] gap-3">
           <div>
             <h3 className="font-extrabold uppercase tracking-tight text-sm text-[#292929] flex items-center gap-2">
               <Clock className="h-4 w-4 text-[#8E0E75]" />
               <span>
-                SEGUIMIENTO DE CUOTAS: <span className="text-[#8E0E75]">HORAS FALTANTES Y SOBRANTES</span>
+                SEGUIMIENTO DE CUOTAS: <span className="text-[#8E0E75]">CONSUMO, AHORRO Y ESTADO</span>
               </span>
             </h3>
             <p className="text-xs text-[#4A4A4A] font-light">
-              Supervisión al milímetro de clientes cuota en {monthName} {selectedYear}
+              Supervisión de cuotas pactadas en {monthName} {selectedYear}
             </p>
           </div>
 
-          {/* Leyenda de colores */}
+          {/* Leyenda oficial de las 7 fases */}
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#4A4A4A] font-medium">
+            {isEndOrClosedMonth ? (
+              <div className="flex items-center gap-1.5">
+                <div className="h-3 w-3 rounded-xs bg-emerald-500" />
+                <span className="font-bold text-emerald-700">Perfecto (ahorro)</span>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <div className="h-3 w-3 rounded-xs bg-emerald-500" />
+                  <span className="font-bold text-emerald-700">En proceso</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="h-3 w-3 rounded-xs bg-lime-500" />
+                  <span className="font-bold text-lime-700">En ritmo</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="h-3 w-3 rounded-xs bg-amber-500" />
+                  <span className="font-bold text-amber-700">Alerta</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="h-3 w-3 rounded-xs bg-red-500" />
+                  <span className="font-bold text-red-700">Al límite</span>
+                </div>
+              </>
+            )}
             <div className="flex items-center gap-1.5">
-              <div className="h-3 w-3 rounded-xs bg-[#8E0E75]" />
-              <span>Horas Cuota</span>
+              <div className="h-3 w-3 rounded-xs bg-orange-500" />
+              <span className="font-bold text-orange-700">Cuota cumplida (100% exacto)</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <div className="h-3 w-3 rounded-xs bg-red-500" />
-              <span className="font-bold text-red-700">Retrasada</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <div className="h-3 w-3 rounded-xs bg-amber-400" />
-              <span className="font-bold text-amber-700">En ritmo</span>
+              <div className="h-3 w-3 rounded-xs bg-red-700" />
+              <span className="font-extrabold text-red-700">PASADOS</span>
             </div>
             {isMonthInProgress && (
               <div className="flex items-center gap-1.5">
@@ -148,14 +183,6 @@ export function GeneralStatsView({
                 <span>Ritmo esperado hoy ({expectedPercent.toFixed(0)}%)</span>
               </div>
             )}
-            <div className="flex items-center gap-1.5">
-              <div className="h-3 w-3 rounded-xs bg-[#10B981]" />
-              <span className="font-bold text-emerald-700">Al Milímetro (100%)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <div className="h-3 w-3 rounded-xs bg-[#191654]" />
-              <span>Horas Sobrantes</span>
-            </div>
           </div>
         </div>
 
@@ -168,13 +195,8 @@ export function GeneralStatsView({
           ) : (
             generalStats.quotasBreakdown.map((item) => {
               const targetHours = item.company.monthly_hours_quota || 0;
-              const isSobran = item.deltaMin > 0;
-              const todayRef = new Date();
-              const totalDaysSelectedMonth = new Date(selectedYear, selectedMonth, 0).getDate();
-              const isLastDayToday =
-                isMonthInProgress && todayRef.getDate() === totalDaysSelectedMonth;
-              const isEndOrClosedMonth = !isMonthInProgress || isLastDayToday;
-              const phase = getQuotaPhaseInfo(item.percent, item.deltaMin, isEndOrClosedMonth);
+              const isOver = item.deltaMin > 0;
+              const phase = item.phase;
 
               return (
                 <div
@@ -193,7 +215,7 @@ export function GeneralStatsView({
                           Trabajo general total:{' '}
                           <span className="font-bold text-[#8E0E75]">{formatMinutes(item.totalMin)}</span>{' '}
                           {item.puntualMin > 0 &&
-                            `(incluye ${formatMinutes(item.puntualMin)} puntuales fuera de cuota)`}
+                            `(incluye ${formatMinutes(item.puntualMin)} puntuales / extras)`}
                         </p>
                       </div>
                     </div>
@@ -227,12 +249,12 @@ export function GeneralStatsView({
                         className="h-full transition-all duration-500 rounded-l-full"
                         style={{
                           width: `${Math.min(item.percent, 100)}%`,
-                          background: isSobran
+                          background: isOver
                             ? '#DC2626'
                             : 'linear-gradient(90deg, #10B981 0%, #84CC16 30%, #F59E0B 60%, #EA580C 82%, #DC2626 100%)',
                         }}
                       />
-                      {isSobran && (
+                      {isOver && (
                         <div
                           className="h-full bg-red-800 transition-all"
                           style={{
@@ -252,7 +274,7 @@ export function GeneralStatsView({
                       <span className="font-bold">
                         {isMonthInProgress &&
                           `Esperado hoy: ${formatMinutes(Math.round((item.targetMin * expectedPercent) / 100))} · `}
-                        Objetivo: {targetHours}h 00m
+                        Cuota pactada: {targetHours}h 00m
                       </span>
                     </div>
                   </div>
@@ -282,11 +304,11 @@ export function GeneralStatsView({
               <tr>
                 <th className="px-6 py-3.5">Empresa / Cliente</th>
                 <th className="px-6 py-3.5 text-center">Tipo</th>
-                <th className="px-6 py-3.5 text-center">Cuota Mensual</th>
-                <th className="px-6 py-3.5 text-right">Horas Cuota</th>
-                <th className="px-6 py-3.5 text-right">Horas Puntuales</th>
-                <th className="px-6 py-3.5 text-right">Total Horas</th>
-                <th className="px-6 py-3.5 text-center">Estado del Balance</th>
+                <th className="px-6 py-3.5 text-center">Cuota Pactada</th>
+                <th className="px-6 py-3.5 text-right">Consumidas a Cuota</th>
+                <th className="px-6 py-3.5 text-right">Horas Puntuales / Extras</th>
+                <th className="px-6 py-3.5 text-right">Trabajo General Total</th>
+                <th className="px-6 py-3.5 text-center">Estado de Cuota</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EAE4F5]">
@@ -347,25 +369,15 @@ export function GeneralStatsView({
                           (() => {
                             const targetM = (c.monthly_hours_quota || 0) * 60;
                             const diff = cuotaMin - targetM;
-                            if (diff < 0) {
-                              return (
-                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-red-50 text-red-700 border border-red-300 font-extrabold text-[11px]">
-                                  Faltan {formatMinutes(Math.abs(diff))}
-                                </span>
-                              );
-                            } else if (diff > 0) {
-                              return (
-                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#8E0E75]/10 text-[#8E0E75] border border-[#8E0E75]/40 font-extrabold text-[11px]">
-                                  Sobran {formatMinutes(diff)}
-                                </span>
-                              );
-                            } else {
-                              return (
-                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-300 font-extrabold text-[11px]">
-                                  Al milímetro
-                                </span>
-                              );
-                            }
+                            const pct = targetM > 0 ? (cuotaMin / targetM) * 100 : 0;
+                            const phase = getQuotaPhaseInfo(pct, diff, isEndOrClosedMonth);
+                            return (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md border font-extrabold text-[11px] uppercase tracking-tight ${phase.badgeClass}`}
+                              >
+                                {phase.label} · {phase.detail}
+                              </span>
+                            );
                           })()
                         ) : (
                           <span className="text-[11px] text-[#4A4A4A] italic">Puntual</span>

@@ -81,12 +81,16 @@ export async function POST(req: NextRequest) {
       if (internalAuth.errorResponse || !internalAuth.profile) {
         return internalAuth.errorResponse!;
       }
+      if (internalAuth.profile.role === 'admin') {
+        return NextResponse.json({ error: 'El rol Admin (Amo de llaves) no tiene acceso operativo al Área de Clientes.' }, { status: 403 });
+      }
       if (targetScope === 'pm_direct' && !isManagerRole(internalAuth.profile.role)) {
         return NextResponse.json({ error: 'Permisos insuficientes.' }, { status: 403 });
       }
       actorId = internalAuth.profile.id;
       actorName = internalAuth.profile.full_name || internalAuth.user?.email || 'Equipo Brain Up';
-      actorRole = internalAuth.profile.role as 'employee' | 'coordinator' | 'admin';
+      // Compatibilidad con CHECK constraint BD (`employee` | `coordinator` | `admin`)
+      actorRole = internalAuth.profile.role === 'superadmin' ? 'admin' : (internalAuth.profile.role as 'employee' | 'coordinator');
     }
 
     const company = await getClientAreaCompany(companyId);

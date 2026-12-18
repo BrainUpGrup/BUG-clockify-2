@@ -40,7 +40,9 @@ import {
   Lock,
   Layers,
   ExternalLink,
-  Star
+  Star,
+  Radar,
+  Key
 } from 'lucide-react';
 
 export default function BrainUpHubPage() {
@@ -60,10 +62,14 @@ export default function BrainUpHubPage() {
   const [favoriteAppIds, setFavoriteAppIds] = useState<string[]>([]);
   const [viewFilter, setViewFilter] = useState<'all' | 'favorites'>('all');
 
-  // Redirigir a login si no hay sesión
+  // Redirigir a login si no hay sesión o a Panel Admin si es Admin (Amo de llaves)
   useEffect(() => {
-    if (!authLoading && !user) {
-      router.replace('/login');
+    if (!authLoading) {
+      if (!user) {
+        router.replace('/login');
+      } else if (user.role === 'admin' && !isSuperAdminEmail(user.email)) {
+        router.replace('/dashboard/admin');
+      }
     }
   }, [user, authLoading, router]);
 
@@ -116,10 +122,11 @@ export default function BrainUpHubPage() {
       const route = app.id === 'clockify' ? '/dashboard/employee' : app.route;
       router.prefetch(route);
     });
-    if (user.role === 'coordinator' || user.role === 'admin' || isSuperAdminEmail(user.email)) {
+    if (user.role === 'coordinator' || user.role === 'superadmin' || isSuperAdminEmail(user.email)) {
       router.prefetch('/dashboard/coordinator');
     }
-    if (user.role === 'admin' || isSuperAdminEmail(user.email)) {
+    if (user.role === 'superadmin' || isSuperAdminEmail(user.email)) {
+      router.prefetch('/dashboard/executive');
       router.prefetch('/dashboard/admin');
     }
   }, [authorizedApps, router, user]);
@@ -204,7 +211,7 @@ export default function BrainUpHubPage() {
     }
   };
 
-  if (authLoading || !user) {
+  if (authLoading || !user || (user.role === 'admin' && !isSuperAdminEmail(user.email))) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F4F5F7]">
         <div className="flex flex-col items-center gap-3">
@@ -217,7 +224,8 @@ export default function BrainUpHubPage() {
     );
   }
 
-  const isCoordinatorOrAdmin = user.role === 'coordinator' || user.role === 'admin';
+  const isSuperAdmin = user.role === 'superadmin' || isSuperAdminEmail(user.email);
+  const isCoordinatorOrAdmin = user.role === 'coordinator' || isSuperAdmin;
 
   return (
     <div className="flex-1 flex flex-col w-full font-sans bg-[#F4F5F7]">
@@ -268,7 +276,7 @@ export default function BrainUpHubPage() {
             )}
 
             {/* Ajustes de permisos: el coordinador los abre en Coordinación */}
-            {user.role === 'coordinator' && !isSuperAdminEmail(user.email) && (
+            {user.role === 'coordinator' && !isSuperAdmin && (
               <Link
                 href="/dashboard/coordinator"
                 className="inline-flex items-center gap-2 self-start sm:self-auto px-3.5 py-2 rounded-lg border-2 border-[#D8CFF0] bg-white text-sm font-semibold text-[#8E0E75] hover:border-[#8E0E75]"
@@ -277,15 +285,24 @@ export default function BrainUpHubPage() {
                 Permisos del HUB
               </Link>
             )}
-            {(user.role === 'admin' || isSuperAdminEmail(user.email)) && (
+            {isSuperAdmin && (
               <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+                <Link
+                  href="/dashboard/executive"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-gradient-to-r from-[#191654] to-[#8E0E75] text-white text-xs font-black uppercase tracking-wider hover:opacity-95 shadow-md transition-all"
+                  title="Abrir Torre de Control y Radar en Vivo"
+                >
+                  <Radar className="h-4 w-4" />
+                  <span>Torre de Control</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
                 <Link
                   href="/dashboard/admin"
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#8E0E75] text-white text-xs font-black uppercase tracking-wider hover:bg-[#700B5C] shadow-md shadow-[#8E0E75]/25 transition-all"
-                  title="Acceso directo a la Subcapa de Super Administrador (IaiaHub Control, Usuarios y Auditoría)"
+                  title="Acceso directo al Panel Admin (Claves, Usuarios y Auditoría)"
                 >
-                  <ShieldCheck className="h-4 w-4" />
-                  <span>Subcapa Superadmin</span>
+                  <Key className="h-4 w-4" />
+                  <span>Panel Admin</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
                 {([
@@ -314,9 +331,9 @@ export default function BrainUpHubPage() {
           {activeTab === 'apps' && (
             <div className="space-y-5 sm:space-y-6">
 
-              {/* Banner Maestro Exclusivo para Super Administrador */}
-              {(user.role === 'admin' || isSuperAdminEmail(user.email)) && (
-                <div className="w-full p-5 sm:p-6 rounded-2xl bg-gradient-to-r from-[#191654] via-[#4A0E4E] to-[#8E0E75] text-white shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-white/10">
+              {/* Banner Maestro Exclusivo para Superadmin (Admin Supremo) */}
+              {isSuperAdmin && (
+                <div className="w-full p-5 sm:p-6 rounded-2xl bg-gradient-to-r from-[#191654] via-[#4A0E4E] to-[#8E0E75] text-white shadow-lg flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 border border-white/10">
                   <div className="flex items-start sm:items-center gap-3.5">
                     <div className="p-3 rounded-xl bg-white/10 border border-white/20 text-white shrink-0 shadow-xs">
                       <ShieldCheck className="h-7 w-7 text-white" />
@@ -324,28 +341,43 @@ export default function BrainUpHubPage() {
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-[10px] font-black uppercase tracking-widest bg-white/20 text-white px-2 py-0.5 rounded-md border border-white/30">
-                          Subcapa Master
+                          Superadmin
                         </span>
                         <span className="text-xs text-white/90 font-bold">
-                          Super Administrador Global
+                          Control Total del Ecosistema
                         </span>
                       </div>
                       <h2 className="text-lg sm:text-xl font-black tracking-tight text-white mt-1">
-                        IaiaHub Control, Usuarios & Auditoría
+                        Torre de Control, Coordinación y Panel de Claves
                       </h2>
                       <p className="text-xs text-white/80 max-w-2xl mt-0.5 leading-relaxed font-light">
-                        Crea, elimina y modifica usuarios con sus contraseñas, administra los turnos de coordinación y audita toda la actividad del sistema.
+                        Acceso simultáneo al Radar en Vivo, a toda la operativa de Coordinación y a la administración global de usuarios, contraseñas y auditoría.
                       </p>
                     </div>
                   </div>
-                  <Link
-                    href="/dashboard/admin"
-                    className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white text-[#8E0E75] hover:bg-[#FAF8FD] text-xs font-black uppercase tracking-wider transition-all shadow-md hover:shadow-lg hover:scale-105 active:scale-95 shrink-0"
-                  >
-                    <ShieldCheck className="h-4 w-4 text-[#8E0E75]" />
-                    <span>Abrir Subcapa Superadmin</span>
-                    <ArrowRight className="h-4 w-4 text-[#8E0E75]" />
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Link
+                      href="/dashboard/executive"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-[#191654] hover:bg-[#FAF8FD] text-xs font-black uppercase tracking-wider transition-all shadow-md"
+                    >
+                      <Radar className="h-4 w-4 text-[#8E0E75]" />
+                      <span>Torre de Control</span>
+                    </Link>
+                    <Link
+                      href="/dashboard/coordinator"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-black uppercase tracking-wider transition-all"
+                    >
+                      <BarChart3 className="h-4 w-4" />
+                      <span>Coordinación</span>
+                    </Link>
+                    <Link
+                      href="/dashboard/admin"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-black uppercase tracking-wider transition-all"
+                    >
+                      <Key className="h-4 w-4" />
+                      <span>Panel Admin</span>
+                    </Link>
+                  </div>
                 </div>
               )}
 

@@ -1,7 +1,8 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { verifySessionToken, SESSION_COOKIE_NAME, SessionPayload } from '@/lib/auth/session';
-import { isSuperAdminEmail } from '@/lib/admin-identity';
+import type { UserRole } from '@/types/database';
+import { isSuperAdminEmail, normalizeUserRole } from '@/lib/admin-identity';
 import {
   CLIENT_AREA_COOKIE_NAME,
   verifyClientAreaSessionToken,
@@ -120,14 +121,14 @@ export async function proxy(request: NextRequest) {
   const sessionToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const verifiedSession: SessionPayload | null = await verifySessionToken(sessionToken);
 
-  let userRole: 'admin' | 'coordinator' | 'employee' | null = null;
+  let userRole: UserRole | null = null;
   let userStatus: 'active' | 'pending' | 'rejected' = 'active';
 
   if (verifiedSession) {
-    userRole = verifiedSession.role;
+    userRole = normalizeUserRole(verifiedSession.role, verifiedSession.email);
     userStatus = verifiedSession.status;
   } else if (sessionUser) {
-    userRole = isSuperAdminEmail(sessionUser.email) ? 'admin' : (sessionUser.user_metadata?.role || 'employee');
+    userRole = normalizeUserRole(sessionUser.user_metadata?.role, sessionUser.email);
     const metaStatus = sessionUser.user_metadata?.status;
     if (metaStatus === 'pending' || metaStatus === 'rejected') {
       userStatus = metaStatus;
@@ -151,7 +152,7 @@ export async function proxy(request: NextRequest) {
             userStatus = prof.status;
           }
           if (!isSuperAdminEmail(sessionUser.email) && prof.role) {
-            userRole = prof.role;
+            userRole = normalizeUserRole(prof.role, sessionUser.email);
           }
         }
       } catch {
@@ -187,16 +188,41 @@ export async function proxy(request: NextRequest) {
   }
 
   // 3. Control de Acceso Basado en Roles (RBAC en el Edge)
+  // Pirámide: employee < coordinator < admin (Amo de llaves) < superadmin (Admin Supremo con acceso total)
   if (isProtectedRoute && isAuthenticated) {
-    // Protección de /dashboard/admin: Solo rol 'admin'
-    if (pathname.startsWith('/dashboard/admin') && userRole !== 'admin') {
-      const redirectTarget = userRole === 'coordinator' ? '/dashboard/coordinator' : '/dashboard/employee';
+    // Capa Admin (Amo de llaves): gestión exclusiva de cuentas, claves y auditoría (/dashboard/admin y perfil)
+    if (userRole === 'admin') {
+      const allowedForKeymaster =
+        pathname.startsWith('/dashboard/admin') ||
+        pathname.startsWith('/profile') ||
+        pathname.startsWith('/perfil');
+      if (!allowedForKeymaster) {
+        return NextResponse.redirect(new URL('/dashboard/admin', request.url));
+      }
+    }
+
+    // Protección de /dashboard/executive (Torre de Control / Radar): exclusivo de Superadmin
+    if (pathname.startsWith('/dashboard/executive') && userRole !== 'superadmin') {
+      const redirectTarget =
+        userRole === 'admin'
+          ? '/dashboard/admin'
+          : userRole === 'coordinator'
+          ? '/dashboard/coordinator'
+          : '/dashboard/employee';
       return NextResponse.redirect(new URL(redirectTarget, request.url));
     }
 
-    // Protección de /dashboard/coordinator: Solo rol 'coordinator' o 'admin'
-    if (pathname.startsWith('/dashboard/coordinator') && userRole !== 'coordinator' && userRole !== 'admin') {
-      return NextResponse.redirect(new URL('/dashboard/employee', request.url));
+    // Protección de /dashboard/admin (Panel de Claves y Cuentas): Admin (Amo de llaves) o Superadmin
+    if (pathname.startsWith('/dashboard/admin') && userRole !== 'admin' && userRole !== 'superadmin') {
+      const redirectTarget =
+        userRole === 'coordinator' ? '/dashboard/coordinator' : '/dashboard/employee';
+      return NextResponse.redirect(new URL(redirectTarget, request.url));
+    }
+
+    // Protección de /dashboard/coordinator: Coordinador o Superadmin
+    if (pathname.startsWith('/dashboard/coordinator') && userRole !== 'coordinator' && userRole !== 'superadmin') {
+      const redirectTarget = userRole === 'admin' ? '/dashboard/admin' : '/dashboard/employee';
+      return NextResponse.redirect(new URL(redirectTarget, request.url));
     }
   }
 
@@ -209,7 +235,9 @@ export async function proxy(request: NextRequest) {
 
     if (!hasBypassParam) {
       const destination =
-        userRole === 'admin'
+        userRole === 'superadmin'
+          ? '/dashboard/executive'
+          : userRole === 'admin'
           ? '/dashboard/admin'
           : userRole === 'coordinator'
           ? '/dashboard/coordinator'

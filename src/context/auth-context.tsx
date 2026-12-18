@@ -5,7 +5,7 @@ import { Profile, UserRole } from '@/types/database';
 import { createClient } from '@/lib/supabase/client';
 import { resetRealtimeTopicsCache } from '@/hooks/use-realtime-signal';
 import { MOCK_PROFILES } from '@/lib/mock-data';
-import { SUPER_ADMIN_EMAIL, isSuperAdminEmail } from '@/lib/admin-identity';
+import { SUPER_ADMIN_EMAIL, isSuperAdminEmail, normalizeUserRole } from '@/lib/admin-identity';
 
 interface AuthContextType {
   user: Profile | null;
@@ -76,9 +76,7 @@ function persistUser(profile: Profile | null) {
   if (typeof window === 'undefined') return;
   try {
     if (profile) {
-      if (isSuperAdminEmail(profile.email)) {
-        profile.role = 'admin';
-      }
+      profile.role = normalizeUserRole(profile.role, profile.email);
       localStorage.setItem('bug_clockify_current_user', JSON.stringify(profile));
       const cookieData = JSON.stringify({ id: profile.id, role: profile.role, email: profile.email });
       document.cookie = 'bug_clockify_user=' + encodeURIComponent(cookieData) + '; path=/; max-age=604800; SameSite=Lax';
@@ -121,9 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (stored) {
         const parsed = JSON.parse(stored) as Profile;
         if (parsed && parsed.status !== 'pending') {
-          if (isSuperAdminEmail(parsed.email)) {
-            parsed.role = 'admin';
-          }
+          parsed.role = normalizeUserRole(parsed.role, parsed.email);
           setUser(parsed);
           persistUser(parsed);
 
@@ -186,7 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               if (profile) {
                 const safeProfile = {
                   ...profile,
-                  role: isSuperAdminEmail(profile.email) ? 'admin' : profile.role,
+                  role: normalizeUserRole(profile.role, profile.email),
                   avatar_url: profile.avatar_url || undefined,
                 } as Profile;
                 setUser(safeProfile);
@@ -238,7 +234,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (sData.success && sData.user) {
           const loggedProfile = {
             ...sData.user,
-            role: isSuperAdminEmail(cleanEmail) ? 'admin' : sData.user.role,
+            role: normalizeUserRole(sData.user.role, cleanEmail),
           } as Profile;
           setUser(loggedProfile);
           persistUser(loggedProfile);
@@ -294,11 +290,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             } else if (isSuperAdminEmail(cleanEmail)) {
               otpProfile = {
                 id: '8b2a428b-9fb2-4a26-b298-696f8510d770',
-                full_name: 'Super Administrador',
+                full_name: 'Superadmin',
                 email: cleanEmail,
-                role: 'admin',
+                role: 'superadmin',
                 status: 'active',
-                department: 'Sistemas & Seguridad',
+                department: 'Sistemas & Dirección',
                 created_at: '2026-01-01T00:00:00Z',
               };
             } else {
@@ -418,11 +414,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (isSuperAdminEmail(cleanEmail)) {
         const adminProfile: Profile = {
           id: '8b2a428b-9fb2-4a26-b298-696f8510d770',
-          full_name: 'Super Administrador',
+          full_name: 'Superadmin',
           email: SUPER_ADMIN_EMAIL,
-          role: 'admin',
+          role: 'superadmin',
           status: 'active',
-          department: 'Sistemas & Seguridad',
+          department: 'Sistemas & Dirección',
           created_at: '2026-01-01T00:00:00Z',
         };
         persistUser(adminProfile);
@@ -700,9 +696,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           authoritativeProfile = {
             ...user,
             ...(resJson.profile as Profile),
-            role: isSuperAdminEmail(resJson.profile.email || user.email)
-              ? 'admin'
-              : (resJson.profile.role || user.role),
+            role: normalizeUserRole(resJson.profile.role || user.role, resJson.profile.email || user.email),
             avatar_url: resJson.profile.avatar_url || undefined,
           };
         }

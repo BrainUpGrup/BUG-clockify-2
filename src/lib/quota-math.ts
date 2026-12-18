@@ -1,7 +1,26 @@
 import type { Company, TimeEntry } from '@/types/database';
 import { formatMinutes } from '@/lib/utils';
 
-export type QuotaHealthStatus = 'over' | 'exact' | 'limit' | 'behind' | 'on_pace';
+export type QuotaHealthStatus =
+  | 'over'
+  | 'exact'
+  | 'limit'
+  | 'alert'
+  | 'on_pace'
+  | 'in_progress'
+  | 'perfect';
+
+export interface QuotaPhaseInfo {
+  status: QuotaHealthStatus;
+  label: string;
+  detail: string;
+  badgeClass: string;
+  textClass: string;
+  barClass: string;
+  icon: 'perfect' | 'pace' | 'alert' | 'over';
+  pdfBg: readonly [number, number, number];
+  pdfFg: readonly [number, number, number];
+}
 
 export interface CompanyQuotaEvaluation {
   targetMin: number;
@@ -14,6 +33,137 @@ export interface CompanyQuotaEvaluation {
   status: QuotaHealthStatus;
   statusLabel: string;
   deltaLabel: string;
+  phase: QuotaPhaseInfo;
+}
+
+/**
+ * Determina si el mes consultado ya cerró o si hoy es el último día natural del mes.
+ */
+export function isQuotaMonthClosedOrLastDay(
+  year: number,
+  month: number,
+  now = new Date()
+): boolean {
+  const nowYear = now.getFullYear();
+  const nowMonth = now.getMonth() + 1;
+  if (year < nowYear || (year === nowYear && month < nowMonth)) return true;
+  if (year > nowYear || (year === nowYear && month > nowMonth)) return false;
+  const totalDays = new Date(year, month, 0).getDate();
+  return now.getDate() >= totalDays;
+}
+
+/**
+ * Fuente única de verdad de las 7 fases oficiales de cuota en toda la aplicación:
+ * - PASADOS (+Xh Ym)
+ * - Cuota cumplida (100% exacto)
+ * - Perfecto (ahorro Xh Ym al cierre / último día)
+ * - En proceso (<20%, quedan Xh Ym)
+ * - En ritmo (20% a <40%, quedan Xh Ym)
+ * - Alerta (40% a <70%, quedan Xh Ym)
+ * - Al límite (70% a <100%, quedan Xh Ym)
+ */
+export function getQuotaPhaseInfo(
+  percent: number,
+  deltaMin: number,
+  isEndOrClosedMonth: boolean
+): QuotaPhaseInfo {
+  const absFormatted = formatMinutes(Math.abs(deltaMin));
+
+  if (deltaMin > 0) {
+    return {
+      status: 'over',
+      label: 'PASADOS',
+      detail: `+${absFormatted}`,
+      badgeClass: 'bg-red-50 border-red-300 text-red-700',
+      textClass: 'text-red-700',
+      barClass: 'bg-red-600',
+      icon: 'over',
+      pdfBg: [254, 242, 242],
+      pdfFg: [220, 38, 38],
+    };
+  }
+
+  if (deltaMin === 0) {
+    return {
+      status: 'exact',
+      label: 'Cuota cumplida',
+      detail: '100% exacto',
+      badgeClass: 'bg-orange-50 border-orange-300 text-orange-800',
+      textClass: 'text-orange-700',
+      barClass: 'bg-orange-500',
+      icon: 'alert',
+      pdfBg: [255, 247, 237],
+      pdfFg: [234, 88, 12],
+    };
+  }
+
+  if (isEndOrClosedMonth) {
+    return {
+      status: 'perfect',
+      label: 'Perfecto',
+      detail: `ahorro ${absFormatted}`,
+      badgeClass: 'bg-emerald-50 border-emerald-300 text-emerald-800',
+      textClass: 'text-emerald-700',
+      barClass: 'bg-emerald-500',
+      icon: 'perfect',
+      pdfBg: [236, 253, 245],
+      pdfFg: [5, 150, 105],
+    };
+  }
+
+  if (percent < 20) {
+    return {
+      status: 'in_progress',
+      label: 'En proceso',
+      detail: `quedan ${absFormatted}`,
+      badgeClass: 'bg-emerald-50 border-emerald-300 text-emerald-800',
+      textClass: 'text-emerald-700',
+      barClass: 'bg-emerald-500',
+      icon: 'perfect',
+      pdfBg: [236, 253, 245],
+      pdfFg: [5, 150, 105],
+    };
+  }
+
+  if (percent < 40) {
+    return {
+      status: 'on_pace',
+      label: 'En ritmo',
+      detail: `quedan ${absFormatted}`,
+      badgeClass: 'bg-lime-50 border-lime-300 text-lime-800',
+      textClass: 'text-lime-700',
+      barClass: 'bg-lime-500',
+      icon: 'pace',
+      pdfBg: [247, 254, 231],
+      pdfFg: [101, 163, 13],
+    };
+  }
+
+  if (percent < 70) {
+    return {
+      status: 'alert',
+      label: 'Alerta',
+      detail: `quedan ${absFormatted}`,
+      badgeClass: 'bg-amber-50 border-amber-300 text-amber-800',
+      textClass: 'text-amber-700',
+      barClass: 'bg-amber-500',
+      icon: 'alert',
+      pdfBg: [255, 251, 235],
+      pdfFg: [217, 119, 6],
+    };
+  }
+
+  return {
+    status: 'limit',
+    label: 'Al límite',
+    detail: `quedan ${absFormatted}`,
+    badgeClass: 'bg-red-50 border-red-300 text-red-700',
+    textClass: 'text-red-700',
+    barClass: 'bg-red-500',
+    icon: 'over',
+    pdfBg: [254, 242, 242],
+    pdfFg: [220, 38, 38],
+  };
 }
 
 /**
@@ -39,15 +189,16 @@ export function calculateMonthWorkdayPace(
 }
 
 /**
- * Evalúa al minuto el consumo de cuota mensual de una empresa (DM-09).
- * Separa horas `cuota` (contra bolsa contratada) de horas `puntual` (extras fuera de bolsa).
+ * Evalúa el consumo de cuota mensual de una empresa aplicando las 7 fases oficiales (DM-09).
+ * Separa horas `cuota` (consumidas a cuota) de horas `puntual` (horas puntuales / extras).
  */
 export function evaluateCompanyQuota(params: {
   monthlyHoursQuota?: number | null;
   cuotaMinutes: number;
   puntualMinutes?: number;
-  expectedPercent: number;
+  expectedPercent?: number;
   isMonthInProgress: boolean;
+  isEndOrClosedMonth?: boolean;
 }): CompanyQuotaEvaluation {
   const quotaHours = Number(params.monthlyHoursQuota) || 0;
   const targetMin = Math.max(0, Math.round(quotaHours * 60));
@@ -56,34 +207,10 @@ export function evaluateCompanyQuota(params: {
   const totalMin = cuotaMin + puntualMin;
   const deltaMin = cuotaMin - targetMin;
   const percent = targetMin > 0 ? (cuotaMin / targetMin) * 100 : 0;
-  const onPace = params.isMonthInProgress && percent >= params.expectedPercent - 10;
-  const absDelta = formatMinutes(Math.abs(deltaMin));
-
-  let status: QuotaHealthStatus;
-  let statusLabel: string;
-  let deltaLabel: string;
-
-  if (deltaMin > 0) {
-    status = 'over';
-    statusLabel = 'PASADOS DE CUOTA';
-    deltaLabel = `+${absDelta}`;
-  } else if (deltaMin === 0) {
-    status = 'exact';
-    statusLabel = 'CUOTA CUMPLIDA';
-    deltaLabel = '0m';
-  } else if (!onPace) {
-    status = 'behind';
-    statusLabel = params.isMonthInProgress ? 'RETRASADA EN RITMO' : 'CUOTA INCOMPLETA';
-    deltaLabel = `faltan ${absDelta}`;
-  } else if (percent >= 85) {
-    status = 'limit';
-    statusLabel = 'AL LÍMITE (>=85%)';
-    deltaLabel = `quedan ${absDelta}`;
-  } else {
-    status = 'on_pace';
-    statusLabel = 'EN RITMO';
-    deltaLabel = `quedan ${absDelta}`;
-  }
+  const onPace =
+    params.isMonthInProgress && percent >= (params.expectedPercent ?? 0) - 10;
+  const isEndOrClosedMonth = params.isEndOrClosedMonth ?? !params.isMonthInProgress;
+  const phase = getQuotaPhaseInfo(percent, deltaMin, isEndOrClosedMonth);
 
   return {
     targetMin,
@@ -93,9 +220,10 @@ export function evaluateCompanyQuota(params: {
     deltaMin,
     percent,
     onPace,
-    status,
-    statusLabel,
-    deltaLabel,
+    status: phase.status,
+    statusLabel: phase.label,
+    deltaLabel: phase.detail,
+    phase,
   };
 }
 
@@ -107,9 +235,13 @@ export interface MonthlyQuotasSummary {
   totalMinutes: number;
   cuotaMinutes: number;
   puntualMinutes: number;
-  faltanCount: number;
-  sobranCount: number;
-  exactoCount: number;
+  overCount: number;
+  exactCount: number;
+  perfectCount: number;
+  inProgressCount: number;
+  onPaceCount: number;
+  alertCount: number;
+  limitCount: number;
   quotasBreakdown: MonthlyQuotaCompanyBreakdown[];
 }
 
@@ -121,6 +253,7 @@ export function computeMonthlyQuotasSummary(params: {
   monthEntries: Array<Pick<TimeEntry, 'company_id' | 'duration_minutes' | 'compute_type'>>;
   expectedPercent: number;
   isMonthInProgress: boolean;
+  isEndOrClosedMonth?: boolean;
 }): MonthlyQuotasSummary {
   let totalMinutes = 0;
   let cuotaMinutes = 0;
@@ -141,9 +274,13 @@ export function computeMonthlyQuotasSummary(params: {
     byCompany.set(e.company_id, prev);
   }
 
-  let faltanCount = 0;
-  let sobranCount = 0;
-  let exactoCount = 0;
+  let overCount = 0;
+  let exactCount = 0;
+  let perfectCount = 0;
+  let inProgressCount = 0;
+  let onPaceCount = 0;
+  let alertCount = 0;
+  let limitCount = 0;
 
   const cuotaCompanies = params.companies.filter((c) => c.client_type === 'cuota');
   const quotasBreakdown: MonthlyQuotaCompanyBreakdown[] = cuotaCompanies.map((company) => {
@@ -154,11 +291,32 @@ export function computeMonthlyQuotasSummary(params: {
       puntualMinutes: sums.puntual,
       expectedPercent: params.expectedPercent,
       isMonthInProgress: params.isMonthInProgress,
+      isEndOrClosedMonth: params.isEndOrClosedMonth,
     });
 
-    if (evalRes.deltaMin < 0 && !evalRes.onPace) faltanCount++;
-    else if (evalRes.deltaMin > 0) sobranCount++;
-    else if (evalRes.deltaMin === 0) exactoCount++;
+    switch (evalRes.status) {
+      case 'over':
+        overCount++;
+        break;
+      case 'exact':
+        exactCount++;
+        break;
+      case 'perfect':
+        perfectCount++;
+        break;
+      case 'in_progress':
+        inProgressCount++;
+        break;
+      case 'on_pace':
+        onPaceCount++;
+        break;
+      case 'alert':
+        alertCount++;
+        break;
+      case 'limit':
+        limitCount++;
+        break;
+    }
 
     return {
       company,
@@ -170,9 +328,13 @@ export function computeMonthlyQuotasSummary(params: {
     totalMinutes,
     cuotaMinutes,
     puntualMinutes,
-    faltanCount,
-    sobranCount,
-    exactoCount,
+    overCount,
+    exactCount,
+    perfectCount,
+    inProgressCount,
+    onPaceCount,
+    alertCount,
+    limitCount,
     quotasBreakdown,
   };
 }

@@ -52,14 +52,14 @@ export async function getCoordinatorRecipients(): Promise<CoordinatorRecipient[]
       });
   }
 
-  // 2. Consultar perfiles en Supabase con rol 'coordinator' o 'admin'
+  // 2. Consultar perfiles en Supabase con rol 'coordinator' o 'superadmin'
   try {
     const supabase = createDataSupabaseClient();
     const { data: profiles, error } = supabase
       ? await supabase
           .from('profiles')
           .select('id, email, full_name, role, status')
-          .in('role', ['coordinator', 'admin'])
+          .in('role', ['coordinator', 'superadmin'])
           .eq('status', 'active')
       : { data: null, error: null };
 
@@ -649,12 +649,12 @@ export interface WeeklyQuotaSummaryItem {
   consumedFormatted: string;
   percentDone: number;
   deltaFormatted: string;
-  severity: 'over' | 'limit' | 'behind';
+  severity: 'over' | 'limit' | 'alert';
   statusLabel: string;
 }
 
 /**
- * Maquetación HTML corporativa "La Abuela" para el resumen semanal de cuotas críticas (DM-01 + DM-13).
+ * Maquetación HTML corporativa "La Abuela" para el resumen semanal de cuotas (DM-01 + DM-13).
  */
 export function generateWeeklyQuotaSummaryEmailHtml(params: {
   monthLabel: string;
@@ -664,7 +664,7 @@ export function generateWeeklyQuotaSummaryEmailHtml(params: {
 }): { html: string; text: string } {
   const overCount = params.criticalItems.filter((i) => i.severity === 'over').length;
   const limitCount = params.criticalItems.filter((i) => i.severity === 'limit').length;
-  const behindCount = params.criticalItems.filter((i) => i.severity === 'behind').length;
+  const alertCount = params.criticalItems.filter((i) => i.severity === 'alert').length;
   const expectedRounded = Math.round(params.expectedPercent);
 
   const rowsHtml = params.criticalItems
@@ -674,8 +674,8 @@ export function generateWeeklyQuotaSummaryEmailHtml(params: {
         item.severity === 'over'
           ? '#DC2626'
           : item.severity === 'limit'
-          ? '#D97706'
-          : '#8E0E75';
+          ? '#EA580C'
+          : '#D97706';
 
       return `
         <tr style="border-bottom: 1px solid #E5E7EB;">
@@ -732,16 +732,16 @@ export function generateWeeklyQuotaSummaryEmailHtml(params: {
               <table width="100%" cellpadding="0" cellspacing="0">
                 <tr>
                   <td align="center" style="padding: 8px; border-right: 1px solid #E5E7EB;">
-                    <div style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: #DC2626;">Pasados</div>
+                    <div style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: #DC2626;">PASADOS</div>
                     <div style="font-size: 22px; font-weight: 900; color: #DC2626; margin-top: 4px;">${overCount}</div>
                   </td>
                   <td align="center" style="padding: 8px; border-right: 1px solid #E5E7EB;">
-                    <div style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: #D97706;">Al L&iacute;mite (&ge;85%)</div>
-                    <div style="font-size: 22px; font-weight: 900; color: #D97706; margin-top: 4px;">${limitCount}</div>
+                    <div style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: #EA580C;">Al L&iacute;mite (70-99%)</div>
+                    <div style="font-size: 22px; font-weight: 900; color: #EA580C; margin-top: 4px;">${limitCount}</div>
                   </td>
                   <td align="center" style="padding: 8px;">
-                    <div style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: #8E0E75;">Retrasadas</div>
-                    <div style="font-size: 22px; font-weight: 900; color: #8E0E75; margin-top: 4px;">${behindCount}</div>
+                    <div style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: #D97706;">Alerta (40-69%)</div>
+                    <div style="font-size: 22px; font-weight: 900; color: #D97706; margin-top: 4px;">${alertCount}</div>
                   </td>
                 </tr>
               </table>
@@ -752,14 +752,14 @@ export function generateWeeklyQuotaSummaryEmailHtml(params: {
             <td style="padding: 24px 28px;">
               ${
                 params.criticalItems.length === 0
-                  ? '<div style="padding: 24px; background-color: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 12px; text-align: center; color: #065F46; font-weight: 700; font-size: 13px;">Todas las empresas en cuota se mantienen dentro del ritmo esperado sin bolsas pasadas.</div>'
+                  ? '<div style="padding: 24px; background-color: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 12px; text-align: center; color: #065F46; font-weight: 700; font-size: 13px;">Todas las empresas en cuota se mantienen en estado En proceso o En ritmo sin clientes PASADOS.</div>'
                   : `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; width: 100%; border: 1px solid #E5E7EB; border-radius: 8px; overflow: hidden;">
                       <thead>
                         <tr style="background-color: #F8F6FC; border-bottom: 2px solid #D8CFF0; text-align: left;">
                           <th style="padding: 10px 14px; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #4B5563;">Empresa</th>
-                          <th style="padding: 10px 14px; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #4B5563; text-align: center;">Cuota</th>
-                          <th style="padding: 10px 14px; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #4B5563; text-align: center;">Consumido</th>
-                          <th style="padding: 10px 14px; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #4B5563; text-align: center;">Balance</th>
+                          <th style="padding: 10px 14px; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #4B5563; text-align: center;">Cuota pactada</th>
+                          <th style="padding: 10px 14px; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #4B5563; text-align: center;">Consumidas a cuota</th>
+                          <th style="padding: 10px 14px; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #4B5563; text-align: center;">Detalle</th>
                           <th style="padding: 10px 14px; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #4B5563; text-align: center;">Estado</th>
                         </tr>
                       </thead>
@@ -783,8 +783,8 @@ export function generateWeeklyQuotaSummaryEmailHtml(params: {
   `.trim();
 
   const textLines = [
-    `RESUMEN SEMANAL DE CUOTAS CRÍTICAS - ${params.monthLabel}`,
-    `Ritmo esperado: ${expectedRounded}% | Pasados: ${overCount} | Al límite: ${limitCount} | Retrasadas: ${behindCount}`,
+    `RESUMEN SEMANAL DE CUOTAS - ${params.monthLabel}`,
+    `Ritmo esperado: ${expectedRounded}% | PASADOS: ${overCount} | Al límite: ${limitCount} | Alerta: ${alertCount}`,
     '',
     ...params.criticalItems.map(
       (i) =>

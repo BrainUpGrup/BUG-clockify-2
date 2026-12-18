@@ -69,7 +69,7 @@ export function EmployeeStatsView({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="p-4 rounded-xl bg-[#F8F6FC] border border-[#D8CFF0]">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#4A4A4A] block">
-              Total Horas Registradas
+              Trabajo General Total
             </span>
             <span className="text-2xl font-extrabold font-mono text-[#8E0E75] tabular-nums mt-1 block">
               {formatMinutes(currentEmployeeStats.totalMin)}
@@ -81,7 +81,7 @@ export function EmployeeStatsView({
 
           <div className="p-4 rounded-xl bg-[#F8F6FC] border border-[#D8CFF0]">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#4A4A4A] block">
-              Dedicación a Clientes Cuota
+              Consumidas a Cuota
             </span>
             <span className="text-2xl font-extrabold font-mono text-[#191654] tabular-nums mt-1 block">
               {formatMinutes(currentEmployeeStats.cuotaMin)}
@@ -96,7 +96,7 @@ export function EmployeeStatsView({
 
           <div className="p-4 rounded-xl bg-[#F8F6FC] border border-[#D8CFF0]">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#4A4A4A] block">
-              Dedicación a Trabajos Puntuales
+              Horas Puntuales / Extras
             </span>
             <span className="text-2xl font-extrabold font-mono text-[#8E0E75] tabular-nums mt-1 block">
               {formatMinutes(currentEmployeeStats.puntualMin)}
@@ -196,7 +196,7 @@ export function EmployeeStatsView({
                             : 'bg-[#191654]/10 text-[#191654] border-[#191654]/30'
                         }`}
                       >
-                        {e.compute_type === 'cuota' ? 'Horas de Cuota' : 'Puntual'}
+                        {e.compute_type === 'cuota' ? 'Horas de Cuota' : 'Puntual / Extra'}
                       </span>
                     </td>
                     <td className="px-6 py-3.5 text-[#4A4A4A]">

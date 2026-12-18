@@ -1,7 +1,7 @@
 import crypto from 'crypto';
-import { isManagerRole } from '@/lib/api-auth';
+import { isExecutiveRole, isManagerRole } from '@/lib/api-auth';
 
-export type RealtimeSignalKind = 'chat' | 'storage' | 'timer';
+export type RealtimeSignalKind = 'chat' | 'storage' | 'timer' | 'executive';
 
 export interface RealtimeSignalPayload {
   kind: RealtimeSignalKind;
@@ -74,6 +74,10 @@ export function getTimerRealtimeTopic(userId: string): string {
   return deriveOpaqueTopic('rt_timer', `brainup:timer:user:${userId}`);
 }
 
+export function getExecutiveRadarRealtimeTopic(): string {
+  return deriveOpaqueTopic('rt_exec_radar', 'brainup:executive:radar:v1');
+}
+
 export function getRealtimeTopicsForUser(userId: string, role?: string | null) {
   const storageTopics = [
     getUserStorageRealtimeTopic(userId),
@@ -88,6 +92,7 @@ export function getRealtimeTopicsForUser(userId: string, role?: string | null) {
     chatTopic: getChatRealtimeTopic(),
     storageTopics,
     timerTopic: getTimerRealtimeTopic(userId),
+    executiveTopic: isExecutiveRole(role) ? getExecutiveRadarRealtimeTopic() : null,
   };
 }
 
@@ -179,10 +184,13 @@ export async function emitTimerRealtimeSignal(params: {
   action: 'started' | 'updated' | 'stopped';
 }): Promise<void> {
   if (!params.userId) return;
-  await sendRealtimeBroadcast([getTimerRealtimeTopic(params.userId)], {
-    kind: 'timer',
-    action: params.action,
-    deviceId: params.deviceId,
-    ts: Date.now(),
-  });
+  await sendRealtimeBroadcast(
+    [getTimerRealtimeTopic(params.userId), getExecutiveRadarRealtimeTopic()],
+    {
+      kind: 'timer',
+      action: params.action,
+      deviceId: params.deviceId,
+      ts: Date.now(),
+    }
+  );
 }

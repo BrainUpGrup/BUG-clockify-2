@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireActiveUser } from '@/lib/api-auth';
+import { isManagerRole, requireActiveUser } from '@/lib/api-auth';
 import { 
   getGmailConfigStatus, 
   getCoordinatorRecipients, 
@@ -47,10 +47,10 @@ export async function POST(req: NextRequest) {
   const { user, profile, errorResponse } = await requireActiveUser(req);
   if (errorResponse) return errorResponse;
 
-  // Verificación estricta de rol: solo coordinadores o administradores pueden disparar avisos
-  if (profile?.role !== 'coordinator' && profile?.role !== 'admin') {
+  // Verificación estricta de rol: solo coordinadores o Superadmin pueden disparar avisos operativos
+  if (!isManagerRole(profile?.role)) {
     return NextResponse.json(
-      { error: 'Acceso denegado. Solo los coordinadores pueden enviar notificaciones al equipo.' },
+      { error: 'Acceso denegado. Solo Coordinación o Superadmin pueden enviar notificaciones al equipo.' },
       { status: 403 }
     );
   }

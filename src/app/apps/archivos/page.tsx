@@ -33,7 +33,7 @@ const EmployeeUploaderView = dynamic(
 
 export default function ArchivosHubPage() {
   const { user, isLoading } = useAuth();
-  const isManager = user?.role === 'coordinator' || user?.role === 'admin';
+  const isManager = user?.role === 'coordinator' || user?.role === 'superadmin';
   const [previewEmployeeView, setPreviewEmployeeView] = useState<boolean>(false);
 
   if (isLoading) {

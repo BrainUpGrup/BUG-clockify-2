@@ -19,7 +19,8 @@ export function sanitizeAppIdList(input: unknown): string[] | null {
 
 /**
  * Resuelve en el servidor las aplicaciones del Hub autorizadas para un usuario.
- * - Admin / Coordinator: acceso completo garantizado por gobernanza.
+ * - Superadmin / Coordinator: acceso completo garantizado por gobernanza.
+ * - Admin (Amo de llaves): sin acceso a aplicaciones operativas del Hub (limitado a cuentas y claves).
  * - Employee: consulta `public.user_hub_preferences.allowed_apps` en Supabase
  *   (fallback seguro a `DEFAULT_EMPLOYEE_APPS` si aún no tiene fila o tabla).
  */
@@ -27,6 +28,10 @@ export async function getEffectiveAllowedAppsForUser(
   userId: string,
   role: string
 ): Promise<string[]> {
+  if (role === 'admin') {
+    return [];
+  }
+
   if (isManagerRole(role)) {
     return BRAIN_UP_HUB_APPS.map((a) => a.id);
   }
@@ -68,6 +73,21 @@ export async function requireHubAppAccess(
   const auth = await requireActiveUser(req);
   if (auth.errorResponse || !auth.profile) {
     return auth;
+  }
+
+  if (auth.profile.role === 'admin') {
+    return {
+      user: auth.user,
+      profile: auth.profile,
+      errorResponse: NextResponse.json(
+        {
+          error: 'El rol Admin (Amo de llaves) está limitado a la gestión de cuentas y claves.',
+          code: 'HUB_APP_FORBIDDEN',
+          appId,
+        },
+        { status: 403 }
+      ),
+    };
   }
 
   if (isManagerRole(auth.profile.role)) {

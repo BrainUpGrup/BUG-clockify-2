@@ -44,8 +44,8 @@ const VALID_PRESETS = new Set<ExpiryPreset>(['24h', '7d', '1m', 'indefinite']);
 export async function POST(req: NextRequest) {
   const auth = await requireRole(
     req,
-    ['coordinator', 'admin'],
-    'Solo la Project Manager o Dirección puede publicar archivos hacia el Área de Clientes.'
+    ['coordinator', 'superadmin'],
+    'Solo la Project Manager o Superadmin puede publicar archivos hacia el Área de Clientes.'
   );
   if (auth.errorResponse || !auth.profile) return auth.errorResponse!;
 

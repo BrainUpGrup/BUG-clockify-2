@@ -556,10 +556,12 @@ export default function ProfilePage() {
               <span className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#8E0E75] bg-[#F8F6FC] px-2.5 py-0.5 rounded-full border border-[#D8CFF0]">
                 <ShieldCheck className="h-3 w-3" />
                 <span>
-                  {role === 'admin'
-                    ? 'Super Administrador'
+                  {role === 'superadmin'
+                    ? 'Superadmin'
+                    : role === 'admin'
+                    ? 'Admin · Amo de llaves'
                     : role === 'coordinator'
-                    ? 'Coordinadora & Empleada'
+                    ? 'Coordinador/a'
                     : 'Empleado / Trabajador'}
                 </span>
               </span>

@@ -113,10 +113,10 @@ describe('Hosting Control (alertas, semilla servidor, cola offline) y Auth Sessi
   });
 
   it('siembra los 153 servicios iniciales desde el servidor en GET /api/data/hosting si la tabla está vacía', async () => {
-    const adminToken = await signSessionToken({
+    const superAdminToken = await signSessionToken({
       id: '33333333-3333-4333-8333-333333333333',
-      email: 'admin@brainupgrup.com',
-      role: 'admin',
+      email: 'desarrollo@brainupgrup.com',
+      role: 'superadmin',
       status: 'active',
     });
 
@@ -132,7 +132,7 @@ describe('Hosting Control (alertas, semilla servidor, cola offline) y Auth Sessi
     }) as typeof fetch;
 
     const req = new NextRequest('http://localhost/api/data/hosting', {
-      headers: { cookie: `${SESSION_COOKIE_NAME}=${adminToken}` },
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${superAdminToken}` },
     });
     const res = await hostingRoute.GET(req);
     assert.equal(res.status, 200);

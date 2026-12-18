@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createDataSupabaseClient, createServerSupabaseClient } from '@/lib/supabase/server';
 import { verifySessionToken, SESSION_COOKIE_NAME } from '@/lib/auth/session';
+import { normalizeUserRole } from '@/lib/admin-identity';
+import type { UserRole } from '@/types/database';
 
 export interface AuthenticatedUserResult {
   user: { id: string; email?: string } | null;
-  profile: { id: string; role: string; status: string; full_name?: string } | null;
+  profile: { id: string; role: UserRole; status: string; full_name?: string } | null;
   errorResponse: NextResponse | null;
 }
 
@@ -20,7 +22,12 @@ export async function requireActiveUser(req?: NextRequest): Promise<Authenticate
   if (isMockEnv && process.env.NODE_ENV !== 'production') {
     return {
       user: { id: '00000000-0000-0000-0000-000000000001', email: 'demo@brainupgrup.com' },
-      profile: { id: '00000000-0000-0000-0000-000000000001', role: 'admin', status: 'active', full_name: 'Demo Admin' },
+      profile: {
+        id: '00000000-0000-0000-0000-000000000001',
+        role: 'superadmin',
+        status: 'active',
+        full_name: 'Demo Superadmin',
+      },
       errorResponse: null,
     };
   }
@@ -35,7 +42,7 @@ export async function requireActiveUser(req?: NextRequest): Promise<Authenticate
           user: { id: verified.id, email: verified.email },
           profile: {
             id: verified.id,
-            role: verified.role,
+            role: normalizeUserRole(verified.role, verified.email),
             status: verified.status,
             full_name: verified.email.split('@')[0],
           },
@@ -108,7 +115,10 @@ export async function requireActiveUser(req?: NextRequest): Promise<Authenticate
 
     return {
       user,
-      profile,
+      profile: {
+        ...profile,
+        role: normalizeUserRole(profile.role, user.email),
+      },
       errorResponse: null,
     };
   } catch (err: any) {
@@ -123,19 +133,45 @@ export async function requireActiveUser(req?: NextRequest): Promise<Authenticate
   }
 }
 
+/**
+ * Superadmin (Admin Supremo): acceso total sin restricciones a todas las capas del sistema.
+ */
+export function isSuperAdminRole(role?: string | null): boolean {
+  return role === 'superadmin';
+}
+
+/**
+ * Panel de Administración / Amo de llaves: `admin` (claves, cuentas, auditoría) y `superadmin`.
+ */
+export function isAdminPanelRole(role?: string | null): boolean {
+  return role === 'admin' || role === 'superadmin';
+}
+
+/**
+ * Gestión Operativa y Coordinación (empresas, horas globales, HUB, archivos, hosting, Slack):
+ * exclusivamente `coordinator` y `superadmin`. `admin` (Amo de llaves) queda aislado de datos operativos.
+ */
 export function isManagerRole(role?: string | null): boolean {
-  return role === 'coordinator' || role === 'admin';
+  return role === 'coordinator' || role === 'superadmin';
+}
+
+/**
+ * Torre de Control / Radar Ejecutivo (`/dashboard/executive` y `/api/executive/*`):
+ * exclusivo de `superadmin` (Admin Supremo).
+ */
+export function isExecutiveRole(role?: string | null): boolean {
+  return role === 'superadmin';
 }
 
 export async function requireRole(
   req: NextRequest,
-  allowedRoles: Array<'admin' | 'coordinator' | 'employee'>,
+  allowedRoles: Array<UserRole>,
   deniedMessage = 'Acceso restringido. No dispones de permisos suficientes.'
 ): Promise<AuthenticatedUserResult> {
   const auth = await requireActiveUser(req);
   if (auth.errorResponse || !auth.profile) return auth;
 
-  if (!allowedRoles.includes(auth.profile.role as 'admin' | 'coordinator' | 'employee')) {
+  if (!allowedRoles.includes(auth.profile.role)) {
     return {
       user: auth.user,
       profile: auth.profile,
@@ -145,4 +181,3 @@ export async function requireRole(
 
   return auth;
 }
-

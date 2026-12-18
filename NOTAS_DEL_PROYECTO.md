@@ -1,7 +1,7 @@
 # NOTAS DEL PROYECTO • Brain Up Hub / Clockify
 
 **Guía Viva para el Usuario Final (Brain Up Grup)**  
-*Última actualización estructural: 2026-12-02*
+*Última actualización estructural: 2026-12-17*
 
 > **Nota de mantenimiento para el equipo técnico / agentes:**  
 > Este documento debe actualizarse obligatoriamente cada vez que se realice un **cambio estructural** en el proyecto (nuevos módulos, cambios de flujo entre pantallas, nuevos roles o permisos, cambios en cómo se registran datos o reorganización de apartados). Debe mantenerse siempre redactado en lenguaje sencillo, claro y útil para cualquier persona del equipo sin conocimientos técnicos, y **sin emojis** (DM-01).
@@ -27,19 +27,23 @@
 
 Al iniciar sesión se llega al **Hub**, que es la pantalla de entrada con todas las herramientas disponibles. Cada usuario puede marcar sus herramientas favoritas con una estrella para encontrarlas antes —guardadas en la nube para verlas igual desde cualquier ordenador—, revisar su **Centro de Notificaciones** sincronizado y gestionar su foto y datos básicos en **Mi Perfil**.
 
-Existen **3 niveles de acceso**:
+Existen **4 niveles de acceso** organizados en pirámide:
 
-1. **Trabajador / Empleado**
-   - Solo puede entrar cuando la coordinadora ha aceptado su solicitud de registro.
-   - Registra sus propias horas y usa las herramientas del Hub que la coordinadora le haya activado.
+1. **Empleado / Trabajador**
+   - Solo puede entrar cuando coordinación o administración ha activado su cuenta.
+   - Registra sus propias horas y usa las herramientas del Hub que coordinación le haya activado.
    - Nunca ve el rendimiento económico, las claves ni el registro de horas de otros compañeros.
 
-2. **Coordinadora (Doble papel automático)**
-   - Conserva su vista personal de **Trabajadora** para seguir fichando sus propias horas como cualquier miembro del equipo.
-   - Además, accede al **Panel de Coordinación**, desde donde supervisa las horas de toda la agencia, aprueba o rechaza nuevas cuentas, gestiona clientes, revisa entregables, decide qué herramientas ve cada trabajador y genera informes para clientes.
+2. **Coordinador / Coordinadora (Doble papel automático)**
+   - Conserva su vista personal de **Trabajador** para seguir fichando sus propias horas como cualquier miembro del equipo.
+   - Además, accede al **Panel de Coordinación**, desde donde supervisa las horas de toda la agencia, aprueba o rechaza nuevas cuentas de empleados, gestiona clientes, revisa entregables, decide qué herramientas ve cada trabajador y genera informes para clientes.
 
-3. **Administrador General (Super Admin)**
-   - Tiene el control técnico superior: crea cuentas directas, asigna contraseñas temporales si alguien olvida la suya, modifica roles entre usuarios y consulta el registro histórico de seguridad.
+3. **Admin — Amo de llaves (`/dashboard/admin`)**
+   - Rol dedicado exclusivamente a la gestión de accesos, cuentas y contraseñas: da de alta empleados y coordinadores, asigna contraseñas directas o claves temporales de un solo uso (OTP), activa/desactiva cuentas y consulta la auditoría y el estado técnico del sistema.
+   - Por seguridad y separación de funciones, **no tiene acceso** a la Torre de Control / Radar, al Panel de Coordinación ni a los datos operativos de empresas, horas, chat, calendario, hosting o archivos, y tampoco puede modificar cuentas de nivel Admin ni Superadmin.
+
+4. **Superadmin — Administrador Supremo**
+   - Tiene acceso total y sin restricciones a **todos los apartados de la plataforma**: la **Torre de Control / Radar (`/dashboard/executive`)** (exclusiva de Superadmin), el **Panel de Coordinación (`/dashboard/coordinator`)**, el **Panel Admin de Claves y Cuentas (`/dashboard/admin`)**, el **Hub** y todas las herramientas operativas.
 
 ### Cómo entra una persona nueva al equipo
 1. La coordinadora copia y envía el **enlace oficial de invitación** de registro (`/register`).
@@ -75,10 +79,11 @@ Es el apartado diario para imputar el tiempo trabajado por cliente.
 Es el centro de control para dirección y coordinación.
 
 - **Control al milímetro de Clientes Cuota vs. Puntuales:**
-  - Para clientes con cuota mensual fija (ej. 15h/mes), calcula automáticamente la diferencia respecto a lo pactado:
-    - **"Horas faltantes: Xh Ym"** (aviso en color ámbar cuando aún faltan horas por cubrir).
-    - **"Horas sobrantes: Xh Ym"** (aviso en color ciruela cuando se ha superado la cuota).
-    - **"Cuota cumplida al milímetro"** (en verde cuando cuadra exacto).
+  - Para clientes con cuota mensual fija (ej. 15h/mes), muestra siempre el estado unificado en 7 fases claras con el mismo vocabulario en toda la aplicación (`Cuota pactada`, `Consumidas a cuota`, `Horas Puntuales / Extras` y `Trabajo general total`):
+    - **"En proceso · quedan Xh Ym"** / **"En ritmo · quedan Xh Ym"** / **"Alerta · quedan Xh Ym"** / **"Al límite · quedan Xh Ym"** durante el transcurso del mes.
+    - **"Perfecto · ahorro Xh Ym"** cuando el mes se cierra por debajo de lo pactado.
+    - **"Cuota cumplida · 100% exacto"** cuando cuadra exacto al minuto.
+    - **"PASADOS · +Xh Ym"** cuando se supera la cuota pactada.
   - Para clientes puntuales, registra todas las horas bajo demanda sin bolsa mensual.
 - **3 vistas de lectura para analizar el mes:**
   1. **General:** visión global de toda la agencia, reparto entre cuota y puntual y estado de cada empresa.
@@ -142,6 +147,17 @@ Sistema completo de entrega de archivos conectado al Google Drive corporativo de
 
 ### 3.7. Brain Subtitles *(Pausado temporalmente)*
 Módulo integrado para generar subtítulos automáticos de vídeos médicos o corporativos. Se mantiene visible en el Hub en estado de **Mantenimiento / Pausado** de forma intencionada para evitar consumos mientras no haya proyectos continuos de subtitulado.
+
+---
+
+### 3.8. Torre de Control — Panel Ejecutivo y Radar en Vivo (`/dashboard/executive`)
+Espacio visual de supervisión rápida exclusivo para **Superadmin**:
+
+- **Radar en Vivo:** muestra en tiempo real qué compañeros tienen el cronómetro en marcha, en qué cliente, en qué tarea y cuánto tiempo llevan contando, actualizado automáticamente sin recargar la página.
+- **Empresas Desatendidas:** identifica qué clientes llevan **7, 15 o 30 días** sin actividad registrada, destacando primero los clientes con cuota mensual activa y los marcados en seguimiento.
+- **Semáforo de Cuotas y Tendencia Mensual:** gráfico visual de salud de cartera con las 7 fases oficiales de cuota, comparativa del mes actual frente al anterior y ranking real de **Clientes con Más Horas** segmentable en desplegable por **General**, **Cuota** o **Puntual** (del Top 1 al Top 10 real, sin clientes ficticios).
+- **Alertas Transversales del Ecosistema:** resume en un único lugar hostings próximos a caducar, entregas pendientes en Brain Storage y tareas vencidas de Brain Schedule.
+- **Acciones Rápidas:** permite marcar cualquier empresa en **Seguimiento prioritario** con nota interna y enviar **Avisos a Coordinación** que llegan directamente a las notificaciones de las coordinadoras activas.
 
 ---
 

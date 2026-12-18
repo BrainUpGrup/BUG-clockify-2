@@ -2,15 +2,18 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
-import { confirmDialog, flagAccessDenied, friendlyError, notify } from '@/lib/feedback';
+import { confirmDialog, flagAccessDenied, notify } from '@/lib/feedback';
 import { MOCK_PROFILES } from '@/lib/mock-data';
 import type { Profile, ProfileStatus, UserRole } from '@/types/database';
-import { isSuperAdminEmail, SUPER_ADMIN_EMAIL } from '@/lib/admin-identity';
+import { isSuperAdminEmail, normalizeUserRole, SUPER_ADMIN_EMAIL } from '@/lib/admin-identity';
 import {
   Activity,
   Briefcase,
+  Key,
+  Radar,
   RefreshCw,
   Server,
   Shield,
@@ -53,7 +56,7 @@ const AdminOtpResetModal = dynamic(
   { ssr: false }
 );
 
-export default function SuperAdminDashboardPage() {
+export default function AdminDashboardPage() {
   const router = useRouter();
   const { user, isLoading: authLoading, isSupabaseConnected } = useAuth();
 
@@ -69,16 +72,21 @@ export default function SuperAdminDashboardPage() {
   const [resetModalData, setResetModalData] = useState<OtpResetModalData | null>(null);
   const [isResettingId, setIsResettingId] = useState<string | null>(null);
 
+  const isCallerSuperAdmin = Boolean(
+    user && (user.role === 'superadmin' || isSuperAdminEmail(user.email))
+  );
+  const isCallerAllowed = Boolean(user && (user.role === 'admin' || isCallerSuperAdmin));
+
   useEffect(() => {
     if (!authLoading) {
       if (!user) {
         router.replace('/login');
-      } else if (user.role !== 'admin' && !isSuperAdminEmail(user.email)) {
-        flagAccessDenied('La Subcapa Super Admin es exclusiva del Super Administrador.');
+      } else if (!isCallerAllowed) {
+        flagAccessDenied('El Panel de Administración y Claves es exclusivo para Admin (Amo de llaves) y Superadmin.');
         router.replace(user.role === 'coordinator' ? '/dashboard/coordinator' : '/dashboard/employee');
       }
     }
-  }, [user, authLoading, router]);
+  }, [user, authLoading, isCallerAllowed, router]);
 
   // Cargar todos los perfiles de usuario
   const loadProfiles = async () => {
@@ -90,17 +98,11 @@ export default function SuperAdminDashboardPage() {
         const json = await res.json();
 
         if (res.ok && json?.success && Array.isArray(json.profiles)) {
-          // Sanitización estricta: la cuenta maestra Super Admin SIEMPRE es rol 'admin' y NUNCA 'coordinator'
-          const sanitized = (json.profiles as Profile[]).map((p) => {
-            if (isSuperAdminEmail(p.email)) {
-              return {
-                ...p,
-                role: 'admin' as UserRole,
-                status: 'active' as ProfileStatus,
-              };
-            }
-            return p;
-          });
+          const sanitized = (json.profiles as Profile[]).map((p) => ({
+            ...p,
+            role: normalizeUserRole(p.role, p.email),
+            status: isSuperAdminEmail(p.email) ? ('active' as ProfileStatus) : p.status,
+          }));
 
           setProfiles(sanitized);
           setIsLoading(false);
@@ -114,15 +116,14 @@ export default function SuperAdminDashboardPage() {
     // Fallback Local Storage y Mock Data
     let combined = [...MOCK_PROFILES];
 
-    // Incluir cuenta super admin fija si no está
     if (!combined.some((p) => isSuperAdminEmail(p.email))) {
       combined.unshift({
         id: '00000000-0000-0000-0000-000000000001',
-        full_name: 'Super Administrador',
+        full_name: 'Superadmin',
         email: SUPER_ADMIN_EMAIL,
-        role: 'admin',
+        role: 'superadmin',
         status: 'active',
-        department: 'Sistemas & Seguridad',
+        department: 'Dirección & Sistemas',
         created_at: '2026-01-01T00:00:00Z',
       });
     }
@@ -132,12 +133,11 @@ export default function SuperAdminDashboardPage() {
       if (storedPending) {
         const parsed = JSON.parse(storedPending) as Profile[];
         parsed.forEach((p) => {
-          const idx = combined.findIndex((existing) => existing.id === p.id || existing.email.toLowerCase() === p.email.toLowerCase());
-          if (idx >= 0) {
-            combined[idx] = p;
-          } else {
-            combined.push(p);
-          }
+          const idx = combined.findIndex(
+            (existing) => existing.id === p.id || existing.email.toLowerCase() === p.email.toLowerCase()
+          );
+          if (idx >= 0) combined[idx] = p;
+          else combined.push(p);
         });
       }
 
@@ -145,35 +145,32 @@ export default function SuperAdminDashboardPage() {
       if (storedCustom) {
         const parsed = JSON.parse(storedCustom) as Profile[];
         parsed.forEach((p) => {
-          const idx = combined.findIndex((existing) => existing.id === p.id || existing.email.toLowerCase() === p.email.toLowerCase());
-          if (idx >= 0) {
-            combined[idx] = p;
-          } else {
-            combined.push(p);
-          }
+          const idx = combined.findIndex(
+            (existing) => existing.id === p.id || existing.email.toLowerCase() === p.email.toLowerCase()
+          );
+          if (idx >= 0) combined[idx] = p;
+          else combined.push(p);
         });
       }
     } catch (e) {
       console.error('Error leyendo usuarios de localStorage:', e);
     }
 
-    // Asegurar que la cuenta de Super Admin en combined sea estrictamente 'admin'
-    combined = combined.map((p) => {
-      if (isSuperAdminEmail(p.email)) {
-        return { ...p, role: 'admin' as UserRole, status: 'active' as ProfileStatus };
-      }
-      return p;
-    });
+    combined = combined.map((p) => ({
+      ...p,
+      role: normalizeUserRole(p.role, p.email),
+      status: isSuperAdminEmail(p.email) ? ('active' as ProfileStatus) : p.status,
+    }));
 
     setProfiles(combined);
     setIsLoading(false);
   };
 
   useEffect(() => {
-    if (user?.role === 'admin' || isSuperAdminEmail(user?.email)) {
+    if (isCallerAllowed) {
       loadProfiles();
     }
-  }, [user, isSupabaseConnected]);
+  }, [isCallerAllowed, isSupabaseConnected]);
 
   // Cambio rápido de estado (Activar / Reactivar cuenta)
   const handleQuickStatusChange = async (profileId: string, newStatus: ProfileStatus) => {
@@ -184,13 +181,20 @@ export default function SuperAdminDashboardPage() {
 
     if (isSupabaseConnected) {
       try {
-        await fetch('/api/data/profiles', {
+        const res = await fetch('/api/data/profiles', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: profileId, updates: { status: newStatus } }),
         });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          notify(errJson?.error || 'No tienes permisos para cambiar el estado de esta cuenta.', { type: 'error' });
+          return;
+        }
       } catch (e) {
         console.error('Error actualizando estado en servidor:', e);
+        notify('Error de conexión al actualizar estado.', { type: 'error' });
+        return;
       }
     }
 
@@ -213,12 +217,17 @@ export default function SuperAdminDashboardPage() {
     notify(`Estado cambiado a ${newStatus} para ${target.full_name}.`, { type: 'success' });
   };
 
-  // Cambio rápido de rol (Nombrar Coordinador de Turno / Pasar a Empleado)
+  // Cambio rápido de rol respetando jerarquía
   const handleQuickRoleChange = async (profileId: string, newRole: UserRole) => {
     const target = profiles.find((p) => p.id === profileId);
     if (!target) return;
     if (isSuperAdminEmail(target.email)) {
-      notify('La cuenta maestra de Super Administrador no puede cambiar de rol.', { type: 'warning' });
+      notify('La cuenta maestra Superadmin no puede cambiar de rol.', { type: 'warning' });
+      return;
+    }
+
+    if (!isCallerSuperAdmin && (newRole === 'superadmin' || newRole === 'admin')) {
+      notify('El rol Admin (Amo de llaves) solo puede asignar Empleado o Coordinador.', { type: 'warning' });
       return;
     }
 
@@ -226,13 +235,20 @@ export default function SuperAdminDashboardPage() {
 
     if (isSupabaseConnected) {
       try {
-        await fetch('/api/data/profiles', {
+        const res = await fetch('/api/data/profiles', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: profileId, updates: { role: newRole } }),
         });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          notify(errJson?.error || 'No tienes permisos para modificar el rol de esta cuenta.', { type: 'error' });
+          return;
+        }
       } catch (e) {
         console.error('Error actualizando rol en servidor:', e);
+        notify('Error de conexión al actualizar rol.', { type: 'error' });
+        return;
       }
     }
 
@@ -247,14 +263,21 @@ export default function SuperAdminDashboardPage() {
     }
 
     setProfiles((prev) => prev.map((p) => (p.id === profileId ? updated : p)));
-    const roleLabel = newRole === 'coordinator' ? 'Coordinador/a de Turno' : 'Empleado';
+    const roleLabel =
+      newRole === 'superadmin'
+        ? 'Superadmin'
+        : newRole === 'admin'
+        ? 'Admin (Amo de llaves)'
+        : newRole === 'coordinator'
+        ? 'Coordinador/a de Turno'
+        : 'Empleado';
     notify(`Rol actualizado: ${target.full_name} ahora es ${roleLabel}.`, { type: 'success' });
   };
 
   // Eliminar cuenta con confirmación de seguridad
   const handleDeleteUser = async (profileId: string, profileEmail: string) => {
     if (isSuperAdminEmail(profileEmail)) {
-      notify('No es posible eliminar la cuenta principal de Super Administrador.', { type: 'warning' });
+      notify('No es posible eliminar la cuenta principal Superadmin.', { type: 'warning' });
       return;
     }
 
@@ -268,9 +291,16 @@ export default function SuperAdminDashboardPage() {
 
     if (isSupabaseConnected) {
       try {
-        await fetch(`/api/data/profiles?id=${encodeURIComponent(profileId)}`, { method: 'DELETE' });
+        const res = await fetch(`/api/data/profiles?id=${encodeURIComponent(profileId)}`, { method: 'DELETE' });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          notify(errJson?.error || 'No tienes permisos para eliminar esta cuenta.', { type: 'error' });
+          return;
+        }
       } catch (e) {
         console.error('Error al eliminar en servidor:', e);
+        notify('Error de conexión al eliminar cuenta.', { type: 'error' });
+        return;
       }
     }
 
@@ -298,13 +328,13 @@ export default function SuperAdminDashboardPage() {
   // Resetear contraseña de usuario generando clave temporal de un solo uso (OTP)
   const handleResetUserPassword = async (targetProfile: Profile) => {
     if (isSuperAdminEmail(targetProfile.email)) {
-      notify('No se puede resetear la cuenta maestra de Super Administrador con OTP.', { type: 'warning' });
+      notify('No se puede resetear la cuenta maestra Superadmin con OTP.', { type: 'warning' });
       return;
     }
 
     const ok = await confirmDialog({
       title: `Resetear contraseña de ${targetProfile.full_name}`,
-      message: `Se generará una contraseña temporal de un solo uso para ${targetProfile.email} y se configurará en la base de datos como pendiente de reinicio (password_configured = false). En cuanto inicie sesión con esa cuenta se habilitará automáticamente la ventana de reinicio obligatorio.`,
+      message: `Se generará una contraseña temporal de un solo uso para ${targetProfile.email} y se configurará como pendiente de reinicio. Al iniciar sesión se abrirá automáticamente el cambio obligatorio de contraseña.`,
       confirmLabel: 'Generar Clave de un Solo Uso',
       danger: false,
     });
@@ -344,11 +374,10 @@ export default function SuperAdminDashboardPage() {
     }
   };
 
-  // Perfiles filtrados con asignación de rol estricta (Super Admin nunca es coordinador)
+  // Perfiles filtrados
   const filteredProfiles = useMemo(() => {
     return profiles.filter((p) => {
-      const isSuperAdmin = isSuperAdminEmail(p.email);
-      const effectiveRole: UserRole = isSuperAdmin ? 'admin' : p.role;
+      const effectiveRole = normalizeUserRole(p.role, p.email);
 
       const matchesSearch =
         p.full_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -362,55 +391,99 @@ export default function SuperAdminDashboardPage() {
     });
   }, [profiles, searchTerm, roleFilter, statusFilter]);
 
-  // Coordinadores activos de turno (Excluyendo terminantemente al Super Admin)
+  // Coordinadores activos de turno
   const activeCoordinators = useMemo(() => {
-    return profiles.filter((p) => 
-      p.role === 'coordinator' && 
-      (p.status || 'active') === 'active' &&
-      !isSuperAdminEmail(p.email)
+    return profiles.filter(
+      (p) =>
+        p.role === 'coordinator' &&
+        (p.status || 'active') === 'active' &&
+        !isSuperAdminEmail(p.email)
     );
   }, [profiles]);
 
-  // Contadores métricos precisos por rol real
+  // Contadores por los 4 niveles de la pirámide
   const totalCount = profiles.length;
-  const coordinatorsCount = activeCoordinators.length;
-  const employeesCount = profiles.filter((p) => 
-    p.role === 'employee' && 
-    (p.status || 'active') === 'active' &&
-    !isSuperAdminEmail(p.email)
+  const superadminCount = profiles.filter(
+    (p) => (p.role === 'superadmin' || isSuperAdminEmail(p.email)) && (p.status || 'active') === 'active'
   ).length;
-  const adminCount = profiles.filter((p) => 
-    (p.role === 'admin' || isSuperAdminEmail(p.email)) &&
-    (p.status || 'active') === 'active'
+  const adminKeymasterCount = profiles.filter(
+    (p) => p.role === 'admin' && !isSuperAdminEmail(p.email) && (p.status || 'active') === 'active'
+  ).length;
+  const coordinatorsCount = activeCoordinators.length;
+  const employeesCount = profiles.filter(
+    (p) => p.role === 'employee' && (p.status || 'active') === 'active' && !isSuperAdminEmail(p.email)
   ).length;
   const pendingCount = profiles.filter((p) => (p.status || 'active') === 'pending').length;
-
 
   return (
     <div className="flex-1 flex flex-col bg-[#F8F6FC] font-sans w-full">
       <main className="page-transition flex-1 w-full max-w-none px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        
-        {/* Cabecera Principal del Super Admin */}
+        {/* Cabecera Principal */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white border border-[#D8CFF0] p-6 rounded-2xl shadow-xs">
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-xl bg-[#8E0E75]/10 text-[#8E0E75] text-[11px] font-extrabold uppercase tracking-wider border border-[#8E0E75]/20">
-                <ShieldCheck className="h-3.5 w-3.5 text-[#8E0E75]" />
-                SUBCAPA MASTER SUPERADMIN
+            <div className="flex items-center gap-2 flex-wrap">
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-xl text-[11px] font-extrabold uppercase tracking-wider border ${
+                  isCallerSuperAdmin
+                    ? 'bg-gradient-to-r from-[#191654] to-[#8E0E75] text-white border-[#191654]'
+                    : 'bg-amber-50 text-amber-900 border-amber-300'
+                }`}
+              >
+                {isCallerSuperAdmin ? (
+                  <>
+                    <Shield className="h-3.5 w-3.5" />
+                    SUPERADMIN · CONTROL TOTAL
+                  </>
+                ) : (
+                  <>
+                    <Key className="h-3.5 w-3.5" />
+                    ADMIN · AMO DE LLAVES
+                  </>
+                )}
               </span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold text-[#4A4A4A] bg-[#F8F6FC] border border-[#D8CFF0]">
                 {user?.email || SUPER_ADMIN_EMAIL}
               </span>
             </div>
             <h1 className="text-2xl font-extrabold uppercase tracking-tight text-[#292929]">
-              PANEL DE CONTROL <span className="text-[#8E0E75]">SUPER ADMIN</span>
+              {isCallerSuperAdmin ? (
+                <>
+                  PANEL DE <span className="text-[#8E0E75]">ADMINISTRACIÓN Y CLAVES</span>
+                </>
+              ) : (
+                <>
+                  GESTIÓN DE <span className="text-[#8E0E75]">CLAVES Y CUENTAS</span>
+                </>
+              )}
             </h1>
             <p className="text-xs text-[#4A4A4A] font-light max-w-2xl">
-              Control técnico total de IaiaHub: gestión y eliminación de usuarios, configuración directa de contraseñas, coordinación dual para jefes de turno y auditoría en tiempo real.
+              {isCallerSuperAdmin
+                ? 'Control técnico total de IaiaHub: gestión y eliminación de usuarios, asignación de roles, contraseñas directas u OTP y auditoría en tiempo real.'
+                : 'Panel de Amo de llaves: alta de empleados y coordinadores, restablecimiento de contraseñas (OTP o directa), estado de cuentas y auditoría de accesos.'}
             </p>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            {isCallerSuperAdmin && (
+              <>
+                <Link
+                  href="/dashboard/executive"
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#191654] to-[#8E0E75] hover:opacity-95 text-white text-xs font-extrabold uppercase tracking-wider transition-all shadow-sm cursor-pointer"
+                  title="Abrir Torre de Control y Radar en Vivo"
+                >
+                  <Radar className="h-4 w-4" />
+                  <span>Torre de Control</span>
+                </Link>
+                <Link
+                  href="/dashboard/coordinator"
+                  className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#8E0E75]/30 bg-[#8E0E75]/10 hover:bg-[#8E0E75] text-[#8E0E75] hover:text-white text-xs font-extrabold uppercase tracking-wider transition-all cursor-pointer"
+                  title="Abrir Panel de Coordinación"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  <span>Coordinación</span>
+                </Link>
+              </>
+            )}
             <button
               type="button"
               onClick={loadProfiles}
@@ -427,8 +500,8 @@ export default function SuperAdminDashboardPage() {
           </div>
         </div>
 
-        {/* Tarjetas de Métricas Ejecutivas de Cuentas */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Tarjetas de Métricas de Cuentas (Pirámide de 4 Roles) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <div className="bg-white border border-[#D8CFF0] p-4 rounded-2xl shadow-xs flex items-center justify-between">
             <div className="space-y-0.5">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A4A4A]">Total Cuentas</span>
@@ -436,6 +509,26 @@ export default function SuperAdminDashboardPage() {
             </div>
             <div className="p-3 bg-[#F8F6FC] text-[#8E0E75] border border-[#D8CFF0] rounded-lg">
               <Users className="h-5 w-5" />
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#D8CFF0] p-4 rounded-2xl shadow-xs flex items-center justify-between">
+            <div className="space-y-0.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A4A4A]">Superadmin</span>
+              <p className="text-2xl font-extrabold text-[#191654] tabular-nums">{superadminCount}</p>
+            </div>
+            <div className="p-3 bg-[#191654]/10 text-[#191654] border border-[#191654]/25 rounded-lg">
+              <Shield className="h-5 w-5" />
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#D8CFF0] p-4 rounded-2xl shadow-xs flex items-center justify-between">
+            <div className="space-y-0.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A4A4A]">Admin · Llaves</span>
+              <p className="text-2xl font-extrabold text-amber-800 tabular-nums">{adminKeymasterCount}</p>
+            </div>
+            <div className="p-3 bg-amber-50 text-amber-700 border border-amber-200 rounded-lg">
+              <Key className="h-5 w-5" />
             </div>
           </div>
 
@@ -451,28 +544,18 @@ export default function SuperAdminDashboardPage() {
 
           <div className="bg-white border border-[#D8CFF0] p-4 rounded-2xl shadow-xs flex items-center justify-between">
             <div className="space-y-0.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A4A4A]">Empleados Activos</span>
-              <p className="text-2xl font-extrabold text-blue-700 tabular-nums">{employeesCount}</p>
-            </div>
-            <div className="p-3 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg">
-              <Briefcase className="h-5 w-5" />
-            </div>
-          </div>
-
-          <div className="bg-white border border-[#D8CFF0] p-4 rounded-2xl shadow-xs flex items-center justify-between">
-            <div className="space-y-0.5">
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A4A4A]">Super Admin</span>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A4A4A]">Empleados</span>
                 {pendingCount > 0 && (
                   <span className="px-1.5 py-0.5 rounded-md text-[9px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300">
                     +{pendingCount} en espera
                   </span>
                 )}
               </div>
-              <p className="text-2xl font-extrabold text-[#8E0E75] tabular-nums">{adminCount}</p>
+              <p className="text-2xl font-extrabold text-blue-700 tabular-nums">{employeesCount}</p>
             </div>
-            <div className="p-3 bg-[#8E0E75]/10 text-[#8E0E75] border border-[#8E0E75]/30 rounded-lg">
-              <Shield className="h-5 w-5" />
+            <div className="p-3 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg">
+              <Briefcase className="h-5 w-5" />
             </div>
           </div>
         </div>
@@ -489,7 +572,7 @@ export default function SuperAdminDashboardPage() {
             }`}
           >
             <Users className={`h-4 w-4 ${activeTab === 'users' ? 'text-white' : 'text-[#8E0E75]'}`} />
-            <span>Gestión de Cuentas & Turnos ({filteredProfiles.length})</span>
+            <span>Gestión de Cuentas & Claves ({filteredProfiles.length})</span>
           </button>
 
           <button
@@ -534,10 +617,11 @@ export default function SuperAdminDashboardPage() {
 
         {/* Contenido Dinámico de Pestañas */}
         <div key={activeTab} className="tab-transition space-y-6">
-          
           {activeTab === 'users' && (
             <AdminUsersTab
               isLoading={isLoading}
+              isCallerSuperAdmin={isCallerSuperAdmin}
+              currentUserId={user?.id}
               searchTerm={searchTerm}
               setSearchTerm={setSearchTerm}
               roleFilter={roleFilter}
@@ -566,10 +650,14 @@ export default function SuperAdminDashboardPage() {
           {activeTab === 'create_user' && (
             <AdminCreateUserTab
               isSupabaseConnected={isSupabaseConnected}
+              isCallerSuperAdmin={isCallerSuperAdmin}
               copiedKey={copiedKey}
               handleCopyText={handleCopyText}
               onUserCreated={(newProfile) =>
-                setProfiles((prev) => [newProfile, ...prev.filter((p) => p.email.toLowerCase() !== newProfile.email.toLowerCase())])
+                setProfiles((prev) => [
+                  newProfile,
+                  ...prev.filter((p) => p.email.toLowerCase() !== newProfile.email.toLowerCase()),
+                ])
               }
               preset={createPreset}
             />
@@ -591,6 +679,7 @@ export default function SuperAdminDashboardPage() {
         <AdminEditUserModal
           profile={editingProfile}
           isSupabaseConnected={isSupabaseConnected}
+          isCallerSuperAdmin={isCallerSuperAdmin}
           onClose={() => setEditingProfile(null)}
           onSaved={(updatedProfile) =>
             setProfiles((prev) => prev.map((p) => (p.id === updatedProfile.id ? updatedProfile : p)))

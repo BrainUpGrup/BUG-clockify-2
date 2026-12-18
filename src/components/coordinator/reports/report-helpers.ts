@@ -1,5 +1,14 @@
-import { Company, Profile } from '@/types/database';
-import { formatMinutes } from '@/lib/utils';
+import { Profile } from '@/types/database';
+import {
+  getQuotaPhaseInfo,
+  isQuotaMonthClosedOrLastDay,
+  type MonthlyQuotaCompanyBreakdown,
+  type MonthlyQuotasSummary,
+  type QuotaPhaseInfo,
+} from '@/lib/quota-math';
+
+export { getQuotaPhaseInfo, isQuotaMonthClosedOrLastDay };
+export type { QuotaPhaseInfo };
 
 export function formatDeliverableDate(dateStr: string): {
   label: string;
@@ -32,109 +41,8 @@ export function formatDeliverableDate(dateStr: string): {
   }
 }
 
-export interface QuotaPhaseInfo {
-  label: string;
-  detail: string;
-  badgeClass: string;
-  textClass: string;
-  icon: 'perfect' | 'pace' | 'alert' | 'over';
-}
-
-export function getQuotaPhaseInfo(
-  percent: number,
-  deltaMin: number,
-  isEndOrClosedMonth: boolean
-): QuotaPhaseInfo {
-  const absFormatted = formatMinutes(Math.abs(deltaMin));
-
-  if (deltaMin > 0) {
-    return {
-      label: 'PASADOS',
-      detail: `+${absFormatted}`,
-      badgeClass: 'bg-red-50 border-red-300 text-red-700',
-      textClass: 'text-red-700',
-      icon: 'over',
-    };
-  }
-
-  if (deltaMin === 0) {
-    return {
-      label: 'Cuota cumplida',
-      detail: '100% exacto',
-      badgeClass: 'bg-orange-50 border-orange-300 text-orange-800',
-      textClass: 'text-orange-700',
-      icon: 'alert',
-    };
-  }
-
-  if (isEndOrClosedMonth) {
-    return {
-      label: 'Perfecto',
-      detail: `ahorro ${absFormatted}`,
-      badgeClass: 'bg-emerald-50 border-emerald-300 text-emerald-800',
-      textClass: 'text-emerald-700',
-      icon: 'perfect',
-    };
-  }
-
-  if (percent < 20) {
-    return {
-      label: 'En proceso',
-      detail: `quedan ${absFormatted}`,
-      badgeClass: 'bg-emerald-50 border-emerald-300 text-emerald-800',
-      textClass: 'text-emerald-700',
-      icon: 'perfect',
-    };
-  }
-
-  if (percent < 40) {
-    return {
-      label: 'En ritmo',
-      detail: `quedan ${absFormatted}`,
-      badgeClass: 'bg-lime-50 border-lime-300 text-lime-800',
-      textClass: 'text-lime-700',
-      icon: 'pace',
-    };
-  }
-
-  if (percent < 70) {
-    return {
-      label: 'Alerta',
-      detail: `quedan ${absFormatted}`,
-      badgeClass: 'bg-amber-50 border-amber-300 text-amber-800',
-      textClass: 'text-amber-700',
-      icon: 'alert',
-    };
-  }
-
-  return {
-    label: 'Al límite',
-    detail: `quedan ${absFormatted}`,
-    badgeClass: 'bg-red-50 border-red-300 text-red-700',
-    textClass: 'text-red-700',
-    icon: 'over',
-  };
-}
-
-export interface QuotaBreakdownItem {
-  company: Company;
-  targetMin: number;
-  cuotaMin: number;
-  puntualMin: number;
-  totalMin: number;
-  deltaMin: number;
-  percent: number;
-}
-
-export interface GeneralStatsData {
-  totalMinutes: number;
-  cuotaMinutes: number;
-  puntualMinutes: number;
-  faltanCount: number;
-  sobranCount: number;
-  exactoCount: number;
-  quotasBreakdown: QuotaBreakdownItem[];
-}
+export type QuotaBreakdownItem = MonthlyQuotaCompanyBreakdown;
+export type GeneralStatsData = MonthlyQuotasSummary;
 
 export interface CompanyStatsData {
   cuotaMin: number;

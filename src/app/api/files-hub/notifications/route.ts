@@ -20,7 +20,9 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const role = (profile.role as 'admin' | 'coordinator' | 'employee') || 'employee';
+    const role = isManagerRole(profile.role)
+      ? (profile.role === 'superadmin' ? 'superadmin' : 'coordinator')
+      : 'employee';
     const notifications = await simListNotificationsForUser({
       userId: profile.id,
       role,

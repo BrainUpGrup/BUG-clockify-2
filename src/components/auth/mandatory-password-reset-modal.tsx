@@ -109,7 +109,13 @@ export function MandatoryPasswordResetModal() {
               </p>
             </div>
             <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white border border-[#D8CFF0] text-[#8E0E75]">
-              {user.role === 'coordinator' ? 'Coordinadora' : user.role === 'admin' ? 'Super Admin' : 'Empleado'}
+              {user.role === 'superadmin'
+                ? 'Superadmin'
+                : user.role === 'admin'
+                ? 'Admin · Amo de llaves'
+                : user.role === 'coordinator'
+                ? 'Coordinador/a'
+                : 'Empleado'}
             </span>
           </div>
         </div>

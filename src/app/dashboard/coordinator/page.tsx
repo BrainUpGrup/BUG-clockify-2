@@ -87,21 +87,25 @@ export default function CoordinatorDashboardPage() {
   const [allEntries, setAllEntries] = useState<TimeEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Protección de ruta: Si no hay usuario va a login; si no es coordinadora va a su panel de empleado
+  // Protección de ruta: solo Coordinador o Superadmin; Admin (Amo de llaves) va a su Panel de Claves
   useEffect(() => {
     if (!authLoading) {
       if (!user) {
         router.replace('/login');
-      } else if (user.role !== 'coordinator' && user.role !== 'admin') {
-        flagAccessDenied('El panel de Coordinación es solo para coordinadores. Te hemos llevado a tu registro de horas.');
-        router.replace('/dashboard/employee');
+      } else if (user.role !== 'coordinator' && user.role !== 'superadmin') {
+        flagAccessDenied(
+          user.role === 'admin'
+            ? 'El rol Admin (Amo de llaves) está dedicado a claves y cuentas en el Panel Admin.'
+            : 'El panel de Coordinación es solo para coordinadores y Superadmin. Te hemos llevado a tu registro de horas.'
+        );
+        router.replace(user.role === 'admin' ? '/dashboard/admin' : '/dashboard/employee');
       }
     }
   }, [user, authLoading, router]);
 
   // Cargar todos los datos clasificados por empresa y empleados en paralelo y con caché instantánea
   useEffect(() => {
-    if (!user || (user.role !== 'coordinator' && user.role !== 'admin')) return;
+    if (!user || (user.role !== 'coordinator' && user.role !== 'superadmin')) return;
 
     // 1. Restaurar instantáneamente de caché local para 0ms de espera
     try {
@@ -615,7 +619,7 @@ export default function CoordinatorDashboardPage() {
     }
   };
 
-  if (authLoading || !user || (user.role !== 'coordinator' && user.role !== 'admin')) {
+  if (authLoading || !user || (user.role !== 'coordinator' && user.role !== 'superadmin')) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F4F5F7]">
         <div className="flex flex-col items-center gap-3">
@@ -641,7 +645,7 @@ export default function CoordinatorDashboardPage() {
                 <span>Panel de <span className="text-[#8E0E75]">Coordinación</span></span>
               </h1>
               <p className="text-xs sm:text-sm text-[#4A4A4A] mt-0.5">
-                Control de cuotas al milímetro, estadísticas profesionales, gestión de clientes y altas de usuarios
+                Control de cuotas pactadas, estadísticas profesionales, gestión de clientes y altas de usuarios
               </p>
             </div>
 

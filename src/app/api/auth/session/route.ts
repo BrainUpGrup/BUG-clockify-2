@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createDataSupabaseClient } from '@/lib/supabase/server';
 import { signSessionToken, verifySessionToken, SESSION_COOKIE_NAME } from '@/lib/auth/session';
 import { UserRole, ProfileStatus, Profile } from '@/types/database';
-import { SUPER_ADMIN_EMAIL, isSuperAdminEmail } from '@/lib/admin-identity';
+import { SUPER_ADMIN_EMAIL, isSuperAdminEmail, normalizeUserRole } from '@/lib/admin-identity';
 import {
   checkRateLimit,
   getClientIp,
@@ -22,12 +22,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ authenticated: false });
   }
 
+  const normalizedRole = normalizeUserRole(verified.role, verified.email);
+
   return NextResponse.json({
     authenticated: true,
     user: {
       id: verified.id,
       email: verified.email,
-      role: verified.role,
+      role: normalizedRole,
       status: verified.status,
       department: verified.department,
     },
@@ -69,10 +71,11 @@ export async function POST(req: NextRequest) {
       }
 
       // Re-firmar preservando el rol ya validado (prevención estricta de escalada de privilegios)
+      const safeVerifiedRole = normalizeUserRole(verifiedSession.role, verifiedSession.email);
       const token = await signSessionToken({
         id: verifiedSession.id,
         email: verifiedSession.email,
-        role: verifiedSession.role, // Mantiene el rol legítimo verificado
+        role: safeVerifiedRole, // Mantiene el rol legítimo verificado
         status: verifiedSession.status,
         department: user.department || verifiedSession.department,
       });
@@ -82,7 +85,7 @@ export async function POST(req: NextRequest) {
         user: {
           id: verifiedSession.id,
           email: verifiedSession.email,
-          role: verifiedSession.role,
+          role: safeVerifiedRole,
           status: verifiedSession.status,
         },
       });
@@ -138,8 +141,9 @@ export async function POST(req: NextRequest) {
           p_password: cleanPass,
         });
 
-        if (!rpcErr && rpcRes && rpcRes.success === true && rpcRes.user) {
-          authenticatedProfile = rpcRes.user as Profile;
+        const rpcProfile = rpcRes?.user || rpcRes?.profile;
+        if (!rpcErr && rpcRes && rpcRes.success === true && rpcProfile) {
+          authenticatedProfile = rpcProfile as Profile;
         } else if (rpcRes && rpcRes.error) {
           if (rpcRes.error.includes('PENDIENTE')) {
             return NextResponse.json({ error: rpcRes.error }, { status: 403 });
@@ -183,11 +187,11 @@ export async function POST(req: NextRequest) {
       if (isSuperAdminEmail(cleanEmail) && cleanPass === '123456') {
         authenticatedProfile = {
           id: '8b2a428b-9fb2-4a26-b298-696f8510d770',
-          full_name: 'Super Administrador',
+          full_name: 'Superadmin',
           email: SUPER_ADMIN_EMAIL,
-          role: 'admin',
+          role: 'superadmin',
           status: 'active',
-          department: 'Sistemas & Seguridad',
+          department: 'Sistemas & Dirección',
           created_at: '2026-01-01T00:00:00Z',
         };
       } else if (cleanEmail === 'montse@brainupgrup.com' && cleanPass === 'cordinadora2026') {
@@ -275,8 +279,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const safeRole: UserRole =
-      isSuperAdminEmail(cleanEmail) ? 'admin' : (authenticatedProfile.role || 'employee');
+    const safeRole: UserRole = normalizeUserRole(authenticatedProfile.role, cleanEmail);
 
     // Firmar criptográficamente el token de sesión
     const token = await signSessionToken({

@@ -988,20 +988,20 @@ export async function simMarkBriefingStatus(
 
 export async function simListNotificationsForUser(params: {
   userId: string;
-  role: 'admin' | 'coordinator' | 'employee';
+  role: 'superadmin' | 'admin' | 'coordinator' | 'employee';
 }): Promise<FileNotification[]> {
   const db = await ensureSimulatorInitialized();
-  const isCoordOrAdmin = params.role === 'coordinator' || params.role === 'admin';
+  const isCoordOrSuper = params.role === 'coordinator' || params.role === 'superadmin';
 
   return db.notifications
     .filter((n) => {
       if (n.recipient_user_id && n.recipient_user_id === params.userId) return true;
-      if (isCoordOrAdmin && (n.recipient_role === 'coordinator' || n.recipient_role === 'admin')) {
+      if (isCoordOrSuper && (n.recipient_role === 'coordinator' || n.recipient_role === 'admin')) {
         return true;
       }
       // En modo simulador demo, mostrar notificaciones de demostración de trabajador si no hay ID exacto coincidente
       if (
-        !isCoordOrAdmin &&
+        !isCoordOrSuper &&
         n.recipient_user_id === 'demo-worker-001'
       ) {
         return true;

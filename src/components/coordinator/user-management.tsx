@@ -389,12 +389,27 @@ export function UserManagement({
                       </td>
                       <td className="px-6 py-3.5 text-center">
                         <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold uppercase tracking-wider border ${emp.role === 'coordinator'
-                            ? 'bg-[#8E0E75]/10 text-[#8E0E75] border-[#8E0E75]/30'
-                            : 'bg-slate-100 text-[#4A4A4A] border-slate-200'
-                            }`}
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold uppercase tracking-wider border ${
+                            emp.role === 'superadmin'
+                              ? 'bg-[#191654] text-white border-[#191654]'
+                              : emp.role === 'admin'
+                              ? 'bg-amber-50 text-amber-900 border-amber-300'
+                              : emp.role === 'coordinator'
+                              ? 'bg-[#8E0E75]/10 text-[#8E0E75] border-[#8E0E75]/30'
+                              : 'bg-slate-100 text-[#4A4A4A] border-slate-200'
+                          }`}
                         >
-                          {emp.role === 'coordinator' ? (
+                          {emp.role === 'superadmin' ? (
+                            <>
+                              <ShieldCheck className="h-3 w-3" />
+                              <span>Superadmin</span>
+                            </>
+                          ) : emp.role === 'admin' ? (
+                            <>
+                              <KeyRound className="h-3 w-3" />
+                              <span>Admin · Llaves</span>
+                            </>
+                          ) : emp.role === 'coordinator' ? (
                             <>
                               <ShieldCheck className="h-3 w-3" />
                               <span>Coordinador</span>
@@ -417,16 +432,18 @@ export function UserManagement({
                       </td>
                       <td className="px-6 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenPasswordModal(emp)}
-                            className="p-1.5 rounded-lg border border-[#D8CFF0] bg-white text-[#8E0E75] hover:bg-[#F8F6FC] transition-colors cursor-pointer"
-                            title={`Asignar o cambiar contraseña de acceso para ${emp.full_name}`}
-                          >
-                            <KeyRound className="h-4 w-4" />
-                          </button>
+                          {emp.role === 'employee' && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPasswordModal(emp)}
+                              className="p-1.5 rounded-lg border border-[#D8CFF0] bg-white text-[#8E0E75] hover:bg-[#F8F6FC] transition-colors cursor-pointer"
+                              title={`Asignar o cambiar contraseña de acceso para ${emp.full_name}`}
+                            >
+                              <KeyRound className="h-4 w-4" />
+                            </button>
+                          )}
 
-                          {onDeleteUser && emp.role !== 'coordinator' && (
+                          {onDeleteUser && emp.role === 'employee' && (
                             <button
                               type="button"
                               onClick={async () => {

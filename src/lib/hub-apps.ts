@@ -21,7 +21,7 @@ export const BRAIN_UP_HUB_APPS: HubApp[] = [
     id: 'clockify',
     name: 'Brain Time',
     tagline: 'Control Horario & Cuotas de Clientes',
-    description: 'Imputación precisa de tiempo por cliente, balance de cuotas mensuales al milímetro y generación de informes ejecutivos en PDF.',
+    description: 'Imputación precisa de tiempo por cliente, control de cuotas pactadas y generación de informes ejecutivos en PDF.',
     category: 'operaciones',
     badge: 'Operativa',
     iconName: 'Clock',
@@ -272,14 +272,20 @@ export async function saveUserFavoriteAppsRemote(appIds: string[]): Promise<bool
 
 /**
  * Obtiene las aplicaciones permitidas para un usuario determinado
- * - Admin y Coordinador tienen acceso total por gobernanza técnica.
+ * - Superadmin y Coordinador tienen acceso total por gobernanza técnica.
+ * - Admin (Amo de llaves) se limita a la gestión de cuentas y claves (/dashboard/admin), sin acceso a apps operativas.
  * - Empleados ven exactamente las herramientas asignadas en la matriz por la coordinadora (por defecto 2: Clockify + TaskFlow).
  */
 export function getAuthorizedAppsForUser(user: Profile | null): HubApp[] {
   if (!user) return [];
 
-  // Super Admin y Coordinadores tienen acceso total por gobernanza técnica
-  if (user.role === 'admin' || user.role === 'coordinator') {
+  // Admin (Amo de llaves) no accede a aplicaciones operativas del HUB
+  if (user.role === 'admin') {
+    return [];
+  }
+
+  // Superadmin y Coordinadores tienen acceso total por gobernanza técnica
+  if (user.role === 'superadmin' || user.role === 'coordinator') {
     return BRAIN_UP_HUB_APPS;
   }
 
@@ -297,7 +303,8 @@ export function getAuthorizedAppsForUser(user: Profile | null): HubApp[] {
  */
 export function canUserAccessHubApp(user: Profile | null, appId: string): boolean {
   if (!user) return false;
-  if (user.role === 'admin' || user.role === 'coordinator') return true;
+  if (user.role === 'admin') return false;
+  if (user.role === 'superadmin' || user.role === 'coordinator') return true;
 
   const permissionsMap = getStoredPermissionsMap();
   const allowedIds = permissionsMap[user.id] && Array.isArray(permissionsMap[user.id])

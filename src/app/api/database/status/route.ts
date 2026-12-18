@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createDataSupabaseClient } from '@/lib/supabase/server';
-import { requireActiveUser } from '@/lib/api-auth';
+import { isAdminPanelRole, requireActiveUser } from '@/lib/api-auth';
 
 export async function GET(req: NextRequest) {
   const { profile, errorResponse } = await requireActiveUser(req);
   if (errorResponse) return errorResponse;
 
-  if (profile?.role !== 'admin' && profile?.role !== 'coordinator') {
-    return NextResponse.json({ error: 'Acceso restringido a administradores y coordinadores.' }, { status: 403 });
+  if (!isAdminPanelRole(profile?.role) && profile?.role !== 'coordinator') {
+    return NextResponse.json(
+      { error: 'Acceso restringido a Superadmin, Admin (Amo de llaves) y Coordinadores.' },
+      { status: 403 }
+    );
   }
   const tables = [
     'profiles',

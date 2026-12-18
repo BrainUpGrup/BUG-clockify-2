@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireActiveUser } from '@/lib/api-auth';
+import { isManagerRole, requireActiveUser } from '@/lib/api-auth';
 import { validateUploadedFile } from '@/lib/files-portal/security';
 import { emitStorageRealtimeSignal } from '@/lib/realtime-broadcast';
 import { getSimulatedDriveTree, getStorageDiagnostics } from '@/lib/storage/drive-adapter';
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
 
     await ensureSimulatorInitialized();
 
-    const isCoordOrAdmin = profile.role === 'coordinator' || profile.role === 'admin';
+    const isCoordOrAdmin = isManagerRole(profile.role);
 
     const [allInternalFiles, briefings, portalAccesses] = await Promise.all([
       simListInternalFiles({ companyId, status }),
@@ -179,7 +179,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ ok: false, error: 'Archivo no encontrado.' }, { status: 404 });
     }
 
-    const isCoordOrAdmin = profile.role === 'coordinator' || profile.role === 'admin';
+    const isCoordOrAdmin = isManagerRole(profile.role);
     if (!isCoordOrAdmin && (target.uploaded_by !== profile.id || target.status === 'validated')) {
       return NextResponse.json(
         { ok: false, error: 'No tienes permiso para eliminar un archivo ya validado o de otro compañero.' },

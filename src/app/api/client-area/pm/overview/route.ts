@@ -22,13 +22,13 @@ export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/client-area/pm/overview
- * Vista exclusiva para PM (coordinator) y Admin. Bloqueada a empleados (403).
+ * Vista exclusiva para PM (coordinator) y Superadmin. Bloqueada a empleados y Admin (403).
  */
 export async function GET(req: NextRequest) {
   const auth = await requireRole(
     req,
-    ['coordinator', 'admin'],
-    'Solo Project Managers y Dirección pueden acceder a la gestión del Área de Clientes.'
+    ['coordinator', 'superadmin'],
+    'Solo Project Managers y Superadmin pueden acceder a la gestión del Área de Clientes.'
   );
   if (auth.errorResponse || !auth.profile) return auth.errorResponse!;
 
@@ -140,7 +140,7 @@ export async function GET(req: NextRequest) {
  * Descarta un archivo de la cola privada (sin que jamás lo haya visto el cliente).
  */
 export async function DELETE(req: NextRequest) {
-  const auth = await requireRole(req, ['coordinator', 'admin']);
+  const auth = await requireRole(req, ['coordinator', 'superadmin']);
   if (auth.errorResponse || !auth.profile) return auth.errorResponse!;
 
   const queueUploadId = req.nextUrl.searchParams.get('queueUploadId')?.trim() || '';

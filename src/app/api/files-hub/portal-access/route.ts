@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireActiveUser } from '@/lib/api-auth';
+import { isManagerRole, requireActiveUser } from '@/lib/api-auth';
 import { isValidPinFormat } from '@/lib/files-portal/security';
 import {
   resetSimulatorDatabase,
@@ -21,8 +21,8 @@ export async function GET(req: NextRequest) {
     return errorResponse || NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   }
 
-  if (profile.role !== 'coordinator' && profile.role !== 'admin') {
-    return NextResponse.json({ ok: false, error: 'Acceso restringido a coordinación.' }, { status: 403 });
+  if (!isManagerRole(profile.role)) {
+    return NextResponse.json({ ok: false, error: 'Acceso restringido a Coordinación o Superadmin.' }, { status: 403 });
   }
 
   const accesses = await simListPortalAccesses();
@@ -45,9 +45,9 @@ export async function POST(req: NextRequest) {
     return errorResponse || NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   }
 
-  if (profile.role !== 'coordinator' && profile.role !== 'admin') {
+  if (!isManagerRole(profile.role)) {
     return NextResponse.json(
-      { ok: false, error: 'Solo coordinación o dirección puede gestionar el Portal Cliente.' },
+      { ok: false, error: 'Solo Coordinación o Superadmin puede gestionar el Portal Cliente.' },
       { status: 403 }
     );
   }

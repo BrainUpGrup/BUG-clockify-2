@@ -18,7 +18,7 @@ export const dynamic = 'force-dynamic';
  * Crea una carpeta o proyecto en el árbol compartido de un cliente.
  */
 export async function POST(req: NextRequest) {
-  const auth = await requireRole(req, ['coordinator', 'admin']);
+  const auth = await requireRole(req, ['coordinator', 'superadmin']);
   if (auth.errorResponse || !auth.profile) return auth.errorResponse!;
 
   try {
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
       parentId,
       name,
       folderKind,
-      createdByRole: auth.profile.role === 'admin' ? 'admin' : 'pm',
+      createdByRole: auth.profile.role === 'superadmin' ? 'admin' : 'pm',
       createdById: auth.profile.id,
     });
 
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
  * Renombra una carpeta existente.
  */
 export async function PATCH(req: NextRequest) {
-  const auth = await requireRole(req, ['coordinator', 'admin']);
+  const auth = await requireRole(req, ['coordinator', 'superadmin']);
   if (auth.errorResponse || !auth.profile) return auth.errorResponse!;
 
   try {

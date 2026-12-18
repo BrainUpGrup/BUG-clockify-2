@@ -1,8 +1,8 @@
 # Migraciones SQL Ordenadas • Brain Up Clockify
 
-Esta carpeta reúne de forma secuencial las 19 migraciones SQL del proyecto para garantizar que cualquier entorno nuevo o de staging aplique primero los esquemas base y después los blindajes de seguridad RLS/WORM sin dejar políticas `USING (true)` activas.
+Esta carpeta reúne de forma secuencial las 21 migraciones SQL del proyecto para garantizar que cualquier entorno nuevo o de staging aplique primero los esquemas base y después los blindajes de seguridad RLS/WORM sin dejar políticas `USING (true)` activas.
 
-## Orden de ejecución (`0001` -> `0019`)
+## Orden de ejecución (`0001` -> `0021`)
 
 1. `0001_schema.sql`: Tablas base (`profiles`, `companies`, `time_entries`) y función `is_coordinator()`.
 2. `0002_schema_app_and_hosting.sql`: Tablas `hosting_services`, `taskflow_items`, `taskflow_lists`, `taskflow_postits`.
@@ -24,3 +24,6 @@ Esta carpeta reúne de forma secuencial las 19 migraciones SQL del proyecto para
 18. `0018_migration_v4_7_sync_and_cron.sql`: `active_timers` y `automation_job_state` (Zero-Trust RLS).
 
 19. `0019_hash_passwords_and_drop_legacy.sql`: Cifrado `bcrypt` (`pgcrypto`) en `profile_passwords`, limpieza de claves fijas en `authenticate_employee` y eliminación de la tabla heredada `user_credentials`.
+
+20. `0020_migration_app_chief_role.sql`: Ampliación de `profiles.role` para la capa `app_chief` (Jefe de App), tabla `executive_company_watchlist` y tabla `executive_alerts` con Zero-Trust RLS.
+21. `0021_migration_superadmin_role.sql`: Eliminación del rol `app_chief`, introducción de la pirámide definitiva (`employee`, `coordinator`, `admin` Amo de llaves y `superadmin` Admin Supremo), promoción de la cuenta maestra `desarrollo@brainupgrup.com` y ex-`app_chief` a `superadmin`, y actualización de funciones RLS (`is_superadmin`, `is_admin`, `is_coordinator`, `is_coordinator_or_admin`).

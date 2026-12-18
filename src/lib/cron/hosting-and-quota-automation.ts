@@ -9,6 +9,7 @@ import { createDataSupabaseClient } from '@/lib/supabase/server';
 import {
   calculateMonthWorkdayPace,
   evaluateCompanyQuota,
+  isQuotaMonthClosedOrLastDay,
 } from '@/lib/quota-math';
 import { formatMinutes } from '@/lib/utils';
 import type { HostingAlert, HostingService, NotificationStages } from '@/types/hosting';
@@ -436,6 +437,7 @@ export async function runWeeklyQuotaSummaryCron(options?: {
     );
   }
 
+  const isEndOrClosedMonth = isQuotaMonthClosedOrLastDay(year, month);
   const criticalItems: WeeklyQuotaSummaryItem[] = [];
   for (const c of cuotaCompanies) {
     const quotaHours = Number(c.monthly_hours_quota) || 0;
@@ -447,12 +449,13 @@ export async function runWeeklyQuotaSummaryCron(options?: {
       cuotaMinutes: cuotaMin,
       expectedPercent,
       isMonthInProgress: true,
+      isEndOrClosedMonth,
     });
 
     if (
       evalRes.status === 'over' ||
       evalRes.status === 'limit' ||
-      evalRes.status === 'behind'
+      evalRes.status === 'alert'
     ) {
       criticalItems.push({
         companyName: c.name,
@@ -469,7 +472,7 @@ export async function runWeeklyQuotaSummaryCron(options?: {
   const severityOrder: Record<WeeklyQuotaSummaryItem['severity'], number> = {
     over: 0,
     limit: 1,
-    behind: 2,
+    alert: 2,
   };
   criticalItems.sort((a, b) => {
     const diff = severityOrder[a.severity] - severityOrder[b.severity];
@@ -500,8 +503,8 @@ export async function runWeeklyQuotaSummaryCron(options?: {
 
   const subject =
     criticalItems.length > 0
-      ? `Resumen Semanal de Cuotas Críticas (${criticalItems.length}) · ${monthLabel}`
-      : `Resumen Semanal de Cuotas: Todas en ritmo · ${monthLabel}`;
+      ? `Resumen Semanal de Cuotas en Alerta (${criticalItems.length}) · ${monthLabel}`
+      : `Resumen Semanal de Cuotas: Todas en proceso / en ritmo · ${monthLabel}`;
 
   const mailRes = await sendCoordinatorEmail({ subject, html, text });
   const nowIso = new Date().toISOString();

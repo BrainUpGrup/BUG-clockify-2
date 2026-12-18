@@ -33,7 +33,7 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ companyId: string }> }
 ) {
-  const auth = await requireRole(req, ['coordinator', 'admin']);
+  const auth = await requireRole(req, ['coordinator', 'superadmin']);
   if (auth.errorResponse || !auth.profile) return auth.errorResponse!;
 
   try {

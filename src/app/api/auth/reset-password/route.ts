@@ -2,6 +2,9 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createDataSupabaseClient, createServerSupabaseClient } from '@/lib/supabase/server';
 import { verifySessionToken, SESSION_COOKIE_NAME } from '@/lib/auth/session';
+import { isSuperAdminEmail, normalizeUserRole } from '@/lib/admin-identity';
+import { isAdminPanelRole, isSuperAdminRole } from '@/lib/api-auth';
+import type { UserRole } from '@/types/database';
 import {
   checkRateLimit,
   getClientIp,
@@ -24,7 +27,7 @@ function getSupabaseClient() {
  * Resuelve la identidad y rol del usuario que realiza la petición,
  * contrastando la sesión o cookie contra la base de datos Supabase en tiempo real.
  */
-async function resolveCaller(req: NextRequest): Promise<{ id: string; email: string; role: string; status: string } | null> {
+async function resolveCaller(req: NextRequest): Promise<{ id: string; email: string; role: UserRole; status: string } | null> {
   const supabase = getSupabaseClient();
   if (!supabase) return null;
 
@@ -39,7 +42,10 @@ async function resolveCaller(req: NextRequest): Promise<{ id: string; email: str
         .eq('id', user.id)
         .maybeSingle();
       if (prof && prof.status === 'active') {
-        return prof;
+        return {
+          ...prof,
+          role: normalizeUserRole(prof.role, prof.email),
+        };
       }
     }
   } catch {
@@ -54,7 +60,7 @@ async function resolveCaller(req: NextRequest): Promise<{ id: string; email: str
       return {
         id: verified.id,
         email: verified.email,
-        role: verified.role,
+        role: normalizeUserRole(verified.role, verified.email),
         status: verified.status,
       };
     }
@@ -86,7 +92,7 @@ export async function GET(req: NextRequest) {
   // Control de privacidad: solo el propio usuario o coordinación/administración pueden consultar el estado de reinicio
   const isAuthorized = caller && (
     caller.email.toLowerCase() === cleanEmail ||
-    caller.role === 'admin' ||
+    isAdminPanelRole(caller.role) ||
     caller.role === 'coordinator'
   );
 
@@ -153,14 +159,45 @@ export async function POST(req: NextRequest) {
     const cleanEmail = email.trim().toLowerCase();
     const supabase = getSupabaseClient();
 
-    // 1. ACCIÓN: RESET DE SUPER ADMIN (Requiere rol admin o coordinator)
+    // 1. ACCIÓN: RESET CON CLAVE TEMPORAL OTP (Requiere rol superadmin, admin o coordinator con control jerárquico)
     if (action === 'admin_reset') {
       const caller = await resolveCaller(req);
-      if (!caller || (caller.role !== 'admin' && caller.role !== 'coordinator')) {
+      if (!caller || (!isAdminPanelRole(caller.role) && caller.role !== 'coordinator')) {
         return NextResponse.json(
-          { error: 'No autorizado. Se requieren permisos de administrador o coordinador para generar claves temporales.' },
+          { error: 'No autorizado. Se requieren permisos de Superadmin, Admin (Amo de llaves) o Coordinador para generar claves temporales.' },
           { status: 403 }
         );
+      }
+
+      if (isSuperAdminEmail(cleanEmail)) {
+        return NextResponse.json(
+          { error: 'No se puede resetear la cuenta maestra Superadmin con contraseña temporal.' },
+          { status: 403 }
+        );
+      }
+
+      if (supabase) {
+        const { data: targetProf } = await supabase
+          .from('profiles')
+          .select('id, email, role')
+          .eq('email', cleanEmail)
+          .maybeSingle();
+
+        if (targetProf) {
+          const targetRole = normalizeUserRole(targetProf.role, targetProf.email);
+          if (caller.role === 'admin' && (targetRole === 'superadmin' || targetRole === 'admin')) {
+            return NextResponse.json(
+              { error: 'El rol Admin (Amo de llaves) solo puede generar claves temporales para empleados y coordinadores.' },
+              { status: 403 }
+            );
+          }
+          if (caller.role === 'coordinator' && targetRole !== 'employee') {
+            return NextResponse.json(
+              { error: 'Coordinación solo puede generar claves temporales para cuentas de empleados.' },
+              { status: 403 }
+            );
+          }
+        }
       }
 
       const tempPass = generateReadableOTP();
@@ -317,13 +354,44 @@ export async function POST(req: NextRequest) {
 
       const caller = await resolveCaller(req);
       const isSelf = caller && caller.email.toLowerCase() === cleanEmail;
-      const isManager = caller && (caller.role === 'admin' || caller.role === 'coordinator');
+      const canResetOthers = caller && (isAdminPanelRole(caller.role) || caller.role === 'coordinator');
 
-      if (!caller || (!isSelf && !isManager)) {
+      if (!caller || (!isSelf && !canResetOthers)) {
         return NextResponse.json(
-          { error: 'No autorizado. Solo puedes actualizar tu propia contraseña o requerir autorización de coordinación.' },
+          { error: 'No autorizado. Solo puedes actualizar tu propia contraseña o requerir autorización de administración.' },
           { status: 403 }
         );
+      }
+
+      if (!isSelf) {
+        if (isSuperAdminEmail(cleanEmail)) {
+          return NextResponse.json(
+            { error: 'No se puede sobrescribir la contraseña de la cuenta maestra Superadmin desde otra cuenta.' },
+            { status: 403 }
+          );
+        }
+        if (supabase && !isSuperAdminRole(caller.role)) {
+          const { data: targetProf } = await supabase
+            .from('profiles')
+            .select('id, email, role')
+            .eq('email', cleanEmail)
+            .maybeSingle();
+          if (targetProf) {
+            const targetRole = normalizeUserRole(targetProf.role, targetProf.email);
+            if (caller.role === 'admin' && (targetRole === 'superadmin' || targetRole === 'admin')) {
+              return NextResponse.json(
+                { error: 'El rol Admin (Amo de llaves) no puede modificar la contraseña de un Admin ni de un Superadmin.' },
+                { status: 403 }
+              );
+            }
+            if (caller.role === 'coordinator' && targetRole !== 'employee') {
+              return NextResponse.json(
+                { error: 'Coordinación solo puede modificar contraseñas de empleados.' },
+                { status: 403 }
+              );
+            }
+          }
+        }
       }
 
       const cleanNewPassword = newPassword.trim();

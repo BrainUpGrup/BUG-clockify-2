@@ -16,12 +16,14 @@ import {
   CalendarCheck,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   X,
   Keyboard,
   Sparkles
 } from 'lucide-react';
 import { Company, TimeEntry, EntryComputeType } from '@/types/database';
 import { formatSecondsToTimer, parseDurationToMinutes, formatMinutes, getDailyWorkdayProgress } from '@/lib/utils';
+import { getQuotaPhaseInfo, isQuotaMonthClosedOrLastDay } from '@/lib/quota-math';
 import { AppCalendar } from '@/components/ui/app-calendar';
 import { CompanyLogo } from '@/components/ui/company-logo';
 import { useTimer, useTimerSeconds } from '@/context/timer-context';
@@ -215,13 +217,25 @@ export function TimeTrackerBar({
     .filter((e) => e.work_date.startsWith(currentYearMonth))
     .reduce((sum, e) => sum + e.duration_minutes, 0);
 
+  const monthCompanyCuotaMinutes = companyEntries
+    .filter((e) => e.work_date.startsWith(currentYearMonth) && e.compute_type === 'cuota')
+    .reduce((sum, e) => sum + e.duration_minutes, 0);
+
   const isCuotaClient = selectedCompany?.client_type === 'cuota';
   const quotaHours = selectedCompany?.monthly_hours_quota || 0;
   const quotaMinutes = quotaHours * 60;
-  const quotaPercent = quotaMinutes > 0 
-    ? Math.round((monthCompanyMinutes / quotaMinutes) * 100) 
+  const quotaDeltaMin = monthCompanyCuotaMinutes - quotaMinutes;
+  const quotaPercentExact = quotaMinutes > 0
+    ? (monthCompanyCuotaMinutes / quotaMinutes) * 100
     : 0;
-  const remainingQuotaMinutes = Math.max(0, quotaMinutes - monthCompanyMinutes);
+  const isEndOrClosedMonth = isQuotaMonthClosedOrLastDay(
+    now.getFullYear(),
+    now.getMonth() + 1,
+    now
+  );
+  const quotaPhase = isCuotaClient
+    ? getQuotaPhaseInfo(quotaPercentExact, quotaDeltaMin, isEndOrClosedMonth)
+    : null;
 
   // Desglose de horas trabajadas hoy en cada empresa
   const todayCompanyBreakdown = companies
@@ -409,9 +423,9 @@ export function TimeTrackerBar({
                     ? 'text-white font-black'
                     : 'text-[#4A4A4A] hover:text-[#8E0E75]'
                 }`}
-                title={`Computa a la cuota mensual pactada de ${selectedCompany.monthly_hours_quota}h`}
+                title={`Computa a la cuota pactada de ${selectedCompany.monthly_hours_quota}h / mes`}
               >
-                Horas Cuota ({selectedCompany.monthly_hours_quota}h)
+                Horas de Cuota ({selectedCompany.monthly_hours_quota}h)
               </button>
               <button
                 type="button"
@@ -422,9 +436,9 @@ export function TimeTrackerBar({
                     ? 'text-white font-black'
                     : 'text-[#4A4A4A] hover:text-[#191654]'
                 }`}
-                title="Horas fuera de cuota"
+                title="Horas puntuales / extras fuera de cuota"
               >
-                Trabajo Puntual / Extra
+                Horas Puntuales / Extras
               </button>
             </div>
           )}
@@ -596,33 +610,46 @@ export function TimeTrackerBar({
                   {/* Mes en empresa con cuota pactada */}
                   <div className="bg-[#FAF8FD] p-2.5 rounded-lg border border-[#D8CFF0]">
                     <div className="flex justify-between text-[11px] font-bold text-[#4A4A4A]">
-                      <span>Acumulado del mes:</span>
+                      <span>{isCuotaClient ? 'Consumidas a cuota:' : 'Acumulado del mes:'}</span>
                       <strong className="text-sm font-black text-[#065F46] font-mono tabular-nums">
-                        {formatMinutes(monthCompanyMinutes)} {isCuotaClient ? `/ ${quotaHours}h` : ''}
+                        {formatMinutes(isCuotaClient ? monthCompanyCuotaMinutes : monthCompanyMinutes)}{' '}
+                        {isCuotaClient ? `/ ${quotaHours}h` : ''}
                       </strong>
                     </div>
 
-                    {isCuotaClient && (
+                    {isCuotaClient && quotaPhase && (
                       <div className="mt-2">
-                        <div className="flex justify-between text-[11px] font-bold text-[#4A4A4A] mb-1">
-                          <span>Progreso de cuota:</span>
-                          <span className={quotaPercent >= 100 ? 'text-emerald-700 font-black' : 'text-[#8E0E75] font-bold'}>
-                            {quotaPercent}%
+                        <div className="flex justify-between text-[11px] font-bold text-[#4A4A4A] mb-1 tabular-nums">
+                          <span>Cuota pactada:</span>
+                          <span className={`${quotaPhase.textClass} font-black`}>
+                            {quotaPercentExact.toFixed(1)}%
                           </span>
                         </div>
                         <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden">
-                          <div 
-                            className={`h-full ${quotaPercent > 100 ? 'bg-red-500' : 'bg-emerald-500'}`} 
-                            style={{ width: `${Math.min(100, quotaPercent)}%` }} 
+                          <div
+                            className="h-full"
+                            style={{
+                              width: `${Math.min(100, quotaPercentExact)}%`,
+                              background:
+                                quotaDeltaMin > 0
+                                  ? '#DC2626'
+                                  : 'linear-gradient(90deg, #10B981 0%, #84CC16 30%, #F59E0B 60%, #EA580C 82%, #DC2626 100%)',
+                            }}
                           />
                         </div>
-                        <p className="text-[11px] text-[#4A4A4A] mt-1">
-                          {quotaPercent >= 100 ? (
-                            <span className="text-emerald-700 font-extrabold">✓ Cuota completada</span>
-                          ) : (
-                            <span>Restan <strong className="text-[#8E0E75]">{formatMinutes(remainingQuotaMinutes)}</strong> de cuota.</span>
-                          )}
-                        </p>
+                        <div className="mt-2">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[10px] font-extrabold uppercase tracking-tight ${quotaPhase.badgeClass}`}
+                          >
+                            {quotaPhase.icon === 'perfect' && <CheckCircle2 className="h-3 w-3 shrink-0" />}
+                            {quotaPhase.icon === 'pace' && <Clock className="h-3 w-3 shrink-0" />}
+                            {quotaPhase.icon === 'alert' && <AlertTriangle className="h-3 w-3 shrink-0" />}
+                            {quotaPhase.icon === 'over' && <TrendingUp className="h-3 w-3 shrink-0" />}
+                            <span>
+                              {quotaPhase.label} · {quotaPhase.detail}
+                            </span>
+                          </span>
+                        </div>
                       </div>
                     )}
                   </div>

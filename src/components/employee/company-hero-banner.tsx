@@ -205,7 +205,7 @@ export function CompanyHeroBanner({
                   {selectedCompany.client_type === 'cuota' ? (
                     <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white border-2 border-emerald-300 text-emerald-800 text-xs sm:text-sm font-extrabold uppercase tracking-tight shadow-2xs">
                       <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      Cuota Mensual: {selectedCompany.monthly_hours_quota}h Pactadas
+                      Cuota pactada: {selectedCompany.monthly_hours_quota}h / mes
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white border-2 border-slate-300 text-[#4A4A4A] text-xs sm:text-sm font-extrabold uppercase tracking-tight shadow-2xs">

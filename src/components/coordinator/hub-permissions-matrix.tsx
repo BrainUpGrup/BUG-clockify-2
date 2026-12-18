@@ -278,7 +278,14 @@ export function HubPermissionsMatrix({ employees }: HubPermissionsMatrixProps) {
                               {emp.full_name}
                             </span>
                             <span className="text-[11px] text-[#4A4A4A] block truncate font-mono">
-                              {emp.department || 'Operaciones'} • {emp.role === 'coordinator' ? 'Coordinador' : 'Empleado'}
+                              {emp.department || 'Operaciones'} ·{' '}
+                              {emp.role === 'superadmin'
+                                ? 'Superadmin'
+                                : emp.role === 'admin'
+                                ? 'Admin · Llaves'
+                                : emp.role === 'coordinator'
+                                ? 'Coordinador'
+                                : 'Empleado'}
                             </span>
                           </div>
                         </div>

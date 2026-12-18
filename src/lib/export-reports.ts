@@ -2,6 +2,7 @@ import type jsPDF from 'jspdf';
 import type { TimeEntry, Company, Profile } from '@/types/database';
 import { formatMinutes } from './utils';
 import { exportSheetsToExcelFile, loadPdfModules } from './export-loaders';
+import { getQuotaPhaseInfo } from './quota-math';
 
 /**
  * Sanitiza valores de texto para hojas Excel, neutralizando intentos de
@@ -221,25 +222,12 @@ function getPdfQuotaPhase(
   excessMin: number,
   isEndOrClosedMonth: boolean
 ): PdfQuotaPhase {
-  if (excessMin > 0) {
-    return { label: 'PASADOS', bg: [254, 242, 242], fg: COLOR_DANGER };
-  }
-  if (excessMin === 0) {
-    return { label: 'CUOTA CUMPLIDA', bg: [255, 247, 237], fg: [234, 88, 12] };
-  }
-  if (isEndOrClosedMonth) {
-    return { label: 'PERFECTO', bg: [236, 253, 245], fg: [5, 150, 105] };
-  }
-  if (percent < 20) {
-    return { label: 'EN PROCESO', bg: [236, 253, 245], fg: [5, 150, 105] };
-  }
-  if (percent < 40) {
-    return { label: 'EN RITMO', bg: [247, 254, 231], fg: [101, 163, 13] };
-  }
-  if (percent < 70) {
-    return { label: 'ALERTA', bg: [255, 251, 235], fg: COLOR_AMBER };
-  }
-  return { label: 'AL LÍMITE', bg: [254, 242, 242], fg: COLOR_DANGER };
+  const phase = getQuotaPhaseInfo(percent, excessMin, isEndOrClosedMonth);
+  return {
+    label: phase.label.toUpperCase(),
+    bg: phase.pdfBg,
+    fg: phase.pdfFg,
+  };
 }
 
 function fitTextToWidth(doc: jsPDF, text: string, maxWidth: number): string {
@@ -835,7 +823,17 @@ export async function exportGeneralReportToPDF(params: {
   doc.setFontSize(5.2);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text(fitTextToWidth(doc, `Remanente: +${formatMinutes(remanentePositivoMin)}`, kpiW - 6), kpi3X + 3.8, kpiY + 22);
+  doc.text(
+    fitTextToWidth(
+      doc,
+      isEndOrClosedMonth
+        ? `Ahorro: ${formatMinutes(remanentePositivoMin)}`
+        : `Quedan: ${formatMinutes(remanentePositivoMin)}`,
+      kpiW - 6
+    ),
+    kpi3X + 3.8,
+    kpiY + 22
+  );
 
   // KPI 4: Rentabilidad / Estado Global
   const kpi4X = kpi3X + kpiW + gap;
@@ -860,7 +858,7 @@ export async function exportGeneralReportToPDF(params: {
     return used > (c.monthly_hours_quota || 0) * 60;
   }).length;
   doc.text(
-    fitTextToWidth(doc, overQuotaCount === 0 ? 'Sin excesos en cartera' : `${overQuotaCount} cuota(s) excedidas`, kpiW - 6),
+    fitTextToWidth(doc, overQuotaCount === 0 ? 'Sin clientes PASADOS' : `${overQuotaCount} cliente(s) PASADOS`, kpiW - 6),
     kpi4X + 3.8,
     kpiY + 20
   );
@@ -1386,7 +1384,7 @@ export async function exportCompanyReportToPDF(
   doc.setTextColor(...COLOR_MUTED);
   doc.text(fitTextToWidth(doc, `${puntualMin} min (Facturación aparte)`, subW - 4.8), s3X + 2.4, subY + 10);
 
-  // Subtarjeta 4: Balance al Milímetro
+  // Subtarjeta 4: Estado de Cuota (7 fases oficiales)
   const s4X = s3X + subW + subGap;
   doc.setFillColor(...BRAND_LILAC_BG);
   doc.setDrawColor(...BRAND_LILAC_BORDER);
@@ -1394,30 +1392,31 @@ export async function exportCompanyReportToPDF(
   doc.setFontSize(5.1);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(...COLOR_MUTED);
-  doc.text('4. BALANCE AL MILÍMETRO', s4X + 2.4, subY + 3.2);
+  doc.text('4. ESTADO DE CUOTA', s4X + 2.4, subY + 3.2);
   doc.setFontSize(8.8);
   doc.setFont('helvetica', 'bold');
-  const balColor =
-    company.client_type !== 'cuota'
-      ? COLOR_BLUE
-      : (delta > 0 ? COLOR_SUCCESS : (delta === 0 ? COLOR_AMBER : COLOR_DANGER));
+  const balColor = company.client_type !== 'cuota' ? COLOR_BLUE : companyPhase.fg;
   doc.setTextColor(balColor[0], balColor[1], balColor[2]);
-  doc.text(company.client_type === 'cuota' ? formatMinutes(Math.abs(delta)) : formatMinutes(puntualMin), s4X + 2.4, subY + 7.2);
+  const balMainText =
+    company.client_type !== 'cuota'
+      ? formatMinutes(puntualMin)
+      : excessMin > 0
+        ? `+${formatMinutes(excessMin)}`
+        : delta === 0
+          ? '100% exacto'
+          : isEndOrClosedMonth
+            ? `Ahorro ${formatMinutes(delta)}`
+            : `Quedan ${formatMinutes(delta)}`;
+  doc.text(fitTextToWidth(doc, balMainText, subW - 4.8), s4X + 2.4, subY + 7.2);
 
-  const remText =
-    company.client_type !== 'cuota'
-      ? 'Facturable Puntual'
-      : (delta > 0 ? 'Remanente de Cuota' : (delta === 0 ? 'Cuota Exacta' : 'Exceso de Cuota'));
-  const remBg =
-    company.client_type !== 'cuota'
-      ? [239, 246, 255]
-      : (delta > 0 ? [236, 253, 245] : (delta === 0 ? [255, 247, 237] : [254, 226, 226]));
+  const remText = company.client_type !== 'cuota' ? 'Puntual / Extra' : companyPhase.label;
+  const remBg = company.client_type !== 'cuota' ? [239, 246, 255] : companyPhase.bg;
   doc.setFillColor(remBg[0], remBg[1], remBg[2]);
   doc.roundedRect(s4X + 2.2, subY + 8, subW - 4.4, 2.6, 0.8, 0.8, 'F');
   doc.setFontSize(4.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(balColor[0], balColor[1], balColor[2]);
-  doc.text(remText, s4X + subW / 2, subY + 9.8, { align: 'center' });
+  doc.text(fitTextToWidth(doc, remText, subW - 5), s4X + subW / 2, subY + 9.8, { align: 'center' });
 
   // BLOQUE 3: 4 TARJETAS KPI ESTILO WEB (y = 95.5, h = 19.5mm)
   const kpiY = 95.5;
@@ -2272,8 +2271,9 @@ export async function exportGeneralReportToExcel(params: {
   entries: TimeEntry[];
 }) {
   const { monthName, year, companies, employees, entries } = params;
+  const { isEndOrClosedMonth } = getMonthProgressInfo(monthName, year);
 
-  // Hoja 1: Resumen de Cuotas y Balances
+  // Hoja 1: Resumen de Cuotas y Estados Oficiales
   const quotaSummaryData = companies.map((c) => {
     const compEntries = entries.filter((e) => e.company_id === c.id);
     const cuotaMin = compEntries
@@ -2288,21 +2288,21 @@ export async function exportGeneralReportToExcel(params: {
     const puntualHours = parseFloat((puntualMin / 60).toFixed(2));
     const totalHours = parseFloat((totalMin / 60).toFixed(2));
     const targetHours = c.client_type === 'cuota' ? c.monthly_hours_quota || 0 : null;
+    const targetMin = targetHours !== null ? Math.round(targetHours * 60) : 0;
 
-    let balanceTexto = 'Cliente Puntual (Sin Cuota)';
-    let horasFaltantes = 0;
-    let horasSobrantes = 0;
+    let estadoTexto = 'Cliente Puntual';
+    let ahorroOQuedanHoras = 0;
+    let pasadosHoras = 0;
 
     if (c.client_type === 'cuota' && targetHours !== null) {
-      const diff = cuotaHours - targetHours;
-      if (diff < 0) {
-        horasFaltantes = parseFloat(Math.abs(diff).toFixed(2));
-        balanceTexto = `FALTAN ${horasFaltantes}h (${formatMinutes(Math.round(horasFaltantes * 60))})`;
-      } else if (diff > 0) {
-        horasSobrantes = parseFloat(diff.toFixed(2));
-        balanceTexto = `SOBRAN ${horasSobrantes}h (${formatMinutes(Math.round(horasSobrantes * 60))})`;
-      } else {
-        balanceTexto = 'CUOTA EXACTA AL MILÍMETRO';
+      const deltaMin = cuotaMin - targetMin;
+      const pct = targetMin > 0 ? (cuotaMin / targetMin) * 100 : 0;
+      const phase = getQuotaPhaseInfo(pct, deltaMin, isEndOrClosedMonth);
+      estadoTexto = `${phase.label} · ${phase.detail}`;
+      if (deltaMin < 0) {
+        ahorroOQuedanHoras = parseFloat((Math.abs(deltaMin) / 60).toFixed(2));
+      } else if (deltaMin > 0) {
+        pasadosHoras = parseFloat((deltaMin / 60).toFixed(2));
       }
     }
 
@@ -2311,12 +2311,12 @@ export async function exportGeneralReportToExcel(params: {
       'CIF': c.cif || 'B-65489123',
       'Tipo de Cliente': c.client_type === 'cuota' ? 'Cliente Cuota' : 'Cliente Puntual',
       'Cuota Pactada (Horas)': targetHours !== null ? targetHours : '-',
-      'Horas Cuota Consumidas': cuotaHours,
+      'Consumidas a Cuota (Horas)': cuotaHours,
       'Horas Puntuales / Extras': puntualHours,
-      'Total Horas Imputadas': totalHours,
-      'Horas Faltantes': horasFaltantes > 0 ? horasFaltantes : '-',
-      'Horas Sobrantes': horasSobrantes > 0 ? horasSobrantes : '-',
-      'Estado del Balance': balanceTexto,
+      'Trabajo General Total': totalHours,
+      'Ahorro / Quedan (Horas)': ahorroOQuedanHoras > 0 ? ahorroOQuedanHoras : '-',
+      'Pasados (+Horas)': pasadosHoras > 0 ? pasadosHoras : '-',
+      'Estado de Cuota': estadoTexto,
     };
   });
 
@@ -2327,7 +2327,7 @@ export async function exportGeneralReportToExcel(params: {
     'Empleado': e.profile?.full_name || 'Desconocido',
     'Email Empleado': e.profile?.email || '',
     'Empresa / Cliente': e.company?.name || 'General',
-    'Tipo Imputación': e.compute_type === 'cuota' ? 'Horas de Cuota' : 'Trabajo Puntual',
+    'Tipo Imputación': e.compute_type === 'cuota' ? 'Horas de Cuota' : 'Horas Puntuales / Extras',
     'Descripción de la Tarea': sanitizeExcelText(e.description || 'Sin notas'),
     'Duración (Horas)': parseFloat((e.duration_minutes / 60).toFixed(2)),
     'Duración Formato': formatMinutes(e.duration_minutes),
@@ -2348,9 +2348,9 @@ export async function exportGeneralReportToExcel(params: {
       'Empleado': emp.full_name,
       'Email': emp.email,
       'Rol': emp.role === 'coordinator' ? 'Coordinador' : 'Trabajador',
-      'Horas en Cuotas': parseFloat((cuotaMin / 60).toFixed(2)),
-      'Horas Puntuales': parseFloat((puntualMin / 60).toFixed(2)),
-      'Total Horas': parseFloat((totalMin / 60).toFixed(2)),
+      'Consumidas a Cuota': parseFloat((cuotaMin / 60).toFixed(2)),
+      'Horas Puntuales / Extras': parseFloat((puntualMin / 60).toFixed(2)),
+      'Trabajo General Total': parseFloat((totalMin / 60).toFixed(2)),
       'Tiempo Formateado': formatMinutes(totalMin),
       'Nº de Tareas': empEntries.length,
     };
@@ -2385,6 +2385,7 @@ export async function exportCompanyReportToExcel(
   }
 ) {
   const { monthName, year, entries } = params;
+  const { isEndOrClosedMonth } = getMonthProgressInfo(monthName, year);
   const companyEntries = entries.filter((e) => e.company_id === company.id);
 
   const cuotaMin = companyEntries
@@ -2396,22 +2397,22 @@ export async function exportCompanyReportToExcel(
   const totalMin = cuotaMin + puntualMin;
 
   const targetHours = company.client_type === 'cuota' ? company.monthly_hours_quota || 0 : null;
+  const targetMin = targetHours !== null ? Math.round(targetHours * 60) : 0;
   const cuotaHours = parseFloat((cuotaMin / 60).toFixed(2));
   const puntualHours = parseFloat((puntualMin / 60).toFixed(2));
 
-  let faltanHoras = 0;
-  let sobranHoras = 0;
-  let balanceMsg = 'Cliente Puntual';
+  let ahorroOQuedanHoras = 0;
+  let pasadosHoras = 0;
+  let estadoMsg = 'Cliente Puntual';
   if (targetHours !== null) {
-    const diff = cuotaHours - targetHours;
-    if (diff < 0) {
-      faltanHoras = parseFloat(Math.abs(diff).toFixed(2));
-      balanceMsg = `Horas faltantes: ${faltanHoras}h (${formatMinutes(Math.round(faltanHoras * 60))})`;
-    } else if (diff > 0) {
-      sobranHoras = parseFloat(diff.toFixed(2));
-      balanceMsg = `Horas sobrantes: ${sobranHoras}h (${formatMinutes(Math.round(sobranHoras * 60))})`;
-    } else {
-      balanceMsg = 'Cuota cumplida al milímetro';
+    const deltaMin = cuotaMin - targetMin;
+    const pct = targetMin > 0 ? (cuotaMin / targetMin) * 100 : 0;
+    const phase = getQuotaPhaseInfo(pct, deltaMin, isEndOrClosedMonth);
+    estadoMsg = `${phase.label} · ${phase.detail}`;
+    if (deltaMin < 0) {
+      ahorroOQuedanHoras = parseFloat((Math.abs(deltaMin) / 60).toFixed(2));
+    } else if (deltaMin > 0) {
+      pasadosHoras = parseFloat((deltaMin / 60).toFixed(2));
     }
   }
 
@@ -2423,13 +2424,13 @@ export async function exportCompanyReportToExcel(
     { 'Concepto': 'Email Contacto', 'Valor': company.contact_email || 'contacto@empresa.com' },
     { 'Concepto': 'Período', 'Valor': `${monthName} ${year}` },
     { 'Concepto': 'Modelo Comercial', 'Valor': company.client_type === 'cuota' ? 'Cliente Cuota' : 'Cliente Puntual' },
-    { 'Concepto': 'Cuota Mensual Pactada', 'Valor': targetHours !== null ? `${targetHours} horas` : 'Sin cuota' },
-    { 'Concepto': 'Horas de Cuota Imputadas', 'Valor': `${cuotaHours} h (${formatMinutes(cuotaMin)})` },
-    { 'Concepto': 'Horas Puntuales / Extras Realizadas', 'Valor': `${puntualHours} h (${formatMinutes(puntualMin)})` },
-    { 'Concepto': 'Total General Imputado', 'Valor': `${(totalMin / 60).toFixed(2)} h (${formatMinutes(totalMin)})` },
-    { 'Concepto': 'Horas Faltantes para Cumplir Cuota', 'Valor': faltanHoras > 0 ? `${faltanHoras} h` : '-' },
-    { 'Concepto': 'Horas Sobrantes de Cuota', 'Valor': sobranHoras > 0 ? `${sobranHoras} h` : '-' },
-    { 'Concepto': 'Dictamen de Balance de Cuota', 'Valor': balanceMsg },
+    { 'Concepto': 'Cuota Pactada', 'Valor': targetHours !== null ? `${targetHours}h / mes` : 'Sin cuota' },
+    { 'Concepto': 'Consumidas a Cuota', 'Valor': `${cuotaHours} h (${formatMinutes(cuotaMin)})` },
+    { 'Concepto': 'Horas Puntuales / Extras', 'Valor': `${puntualHours} h (${formatMinutes(puntualMin)})` },
+    { 'Concepto': 'Trabajo General Total', 'Valor': `${(totalMin / 60).toFixed(2)} h (${formatMinutes(totalMin)})` },
+    { 'Concepto': isEndOrClosedMonth ? 'Ahorro sobre Cuota' : 'Quedan de Cuota', 'Valor': ahorroOQuedanHoras > 0 ? `${ahorroOQuedanHoras} h` : '-' },
+    { 'Concepto': 'Pasados sobre Cuota', 'Valor': pasadosHoras > 0 ? `+${pasadosHoras} h` : '-' },
+    { 'Concepto': 'Estado de Cuota', 'Valor': estadoMsg },
   ];
 
   // Hoja 2: Listado Detallado de Tareas
@@ -2437,7 +2438,7 @@ export async function exportCompanyReportToExcel(
     '#': idx + 1,
     'Fecha': e.work_date,
     'Responsable': e.profile?.full_name || 'Desconocido',
-    'Tipo de Imputación': e.compute_type === 'cuota' ? 'Horas de Cuota' : 'Trabajo Puntual',
+    'Tipo de Imputación': e.compute_type === 'cuota' ? 'Horas de Cuota' : 'Horas Puntuales / Extras',
     'Descripción de la Tarea': sanitizeExcelText(e.description || 'Sin descripción'),
     'Horas': parseFloat((e.duration_minutes / 60).toFixed(2)),
     'Formato': formatMinutes(e.duration_minutes),
@@ -2476,9 +2477,9 @@ export async function exportEmployeeReportToExcel(
     { 'Parámetro': 'Departamento', 'Información': employee.department || 'Operaciones' },
     { 'Parámetro': 'Rol', 'Información': employee.role === 'coordinator' ? 'Coordinador' : 'Trabajador' },
     { 'Parámetro': 'Período', 'Información': `${monthName} ${year}` },
-    { 'Parámetro': 'Total Horas Trabajadas', 'Información': `${(totalMin / 60).toFixed(2)} h (${formatMinutes(totalMin)})` },
-    { 'Parámetro': 'Horas en Trabajos de Cuota', 'Información': `${(cuotaMin / 60).toFixed(2)} h (${formatMinutes(cuotaMin)})` },
-    { 'Parámetro': 'Horas en Trabajos Puntuales', 'Información': `${(puntualMin / 60).toFixed(2)} h (${formatMinutes(puntualMin)})` },
+    { 'Parámetro': 'Trabajo General Total', 'Información': `${(totalMin / 60).toFixed(2)} h (${formatMinutes(totalMin)})` },
+    { 'Parámetro': 'Consumidas a Cuota', 'Información': `${(cuotaMin / 60).toFixed(2)} h (${formatMinutes(cuotaMin)})` },
+    { 'Parámetro': 'Horas Puntuales / Extras', 'Información': `${(puntualMin / 60).toFixed(2)} h (${formatMinutes(puntualMin)})` },
     { 'Parámetro': 'Total Tareas Registradas', 'Información': `${empEntries.length} tareas` },
   ];
 
@@ -2487,7 +2488,7 @@ export async function exportEmployeeReportToExcel(
     '#': idx + 1,
     'Fecha': e.work_date,
     'Empresa / Cliente': e.company?.name || 'General',
-    'Tipo Imputación': e.compute_type === 'cuota' ? 'Horas de Cuota' : 'Trabajo Puntual',
+    'Tipo Imputación': e.compute_type === 'cuota' ? 'Horas de Cuota' : 'Horas Puntuales / Extras',
     'Descripción de la Tarea': sanitizeExcelText(e.description || 'Sin notas'),
     'Horas': parseFloat((e.duration_minutes / 60).toFixed(2)),
     'Formato': formatMinutes(e.duration_minutes),
@@ -2509,7 +2510,7 @@ export async function exportToExcel(entries: TimeEntry[], filters: ReportFilterO
     'Fecha': entry.work_date,
     'Empleado': entry.profile?.full_name || 'Sin asignar',
     'Empresa / Cliente': entry.company?.name || 'N/A',
-    'Tipo Imputación': entry.compute_type === 'cuota' ? 'Horas de Cuota' : 'Trabajo Puntual',
+    'Tipo Imputación': entry.compute_type === 'cuota' ? 'Horas de Cuota' : 'Horas Puntuales / Extras',
     'Descripción': sanitizeExcelText(entry.description || 'Sin descripción'),
     'Horas': parseFloat((entry.duration_minutes / 60).toFixed(2)),
     'Tiempo': formatMinutes(entry.duration_minutes),
@@ -2593,7 +2594,7 @@ export async function exportToPDF(entries: TimeEntry[], filters: ReportFilterOpt
     },
   });
 
-  drawMockupFooter(doc, '✓ DOCUMENTO OFICIAL VERIFICADO');
+  drawMockupFooter(doc, 'DOCUMENTO OFICIAL VERIFICADO');
 
   const fileName = `BUG_Clockify_Informe_${filters.monthName}_${filters.year}.pdf`.replace(/\s+/g, '_');
   if (typeof window !== 'undefined') {

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireActiveUser } from '@/lib/api-auth';
+import { isManagerRole, requireActiveUser } from '@/lib/api-auth';
 import {
   CLIENT_PORTAL_COOKIE_NAME,
   sanitizeStorageName,
@@ -80,10 +80,9 @@ export async function GET(
   }
 
   if ((scope === 'internal' || scope === 'internal_version') && isInternalTeam) {
-    const isCoordOrAdmin =
-      internalAuth.profile?.role === 'coordinator' || internalAuth.profile?.role === 'admin';
+    const isCoordOrSuper = isManagerRole(internalAuth.profile?.role);
     if (
-      !isCoordOrAdmin &&
+      !isCoordOrSuper &&
       location.status !== 'validated' &&
       location.uploadedBy !== internalAuth.profile?.id &&
       !location.uploadedBy?.startsWith('demo-worker-')

@@ -13,6 +13,8 @@ export default function HomePage() {
 
     if (!user) {
       router.replace('/login');
+    } else if (user.role === 'admin') {
+      router.replace('/dashboard/admin');
     } else {
       router.replace('/hub');
     }
@@ -24,7 +26,8 @@ export default function HomePage() {
       try {
         const stored = typeof window !== 'undefined' ? localStorage.getItem('bug_clockify_current_user') : null;
         if (stored) {
-          window.location.replace('/hub');
+          const parsed = JSON.parse(stored);
+          window.location.replace(parsed?.role === 'admin' ? '/dashboard/admin' : '/hub');
         } else {
           window.location.replace('/login');
         }

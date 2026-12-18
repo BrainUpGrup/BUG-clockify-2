@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireActiveUser } from '@/lib/api-auth';
+import { isAdminPanelRole, requireActiveUser } from '@/lib/api-auth';
 import { createAdminSupabaseClient, createServerSupabaseClient } from '@/lib/supabase/server';
 import { AuditLog } from '@/types/database';
 
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/audit/logs
- * Devuelve el registro inmutable de auditoría para Coordinadores y Super Administradores.
+ * Devuelve el registro inmutable de auditoría para Coordinadores, Admin (Amo de llaves) y Superadmin.
  * Utiliza SUPABASE_SERVICE_ROLE_KEY en el servidor (tras verificar sesión HMAC + rol)
  * para leer `audit_logs` sin abrir la tabla al rol público `anon`.
  */
@@ -18,9 +18,9 @@ export async function GET(req: NextRequest) {
     return errorResponse || NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   }
 
-  if (profile.role !== 'admin' && profile.role !== 'coordinator') {
+  if (!isAdminPanelRole(profile.role) && profile.role !== 'coordinator') {
     return NextResponse.json(
-      { error: 'Acceso restringido. Se requieren permisos de Coordinación o Super Administrador.' },
+      { error: 'Acceso restringido. Se requieren permisos de Coordinación, Admin o Superadmin.' },
       { status: 403 }
     );
   }
