@@ -20,7 +20,6 @@ export const CREATE_ROLE_OPTIONS: SelectOption[] = [
   { value: 'employee', label: 'Empleado' },
   { value: 'coordinator', label: 'Coordinador/a de Turno' },
   { value: 'admin', label: 'Admin (Amo de llaves)' },
-  { value: 'superadmin', label: 'Superadmin (Admin Supremo)' },
 ];
 
 export const KEYMASTER_CREATE_ROLE_OPTIONS: SelectOption[] = [
@@ -32,7 +31,10 @@ export const EDIT_ROLE_OPTIONS: SelectOption[] = [
   { value: 'employee', label: 'Empleado' },
   { value: 'coordinator', label: 'Coordinador/a' },
   { value: 'admin', label: 'Admin (Amo de llaves)' },
-  { value: 'superadmin', label: 'Superadmin' },
+];
+
+export const SUPERADMIN_READONLY_ROLE_OPTIONS: SelectOption[] = [
+  { value: 'superadmin', label: 'Superadmin (Único)' },
 ];
 
 export const KEYMASTER_EDIT_ROLE_OPTIONS: SelectOption[] = [

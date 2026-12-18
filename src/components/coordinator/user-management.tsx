@@ -23,11 +23,14 @@ import {
 import { Profile, TimeEntry, UserRole } from '@/types/database';
 import { formatMinutes } from '@/lib/utils';
 import { confirmDialog, notify } from '@/lib/feedback';
+import { isSuperAdminEmail } from '@/lib/admin-identity';
 import { UserAvatar } from '@/components/ui/user-avatar';
 
 interface UserManagementProps {
   employees: Profile[];
   entries: TimeEntry[];
+  currentUserId?: string;
+  currentUserRole?: UserRole;
   onApproveUser: (id: string) => Promise<void>;
   onRejectUser: (id: string) => Promise<void>;
   onDeleteUser?: (id: string) => Promise<void>;
@@ -36,6 +39,8 @@ interface UserManagementProps {
 export function UserManagement({
   employees,
   entries,
+  currentUserId,
+  currentUserRole,
   onApproveUser,
   onRejectUser,
   onDeleteUser,
@@ -432,37 +437,50 @@ export function UserManagement({
                       </td>
                       <td className="px-6 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {emp.role === 'employee' && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenPasswordModal(emp)}
-                              className="p-1.5 rounded-lg border border-[#D8CFF0] bg-white text-[#8E0E75] hover:bg-[#F8F6FC] transition-colors cursor-pointer"
-                              title={`Asignar o cambiar contraseña de acceso para ${emp.full_name}`}
-                            >
-                              <KeyRound className="h-4 w-4" />
-                            </button>
-                          )}
+                          {(() => {
+                            const isTargetMaster = isSuperAdminEmail(emp.email);
+                            const isSelf = Boolean(currentUserId && emp.id === currentUserId);
+                            const canManageRow =
+                              !isTargetMaster &&
+                              !isSelf &&
+                              (currentUserRole === 'superadmin' || emp.role === 'employee');
 
-                          {onDeleteUser && emp.role === 'employee' && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const ok = await confirmDialog({
-                                  title: `¿Dar de baja a ${emp.full_name}?`,
-                                  message: 'Perderá el acceso a todas las herramientas del Hub.',
-                                  confirmLabel: 'Dar de baja',
-                                  danger: true,
-                                });
-                                if (!ok) return;
-                                onDeleteUser(emp.id);
-                              }}
-                              aria-label={`Dar de baja a ${emp.full_name}`}
-                              className="p-1.5 rounded-lg border border-rose-200 bg-white text-rose-500 hover:bg-rose-50 transition-colors cursor-pointer"
-                              title="Dar de baja usuario"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          )}
+                            return (
+                              <>
+                                {canManageRow && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenPasswordModal(emp)}
+                                    className="p-1.5 rounded-lg border border-[#D8CFF0] bg-white text-[#8E0E75] hover:bg-[#F8F6FC] transition-colors cursor-pointer"
+                                    title={`Asignar o cambiar contraseña de acceso para ${emp.full_name}`}
+                                  >
+                                    <KeyRound className="h-4 w-4" />
+                                  </button>
+                                )}
+
+                                {onDeleteUser && canManageRow && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const ok = await confirmDialog({
+                                        title: `¿Dar de baja a ${emp.full_name}?`,
+                                        message: 'Perderá el acceso a todas las herramientas del Hub y se eliminará su cuenta.',
+                                        confirmLabel: 'Dar de baja',
+                                        danger: true,
+                                      });
+                                      if (!ok) return;
+                                      await onDeleteUser(emp.id);
+                                    }}
+                                    aria-label={`Dar de baja a ${emp.full_name}`}
+                                    className="p-1.5 rounded-lg border border-rose-200 bg-white text-rose-500 hover:bg-rose-50 transition-colors cursor-pointer"
+                                    title="Dar de baja usuario"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </button>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
                       </td>
                     </tr>

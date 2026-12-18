@@ -1,7 +1,7 @@
 # NOTAS DEL PROYECTO • Brain Up Hub / Clockify
 
 **Guía Viva para el Usuario Final (Brain Up Grup)**  
-*Última actualización estructural: 2026-12-17*
+*Última actualización estructural: 2026-12-18*
 
 > **Nota de mantenimiento para el equipo técnico / agentes:**  
 > Este documento debe actualizarse obligatoriamente cada vez que se realice un **cambio estructural** en el proyecto (nuevos módulos, cambios de flujo entre pantallas, nuevos roles o permisos, cambios en cómo se registran datos o reorganización de apartados). Debe mantenerse siempre redactado en lenguaje sencillo, claro y útil para cualquier persona del equipo sin conocimientos técnicos, y **sin emojis** (DM-01).
@@ -42,8 +42,10 @@ Existen **4 niveles de acceso** organizados en pirámide:
    - Rol dedicado exclusivamente a la gestión de accesos, cuentas y contraseñas: da de alta empleados y coordinadores, asigna contraseñas directas o claves temporales de un solo uso (OTP), activa/desactiva cuentas y consulta la auditoría y el estado técnico del sistema.
    - Por seguridad y separación de funciones, **no tiene acceso** a la Torre de Control / Radar, al Panel de Coordinación ni a los datos operativos de empresas, horas, chat, calendario, hosting o archivos, y tampoco puede modificar cuentas de nivel Admin ni Superadmin.
 
-4. **Superadmin — Administrador Supremo**
+4. **Superadmin — Administrador Supremo (Cuenta única: Manu)**
+   - **Solo puede existir un único Superadmin en toda la plataforma** (`desarrollo@brainupgrup.com` — Manu); el sistema bloquea la creación o promoción de un segundo Superadmin y protege su cuenta contra borrado o degradación.
    - Tiene acceso total y sin restricciones a **todos los apartados de la plataforma**: la **Torre de Control / Radar (`/dashboard/executive`)** (exclusiva de Superadmin), el **Panel de Coordinación (`/dashboard/coordinator`)**, el **Panel Admin de Claves y Cuentas (`/dashboard/admin`)**, el **Hub** y todas las herramientas operativas.
+   - Puede eliminar cualquier otra cuenta de usuario (empleados, coordinadores o admins) manteniendo intacto el registro histórico inmutable de auditoría (WORM).
 
 ### Cómo entra una persona nueva al equipo
 1. La coordinadora copia y envía el **enlace oficial de invitación** de registro (`/register`).

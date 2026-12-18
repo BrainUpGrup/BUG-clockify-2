@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole } from '@/lib/api-auth';
-import { resolveProfileDisplayName } from '@/lib/admin-identity';
+import { normalizeUserRole, resolveProfileDisplayName } from '@/lib/admin-identity';
 import { createDataSupabaseClient } from '@/lib/supabase/server';
 import {
   computeEcosystemAlerts,
@@ -226,7 +226,11 @@ export async function GET(req: NextRequest) {
     const companies = (companiesRes.data || []) as Company[];
     const companiesById = new Map<string, Company>(companies.map((c) => [c.id, c]));
 
-    const profiles = (profilesRes.data || []) as Array<SimpleProfileRow & { email?: string }>;
+    const profiles = ((profilesRes.data || []) as Array<SimpleProfileRow & { email?: string }>).map((p) => ({
+      ...p,
+      full_name: resolveProfileDisplayName(p.full_name, p.email),
+      role: normalizeUserRole(p.role, p.email),
+    }));
     const profilesById = new Map(profiles.map((p) => [p.id, p]));
 
     const entries = (entriesRes.data || []) as SimpleEntryRow[];

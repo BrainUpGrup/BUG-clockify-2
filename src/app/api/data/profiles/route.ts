@@ -6,7 +6,7 @@ import {
   isAdminPanelRole,
   isSuperAdminRole,
 } from '@/lib/api-auth';
-import { createDataSupabaseClient } from '@/lib/supabase/server';
+import { createAdminSupabaseClient, createDataSupabaseClient } from '@/lib/supabase/server';
 import { isSuperAdminEmail, normalizeUserRole, resolveProfileDisplayName } from '@/lib/admin-identity';
 import type { UserRole } from '@/types/database';
 
@@ -67,14 +67,19 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, full_name, role, status, department, avatar_url')
+    .select('id, full_name, email, role, status, department, avatar_url')
     .eq('status', 'active')
     .order('full_name');
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({
     success: true,
-    profiles: (data || []).map((row) => sanitizeProfileRow(row)),
+    profiles: (data || []).map((row) => {
+      const sanitized = sanitizeProfileRow(row);
+      const { email: _hiddenEmail, ...publicRow } = sanitized;
+      void _hiddenEmail;
+      return publicRow;
+    }),
   });
 }
 
@@ -118,27 +123,35 @@ export async function POST(req: NextRequest) {
 
     const callerIsSuperAdmin = isSuperAdminRole(caller.role);
 
-    if (!callerIsSuperAdmin && (requestedRole === 'superadmin' || requestedRole === 'admin')) {
+    if (requestedRole === 'superadmin') {
+      return NextResponse.json(
+        { error: 'Solo puede existir un único Superadministrador en el sistema (Manu).' },
+        { status: 403 }
+      );
+    }
+
+    if (isSuperAdminEmail(email)) {
+      return NextResponse.json(
+        { error: 'La cuenta única de Superadministrador (Manu) no puede duplicarse ni sobrescribirse.' },
+        { status: 403 }
+      );
+    }
+
+    if (!callerIsSuperAdmin && requestedRole === 'admin') {
       return NextResponse.json(
         { error: 'El rol Admin (Amo de llaves) solo puede crear cuentas de Empleado o Coordinador.' },
         { status: 403 }
       );
     }
 
-    if (!callerIsSuperAdmin && isSuperAdminEmail(email)) {
-      return NextResponse.json(
-        { error: 'No tienes permisos para crear ni sobrescribir la cuenta maestra Superadmin.' },
-        { status: 403 }
-      );
-    }
-
-    const finalRole: UserRole = isSuperAdminEmail(email) ? 'superadmin' : requestedRole;
+    const finalRole: UserRole = requestedRole;
+    const normalizedName = resolveProfileDisplayName(fullName, email);
 
     const { data: inserted, error: insErr } = await supabase
       .from('profiles')
       .upsert(
         {
-          full_name: fullName,
+          full_name: normalizedName,
           email,
           role: finalRole,
           status: 'active',
@@ -299,13 +312,19 @@ export async function PATCH(req: NextRequest) {
           requestedRole === 'employee';
 
         if (isValidRole) {
+          if (requestedRole === 'superadmin' && !targetIsMaster) {
+            return NextResponse.json(
+              { error: 'Solo puede existir un único Superadministrador en el sistema (Manu).' },
+              { status: 403 }
+            );
+          }
           if (isCallerCoordinator) {
             return NextResponse.json(
               { error: 'Solo Admin (Amo de llaves) o Superadmin pueden modificar roles.' },
               { status: 403 }
             );
           }
-          if (isCallerAdmin && (requestedRole === 'superadmin' || requestedRole === 'admin')) {
+          if (isCallerAdmin && requestedRole === 'admin') {
             return NextResponse.json(
               { error: 'El rol Admin (Amo de llaves) solo puede asignar los roles Empleado o Coordinador.' },
               { status: 403 }
@@ -386,7 +405,7 @@ export async function PATCH(req: NextRequest) {
  * - Superadmin: puede eliminar cualquier cuenta salvo la cuenta maestra Superadmin y la suya propia.
  */
 export async function DELETE(req: NextRequest) {
-  const { profile: caller, errorResponse } = await requireRole(
+  const { user: callerUser, profile: caller, errorResponse } = await requireRole(
     req,
     ['coordinator', 'admin', 'superadmin'],
     'Solo coordinación, administración o Superadmin pueden eliminar perfiles.'
@@ -445,7 +464,50 @@ export async function DELETE(req: NextRequest) {
 
   const { error } = await supabase.from('profiles').delete().eq('id', targetId);
   if (error) {
+    if (/WORM|audit_logs/i.test(error.message || '')) {
+      return NextResponse.json(
+        {
+          error:
+            'No se pudo eliminar la cuenta porque public.audit_logs aún conserva la clave foránea antigua contra profiles que dispara el bloqueo WORM. Ejecuta supabase/migrations/0022_migration_worm_delete_single_superadmin.sql en Supabase SQL Editor para solucionarlo manteniendo audit_logs 100% inmutable.',
+        },
+        { status: 409 }
+      );
+    }
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  // Limpieza best-effort en Supabase Auth (si el usuario también existía en auth.users)
+  try {
+    const adminSupabase = createAdminSupabaseClient();
+    if (adminSupabase?.auth?.admin?.deleteUser) {
+      await adminSupabase.auth.admin.deleteUser(targetId);
+    }
+  } catch {
+    // Ignorar si el perfil solo residía en public.profiles + profile_passwords
+  }
+
+  // Trazabilidad forense WORM del autor que ejecutó la eliminación
+  try {
+    const actorEmail = callerUser?.email || caller.full_name || 'superadmin@brainupgrup.com';
+    await supabase.from('audit_logs').insert([
+      {
+        user_id: caller.id,
+        user_email: actorEmail,
+        user_role: caller.role,
+        action: 'USER_DELETED_BY_ADMIN',
+        entity_type: 'profiles',
+        entity_id: targetId,
+        details: {
+          deleted_email: target.email,
+          deleted_role: targetRole,
+          deleted_by_email: actorEmail,
+          deleted_by_role: caller.role,
+        },
+        severity: 'critical',
+      },
+    ]);
+  } catch {
+    // El trigger tr_audit_profiles ya registró USER_DELETED de forma atómica
   }
 
   return NextResponse.json({ success: true });

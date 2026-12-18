@@ -18,6 +18,7 @@ import type { Profile, ProfileStatus, UserRole } from '@/types/database';
 import {
   EDIT_ROLE_OPTIONS,
   KEYMASTER_EDIT_ROLE_OPTIONS,
+  SUPERADMIN_READONLY_ROLE_OPTIONS,
   EDIT_STATUS_OPTIONS,
   generatePassword,
 } from './admin-shared';
@@ -47,7 +48,11 @@ export function AdminEditUserModal({
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   const isMaster = isSuperAdminEmail(profile.email);
-  const roleOptions = isCallerSuperAdmin ? EDIT_ROLE_OPTIONS : KEYMASTER_EDIT_ROLE_OPTIONS;
+  const roleOptions = isMaster
+    ? SUPERADMIN_READONLY_ROLE_OPTIONS
+    : isCallerSuperAdmin
+    ? EDIT_ROLE_OPTIONS
+    : KEYMASTER_EDIT_ROLE_OPTIONS;
 
   useEffect(() => {
     setEditFullName(profile.full_name);

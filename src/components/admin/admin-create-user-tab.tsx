@@ -193,7 +193,7 @@ export function AdminCreateUserTab({
           </h2>
           <p className="text-xs text-[#4A4A4A] font-light">
             {isCallerSuperAdmin
-              ? 'Crea cualquier cuenta (Empleado, Coordinador/a, Admin o Superadmin) con su contraseña definitiva lista para iniciar sesión de inmediato.'
+              ? 'Crea cuentas de Empleado, Coordinador/a o Admin (Amo de llaves) con su contraseña definitiva. El rol Superadmin es único (Manu).'
               : 'Crea cuentas de Empleado o Coordinador/a con su contraseña definitiva lista para iniciar sesión de inmediato.'}
           </p>
         </div>

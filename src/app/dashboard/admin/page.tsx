@@ -234,7 +234,12 @@ export default function AdminDashboardPage() {
       return;
     }
 
-    if (!isCallerSuperAdmin && (newRole === 'superadmin' || newRole === 'admin')) {
+    if (newRole === 'superadmin') {
+      notify('Solo puede existir un único Superadministrador en el sistema (Manu).', { type: 'warning' });
+      return;
+    }
+
+    if (!isCallerSuperAdmin && newRole === 'admin') {
       notify('El rol Admin (Amo de llaves) solo puede asignar Empleado o Coordinador.', { type: 'warning' });
       return;
     }
@@ -272,9 +277,7 @@ export default function AdminDashboardPage() {
 
     setProfiles((prev) => prev.map((p) => (p.id === profileId ? updated : p)));
     const roleLabel =
-      newRole === 'superadmin'
-        ? 'Superadmin'
-        : newRole === 'admin'
+      newRole === 'admin'
         ? 'Admin (Amo de llaves)'
         : newRole === 'coordinator'
         ? 'Coordinador/a de Turno'

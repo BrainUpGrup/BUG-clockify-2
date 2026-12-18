@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { NextRequest } from 'next/server';
 import { SESSION_COOKIE_NAME, signSessionToken } from '@/lib/auth/session';
+import { normalizeUserRole, resolveProfileDisplayName } from '@/lib/admin-identity';
 import {
   computeEcosystemAlerts,
   computeExecutiveTrends,
@@ -330,5 +331,110 @@ describe('Torre de Control (superadmin) y pirámide RBAC de 4 niveles (employee,
       })
     );
     assert.equal(superCreateAdminValidation.status, 400);
+
+    // Regla de Superadmin único: ni siquiera Manu puede crear un segundo Superadmin (403)
+    const superCreateSecondSuperRes = await profilesRoute.POST(
+      makeReq('https://app.test/api/data/profiles', {
+        method: 'POST',
+        cookie: superAdminCookie,
+        body: {
+          full_name: 'Segundo Superadmin',
+          email: 'segundo@brainupgrup.com',
+          password: 'Password123!',
+          role: 'superadmin',
+        },
+      })
+    );
+    assert.equal(superCreateSecondSuperRes.status, 403);
+  });
+
+  it('impone Superadmin único (Manu), permite a Superadmin eliminar cualquier cuenta ajena y normaliza nombres del equipo', async () => {
+    // 1. Nombres canónicos oficiales del equipo
+    assert.equal(resolveProfileDisplayName('desarrollo@brainupgrup.com', 'desarrollo@brainupgrup.com'), 'Manu');
+    assert.equal(resolveProfileDisplayName('cristina@brainupgrup.com', 'cristina@brainupgrup.com'), 'Cristina');
+    assert.equal(resolveProfileDisplayName('albert@brainupgrup.com', 'albert@brainupgrup.com'), 'Albert');
+    assert.equal(resolveProfileDisplayName('valeria@brainupgrup.com', 'valeria@brainupgrup.com'), 'Valeria');
+    assert.equal(resolveProfileDisplayName('Cristina García', 'cristina@brainupgrup.com'), 'Cristina García');
+
+    // 2. Regla de Superadmin único en normalización de roles
+    assert.equal(normalizeUserRole('superadmin', 'desarrollo@brainupgrup.com'), 'superadmin');
+    assert.equal(normalizeUserRole('superadmin', 'otro@brainupgrup.com'), 'admin');
+    assert.equal(normalizeUserRole('app_chief', 'otro@brainupgrup.com'), 'admin');
+
+    const superAdminCookie = await signSessionToken({
+      id: SUPERADMIN_ID,
+      email: 'desarrollo@brainupgrup.com',
+      role: 'superadmin',
+      status: 'active',
+    });
+
+    // Mock Supabase con perfil objetivo `admin` (Amo de llaves) y soporte para PATCH / DELETE
+    let simulateWormFkError = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method || 'GET').toUpperCase();
+
+      if (url.includes('/rest/v1/profiles') && method === 'GET' && url.includes(`id=eq.${KEYMASTER_ID}`)) {
+        return new Response(
+          JSON.stringify({ id: KEYMASTER_ID, email: 'llaves@brainupgrup.com', role: 'admin', status: 'active' }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+
+      if (url.includes('/rest/v1/profiles') && method === 'DELETE') {
+        if (simulateWormFkError) {
+          return new Response(
+            JSON.stringify({
+              message:
+                'VIOLACIÓN DE SEGURIDAD (WORM): La tabla audit_logs es inmutable y no permite modificaciones ni borrado de registros históricos.',
+            }),
+            { status: 400, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+
+      return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+
+    // 3. PATCH no permite ascender a ningún otro usuario a superadmin (403)
+    const promoteToSuperRes = await profilesRoute.PATCH(
+      makeReq('https://app.test/api/data/profiles', {
+        method: 'PATCH',
+        cookie: superAdminCookie,
+        body: { id: KEYMASTER_ID, updates: { role: 'superadmin' } },
+      })
+    );
+    assert.equal(promoteToSuperRes.status, 403);
+
+    // 4. Superadmin NO puede borrarse a sí mismo (403)
+    const selfDeleteRes = await profilesRoute.DELETE(
+      makeReq(`https://app.test/api/data/profiles?id=${SUPERADMIN_ID}`, {
+        method: 'DELETE',
+        cookie: superAdminCookie,
+      })
+    );
+    assert.equal(selfDeleteRes.status, 403);
+
+    // 5. Superadmin SÍ puede eliminar una cuenta Admin (Amo de llaves) y cualquier cuenta ajena (200)
+    const deleteAdminRes = await profilesRoute.DELETE(
+      makeReq(`https://app.test/api/data/profiles?id=${KEYMASTER_ID}`, {
+        method: 'DELETE',
+        cookie: superAdminCookie,
+      })
+    );
+    assert.equal(deleteAdminRes.status, 200);
+
+    // 6. Si la BD todavía no ha aplicado la migración 0022 (error WORM), devuelve 409 accionable
+    simulateWormFkError = true;
+    const wormBlockedRes = await profilesRoute.DELETE(
+      makeReq(`https://app.test/api/data/profiles?id=${KEYMASTER_ID}`, {
+        method: 'DELETE',
+        cookie: superAdminCookie,
+      })
+    );
+    assert.equal(wormBlockedRes.status, 409);
+    const wormBody = await wormBlockedRes.json();
+    assert.ok(String(wormBody.error).includes('0022_migration_worm_delete_single_superadmin.sql'));
   });
 });

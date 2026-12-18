@@ -3727,3 +3727,39 @@
   - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **47/47 tests aprobados en 10 suites**.
   - `npm run build`: compilación limpia de producción (**25/25 páginas generadas**, 0 errores).
   - Auditoría DM-01 (Cero Emojis): **0** emojis en todos los archivos intervenidos.
+
+---
+
+### v5.0.6 • Radar en Vivo en Formato Lista/Fila Escalable (Sin Límite de 4 ni Solapamientos)
+- **Fecha:** 2026-12-18
+- **Autor:** Equipo de Agentes (Jefe + Frontend + Revisor Usabilidad)
+- **Alcance y Cambios Aplicados:**
+  - Rediseñado [`src/components/executive/executive-live-radar.tsx`](./src/components/executive/executive-live-radar.tsx) sustituyendo la cuadrícula de tarjetas 2x2 (que cortaba a partir del 4.º trabajador en Panorámica y comprimía los nombres) por un **formato de lista por filas horizontales** con tamaño equilibrado y holgura (`px-4 py-3`, `gap-2.5`), dividido en 3 bloques claros: Trabajador (avatar + nombre + departamento), Cliente y tarea en curso (logo + empresa + etiqueta `Cuota`/`Extra / Puntual` + descripción), y Controles en vivo (hora de inicio + reloj `HH:MM:SS` + botón `Avisar`).
+  - Eliminado el recorte `slice(0, 4)` en Panorámica y asegurado `shrink-0` por fila con scroll interno suave (`max-h-[420px] overflow-y-auto`) cuando haya muchos trabajadores simultáneos, evitando compresión o solapamientos y manteniendo la simetría de altura con `Salud de Cuotas` (DM-15).
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **47/47 tests aprobados en 10 suites**.
+  - Auditoría DM-01 (Cero Emojis): **0** emojis en el archivo intervenido.
+
+---
+
+### v5.0.7 • Borrado de Cuentas Compatible con WORM, Superadmin Único (Manu) y Nombres Canónicos del Equipo
+- **Fecha:** 2026-12-18
+- **Autor:** Equipo de Agentes (Jefe + Backend + Frontend + Revisor Seguridad)
+- **Diagnóstico de Causa Raíz:**
+  - Al eliminar cualquier cuenta desde `/dashboard/admin` o `/dashboard/coordinator`, PostgreSQL lanzaba `VIOLACIÓN DE SEGURIDAD (WORM): La tabla audit_logs es inmutable y no permite modificaciones ni borrado de registros históricos` porque `public.audit_logs.user_id` mantenía una clave foránea `REFERENCES public.profiles(id) ON DELETE SET NULL` (`0003_schema_audit_logs.sql`) que disparaba un `UPDATE` interno sobre `audit_logs` contra el trigger WORM `tr_prevent_audit_logs_mutation`.
+- **Alcance y Cambios Aplicados:**
+  - Creada migración idempotente [`supabase/migrations/0022_migration_worm_delete_single_superadmin.sql`](./supabase/migrations/0022_migration_worm_delete_single_superadmin.sql):
+    - Desacopla dinámicamente las claves foráneas `audit_logs -> profiles` sin debilitar en absoluto `tr_prevent_audit_logs_mutation` (la tabla `audit_logs` sigue siendo 100% WORM inmutable y conserva intactos `user_id`, `user_email` y `user_role` históricos).
+    - Sella a nivel de PostgreSQL que **solo puede existir 1 Superadmin** (`desarrollo@brainupgrup.com` = Manu) mediante degradación preventiva de cualquier otro superadmin a `admin`, índice único parcial `idx_profiles_single_superadmin` y trigger `tr_enforce_single_superadmin`.
+    - Actualiza los nombres oficiales en `public.profiles` y `auth.users`: `desarrollo@brainupgrup.com` -> `Manu`, `cristina@brainupgrup.com` -> `Cristina`, `albert@brainupgrup.com` -> `Albert`, `valeria@brainupgrup.com` -> `Valeria`.
+  - Blindaje en código e identidad ([`src/lib/admin-identity.ts`](./src/lib/admin-identity.ts), [`src/app/api/data/profiles/route.ts`](./src/app/api/data/profiles/route.ts), [`src/app/api/executive/overview/route.ts`](./src/app/api/executive/overview/route.ts)):
+    - Mapeo centralizado `CANONICAL_DISPLAY_NAMES` (`Manu`, `Cristina`, `Albert`, `Valeria`) en `resolveProfileDisplayName` y normalización de `superadmin` único en `normalizeUserRole`.
+    - Bloqueo HTTP `403` en `POST`/`PATCH /api/data/profiles` contra la creación o promoción de un segundo `superadmin`.
+    - Habilitada eliminación completa por Superadmin de cualquier cuenta ajena (`employee`, `coordinator`, `admin`), limpieza best-effort en `auth.users`, registro forense `USER_DELETED_BY_ADMIN` y respuesta `409` accionable si faltara ejecutar la migración `0022`.
+  - Interfaz de Administración y Coordinación ([`src/components/admin/admin-shared.ts`](./src/components/admin/admin-shared.ts), [`src/components/admin/admin-create-user-tab.tsx`](./src/components/admin/admin-create-user-tab.tsx), [`src/components/admin/admin-edit-user-modal.tsx`](./src/components/admin/admin-edit-user-modal.tsx), [`src/app/dashboard/admin/page.tsx`](./src/app/dashboard/admin/page.tsx), [`src/app/dashboard/coordinator/page.tsx`](./src/app/dashboard/coordinator/page.tsx), [`src/components/coordinator/user-management.tsx`](./src/components/coordinator/user-management.tsx)):
+    - Retirada la opción `Superadmin` de los desplegables de alta y edición de terceros (conservando `Superadmin (Único)` en solo lectura para la cuenta maestra de Manu).
+    - Corregido el manejo de errores HTTP en `handleDeleteUser` / `handleRejectUser` de Coordinación y habilitada la baja de cualquier cuenta ajena cuando accede Superadmin.
+  - Ampliados tests automatizados en [`tests/executive-app-chief.test.ts`](./tests/executive-app-chief.test.ts) y actualizada [`NOTAS_DEL_PROYECTO.md`](./NOTAS_DEL_PROYECTO.md).
+- **Validación y Pruebas:**
+  - `npm run test:ci`: `tsc --noEmit` (**0 errores**) y **48/48 tests aprobados en 10 suites**.
+  - Auditoría DM-01 (Cero Emojis): **0** emojis en todos los archivos intervenidos.

@@ -15,7 +15,13 @@ import { CompanyLogo } from '@/components/ui/company-logo';
 import { formatMinutes, formatSecondsToTimer } from '@/lib/utils';
 import type { ExecutiveIdleWorker, ExecutiveLiveWorker } from '@/types/executive';
 
-function LiveElapsedClock({ startedAt }: { startedAt: string }) {
+function LiveElapsedClock({
+  startedAt,
+  compact = false,
+}: {
+  startedAt: string;
+  compact?: boolean;
+}) {
   const [elapsedSec, setElapsedSec] = useState<number>(() => {
     const startMs = Date.parse(startedAt);
     return Number.isFinite(startMs) ? Math.max(0, Math.floor((Date.now() - startMs) / 1000)) : 0;
@@ -34,7 +40,11 @@ function LiveElapsedClock({ startedAt }: { startedAt: string }) {
   }, [startedAt]);
 
   return (
-    <span className="font-mono tabular-nums font-black text-base sm:text-lg text-[#191654]">
+    <span
+      className={`font-mono tabular-nums font-black text-[#191654] ${
+        compact ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
+      }`}
+    >
       {formatSecondsToTimer(elapsedSec)}
     </span>
   );
@@ -61,7 +71,7 @@ export function ExecutiveLiveRadar({
   onViewAll,
   onAlertCompany,
 }: ExecutiveLiveRadarProps) {
-  const visibleLive = compact ? liveRadar.slice(0, 4) : liveRadar;
+  const visibleLive = liveRadar;
   const activeRatio =
     totalTeamCount > 0 ? Math.min(100, Math.round((liveRadar.length / totalTeamCount) * 100)) : 0;
 
@@ -158,108 +168,157 @@ export function ExecutiveLiveRadar({
         </div>
       ) : (
         <div
-          className={`grid gap-4 ${
-            compact
-              ? 'grid-cols-1 sm:grid-cols-2 flex-1 auto-rows-fr'
-              : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'
-          }`}
+          className={`flex flex-col gap-2.5 flex-1 ${
+            compact ? 'max-h-[420px] overflow-y-auto pr-1' : ''
+          }`.trim()}
         >
-          {visibleLive.map((worker) => (
-            <div
-              key={worker.userId}
-              className="group relative rounded-2xl bg-[#F8F6FC] hover:bg-white border-2 border-[#D8CFF0] hover:border-[#8E0E75] p-4 sm:p-5 transition-all shadow-2xs hover:shadow-md flex flex-col justify-between gap-4"
-            >
-              {/* Cabecera trabajador + cronómetro en directo */}
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
+          {visibleLive.map((worker) => {
+            const startTimeLabel = new Date(worker.startedAt).toLocaleTimeString('es-ES', {
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+            const roleOrDept =
+              worker.department ||
+              (worker.role === 'superadmin'
+                ? 'Superadmin'
+                : worker.role === 'coordinator'
+                ? 'Coordinación'
+                : 'Equipo Agencia');
+            const taskDescription =
+              worker.description?.trim() || 'Trabajando sin descripción detallada';
+
+            return (
+              <div
+                key={worker.userId}
+                className={`shrink-0 group rounded-2xl bg-[#F8F6FC] hover:bg-white border border-[#D8CFF0] hover:border-[#8E0E75] transition-all shadow-2xs hover:shadow-sm flex flex-col justify-between ${
+                  compact
+                    ? 'px-3.5 py-2.5 sm:px-4 sm:py-3 sm:flex-row sm:items-center gap-2.5 sm:gap-3'
+                    : 'px-4 py-3 md:flex-row md:items-center gap-3 md:gap-4'
+                }`}
+              >
+                {/* Bloque 1: Trabajador */}
+                <div
+                  className={`flex items-center gap-2.5 sm:gap-3 min-w-0 ${
+                    compact ? 'flex-1 sm:max-w-[38%]' : 'md:w-[27%] shrink-0'
+                  }`}
+                >
                   <UserAvatar
                     src={worker.avatarUrl}
                     name={worker.fullName}
-                    size="lg"
+                    size={compact ? 'sm' : 'md'}
                     showOnline={true}
                     isOnline={true}
                     className="ring-2 ring-[#3BB54A]/60 shrink-0"
                   />
-                  <div className="min-w-0">
-                    <h3 className="text-sm sm:text-base font-extrabold text-[#292929] truncate">
+                  <div className="min-w-0 flex-1">
+                    <h3
+                      className="text-sm font-extrabold text-[#292929] truncate"
+                      title={worker.fullName}
+                    >
                       {worker.fullName}
                     </h3>
-                    <p className="text-xs font-semibold text-[#4A4A4A] truncate">
-                      {worker.department ||
-                        (worker.role === 'superadmin'
-                          ? 'Superadmin'
-                          : worker.role === 'coordinator'
-                          ? 'Coordinación'
-                          : 'Equipo Agencia')}
+                    <p
+                      className="text-[11px] sm:text-xs text-[#4A4A4A] truncate tabular-nums"
+                      title={compact ? `Inicio ${startTimeLabel} · ${roleOrDept}` : roleOrDept}
+                    >
+                      {compact ? `Inicio ${startTimeLabel} · ${roleOrDept}` : roleOrDept}
                     </p>
                   </div>
                 </div>
 
-                <div className="px-3 py-1.5 rounded-xl bg-white border-2 border-[#D8CFF0] shadow-2xs flex items-center gap-2 shrink-0">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#3BB54A] animate-pulse" />
-                  <LiveElapsedClock startedAt={worker.startedAt} />
-                </div>
-              </div>
-
-              {/* Bloque cliente + descripción de tarea */}
-              <div className="rounded-xl bg-white border border-[#EAE4F5] p-3.5 flex items-center gap-3">
-                <div className="h-9 w-9 rounded-lg bg-[#F8F6FC] border border-[#EAE4F5] p-1 flex items-center justify-center shrink-0 overflow-hidden">
-                  <CompanyLogo
-                    logoUrl={worker.companyLogoUrl}
-                    name={worker.companyName}
-                    size="lg"
-                    iconClassName="text-[#8E0E75] !h-4 !w-4"
-                  />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-extrabold text-[#191654] truncate">
-                      {worker.companyName}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold uppercase tracking-wider border ${
-                        worker.computeType === 'puntual'
-                          ? 'bg-amber-50 text-amber-800 border-amber-300'
-                          : 'bg-[#8E0E75]/10 text-[#8E0E75] border-[#8E0E75]/25'
-                      }`}
-                    >
-                      {worker.computeType === 'puntual' ? 'Extra / Puntual' : 'Cuota'}
-                    </span>
-                  </div>
-                  <p className="text-xs sm:text-sm text-[#4A4A4A] line-clamp-2 mt-1">
-                    {worker.description?.trim() || 'Trabajando sin descripción detallada'}
-                  </p>
-                </div>
-              </div>
-
-              {/* Pie con hora de inicio y acción rápida */}
-              <div className="flex items-center justify-between gap-2 text-xs text-[#4A4A4A]">
-                <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums">
-                  <Activity className="h-3.5 w-3.5 text-[#8E0E75]" />
-                  Inicio:{' '}
-                  {new Date(worker.startedAt).toLocaleTimeString('es-ES', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onAlertCompany({
-                      companyId: worker.companyId,
-                      companyName: worker.companyName,
-                      title: `Consulta sobre actividad en curso (${worker.companyName})`,
-                      message: `Respecto al trabajo en curso de ${worker.fullName} en ${worker.companyName}: `,
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold text-[#8E0E75] bg-white hover:bg-[#8E0E75] hover:text-white border border-[#D8CFF0] hover:border-[#8E0E75] transition-colors cursor-pointer"
+                {/* Bloque 2: Empresa y tarea en curso */}
+                <div
+                  className={`flex items-center gap-2.5 min-w-0 flex-1 ${
+                    compact
+                      ? 'sm:border-l sm:border-[#EAE4F5] sm:pl-3'
+                      : 'md:border-l md:border-[#EAE4F5] md:pl-4'
+                  }`}
                 >
-                  <Send className="h-3.5 w-3.5" />
-                  <span>Avisar a Coordinación</span>
-                </button>
+                  <div
+                    className={`${
+                      compact ? 'h-8 w-8' : 'h-9 w-9'
+                    } rounded-lg bg-white border border-[#EAE4F5] p-1 flex items-center justify-center shrink-0 overflow-hidden`}
+                  >
+                    <CompanyLogo
+                      logoUrl={worker.companyLogoUrl}
+                      name={worker.companyName}
+                      size="lg"
+                      iconClassName="text-[#8E0E75] !h-4 !w-4"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                      <span
+                        className="text-xs sm:text-sm font-extrabold text-[#191654] truncate"
+                        title={worker.companyName}
+                      >
+                        {worker.companyName}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider border shrink-0 ${
+                          worker.computeType === 'puntual'
+                            ? 'bg-amber-50 text-amber-800 border-amber-300'
+                            : 'bg-[#8E0E75]/10 text-[#8E0E75] border-[#8E0E75]/25'
+                        }`}
+                      >
+                        {worker.computeType === 'puntual'
+                          ? compact
+                            ? 'Puntual'
+                            : 'Extra / Puntual'
+                          : 'Cuota'}
+                      </span>
+                    </div>
+                    <p
+                      className="text-xs text-[#4A4A4A] truncate mt-0.5"
+                      title={taskDescription}
+                    >
+                      {taskDescription}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Bloque 3: Hora de inicio (vista completa), reloj en vivo y acción */}
+                <div
+                  className={`flex items-center justify-between gap-2 sm:gap-2.5 shrink-0 pt-2 border-t border-[#EAE4F5] ${
+                    compact
+                      ? 'sm:justify-end sm:pt-0 sm:border-t-0'
+                      : 'md:justify-end md:pt-0 md:border-t-0'
+                  }`}
+                >
+                  {!compact && (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#4A4A4A] tabular-nums whitespace-nowrap">
+                      <Activity className="h-3.5 w-3.5 text-[#8E0E75] shrink-0" />
+                      <span>Inicio {startTimeLabel}</span>
+                    </span>
+                  )}
+
+                  <div className="px-2.5 py-1 rounded-xl bg-white border border-[#D8CFF0] shadow-2xs flex items-center gap-1.5 shrink-0">
+                    <span className="h-2 w-2 rounded-full bg-[#3BB54A] animate-pulse shrink-0" />
+                    <LiveElapsedClock startedAt={worker.startedAt} compact={compact} />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onAlertCompany({
+                        companyId: worker.companyId,
+                        companyName: worker.companyName,
+                        title: `Consulta sobre actividad en curso (${worker.companyName})`,
+                        message: `Respecto al trabajo en curso de ${worker.fullName} en ${worker.companyName}: `,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold text-[#8E0E75] bg-white hover:bg-[#8E0E75] hover:text-white border border-[#D8CFF0] hover:border-[#8E0E75] transition-colors cursor-pointer shrink-0"
+                    title={`Avisar a Coordinación sobre ${worker.fullName}`}
+                  >
+                    <Send className="h-3.5 w-3.5 shrink-0" />
+                    <span className={compact ? 'sm:hidden 2xl:inline' : ''}>
+                      {compact ? 'Avisar' : 'Avisar a Coordinación'}
+                    </span>
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

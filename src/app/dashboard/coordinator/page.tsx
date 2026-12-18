@@ -294,9 +294,16 @@ export default function CoordinatorDashboardPage() {
   const handleRejectUser = async (id: string) => {
     if (isSupabaseConnected) {
       try {
-        await fetch(`/api/data/profiles?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+        const res = await fetch(`/api/data/profiles?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          notify(errJson?.error || 'No se pudo rechazar y eliminar la solicitud.', { type: 'error' });
+          return;
+        }
       } catch (err) {
         console.error(err);
+        notify('Error de conexión al rechazar la solicitud.', { type: 'error' });
+        return;
       }
     }
 
@@ -323,9 +330,16 @@ export default function CoordinatorDashboardPage() {
   const handleDeleteUser = async (id: string) => {
     if (isSupabaseConnected) {
       try {
-        await fetch(`/api/data/profiles?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+        const res = await fetch(`/api/data/profiles?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          notify(errJson?.error || 'No se pudo eliminar la cuenta de usuario.', { type: 'error' });
+          return;
+        }
       } catch (err) {
         console.error(err);
+        notify('Error de conexión al eliminar la cuenta.', { type: 'error' });
+        return;
       }
     }
     setEmployees((prev) => {
@@ -333,7 +347,7 @@ export default function CoordinatorDashboardPage() {
       safeSetLocalStorage('bug_clockify_cache_profiles', next);
       return next;
     });
-    notify('Solicitud rechazada y eliminada.', { type: 'info' });
+    notify('Cuenta eliminada correctamente.', { type: 'success' });
   };
 
   // Manejar toggle de estado de empresa (activar/archivar)
@@ -763,6 +777,8 @@ export default function CoordinatorDashboardPage() {
             <UserManagement
               employees={employees}
               entries={allEntries}
+              currentUserId={user?.id}
+              currentUserRole={user?.role}
               onApproveUser={handleApproveUser}
               onRejectUser={handleRejectUser}
               onDeleteUser={handleDeleteUser}
